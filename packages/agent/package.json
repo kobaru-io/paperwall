@@ -52,7 +52,7 @@
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@x402/evm": "^2.34.0",
     "@x402/fetch": "^2.34.0",
-    "commander": "^13.0.0",
+    "commander": "^15.1.0",
     "express": "^5.3.0",
     "viem": "^2.58.13",
     "zod": "^4.6.7"
