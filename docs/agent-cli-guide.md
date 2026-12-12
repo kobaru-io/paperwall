@@ -49,7 +49,7 @@ The Paperwall Agent CLI is a command-line tool that lets AI agents (and humans) 
 
 ## Prerequisites
 
-- **Node.js 20.17+ or 22.13+** (Node 23.5+ and 24+ also work) -- check with `node --version`. Building the monorepo from source needs Node.js 22.22.2+ or 24.15+; see the [developer guide](developer-guide.md#prerequisites)
+- **Node.js 20.17+, 22.13+ or 23.5+** (Node 21 and 23.0-23.4 are not supported) -- check with `node --version`. Building the monorepo from source needs Node.js 22 (22.22.2+) or 24 (24.15+); see the [developer guide](developer-guide.md#prerequisites)
 - **A terminal** -- any OS (Windows, Mac, Linux)
 
 ---

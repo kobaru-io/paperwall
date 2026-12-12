@@ -300,7 +300,7 @@ We welcome:
 
 - **Language:** TypeScript 5.9.3
 - **EVM Library:** viem 2.x
-- **Build (SDK, agent):** tsup 9 (ESM + CJS + IIFE)
+- **Build (SDK, agent):** tsup 9 (SDK: ESM + CJS + IIFE; agent: ESM)
 - **Build (Extension):** esbuild 0.28
 - **Testing:** Vitest 5
 

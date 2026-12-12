@@ -173,7 +173,7 @@ paperwall/
 
 ### Prerequisites
 
-- **Node.js 22.22.2+ or 24.15+** (check with `node --version`). The dev toolchain needs it: jsdom 31, tsup 9 and Vitest 5 do not support older releases. Running the published agent CLI needs less; see [Agent CLI guide](agent-cli-guide.md#prerequisites)
+- **Node.js 22 (22.22.2+) or 24 (24.15+)** (check with `node --version`). The dev toolchain needs it: jsdom 31, tsup 9 and Vitest 5 do not support older releases, and Node 25 and 26 are not supported. Running the published agent CLI needs less; see [Agent CLI guide](agent-cli-guide.md#prerequisites)
 - **npm 9+** (included with Node.js 22 and 24)
 - **Chrome 120+** (for extension development)
 - **Git** (to clone the repository)

@@ -32,22 +32,27 @@ test/integration/
 npm run test:integration
 ```
 
+Run these from the repo root. They load `test/integration/vitest.config.ts` (one file at a time, timeouts, coverage paths); a plain `npx vitest run test/integration/...` from the root does not.
+
 ### Specific Test Suite
 
 ```bash
-npx vitest run test/integration/01-sdk-extension.test.ts
+npm run test:integration -- 01-sdk-extension
+# or
+npx vitest run --root test/integration 01-sdk-extension
 ```
 
 ### Watch Mode
 
 ```bash
-npx vitest test/integration/
+npm run test:watch --workspace=@paperwall/integration-tests
 ```
 
 ### With Coverage
 
 ```bash
-npx vitest run --coverage test/integration/
+npm run test:coverage --workspace=@paperwall/integration-tests
+# HTML report: test/integration/coverage/index.html
 ```
 
 ## Prerequisites
@@ -173,7 +178,7 @@ jobs:
 
 ### Port conflicts
 
-Test files run one at a time (`fileParallelism: false` in `vitest.config.ts`) to avoid port conflicts. If you still see errors, another process is probably holding a port:
+Test files run one at a time (`fileParallelism: false` in `vitest.config.ts`): `05-end-to-end` starts servers on the first free port from 8080 (demo) and 4000 (A2A), and `02-agent-cli-demo` and `03-a2a-server` probe those fixed ports, so overlapping files could reach each other's servers. If you still see errors, another process is probably holding a port:
 
 ```bash
 # Kill processes on test ports
@@ -191,15 +196,15 @@ npm run build --workspaces
 
 ### Timeout errors
 
-Integration tests have 30s timeout. Increase if needed:
+Integration tests have a 60s test timeout (`testTimeout` in `vitest.config.ts`). Increase it if needed:
 
 ```bash
-VITEST_TEST_TIMEOUT=60000 npx vitest run test/integration/
+npx vitest run --root test/integration --testTimeout=120000
 ```
 
 ### Facilitator unavailable
 
-Tests will skip payment flows if facilitator is unreachable. To test offline:
+Only `05-end-to-end` talks to the facilitator, and it is skipped unless `.env.test` at the repo root provides testnet credentials (see `.env.test.example`). `03-a2a-server` returns early (reported as passing) when no A2A server listens on `localhost:4000`, and `04-extension-payment-flow` mocks `fetch`. To run 05 against a local facilitator:
 
 1. Start local facilitator
 2. Set `TEST_FACILITATOR_URL=http://localhost:3000`
@@ -234,4 +239,4 @@ describe('New Feature Integration', () => {
 - **Integration tests**: 90%+ critical paths
 - **E2E tests**: 100% happy paths + major error cases
 
-Current coverage: Run `npm run test:integration -- --coverage` to see.
+Current coverage: run `npm run test:coverage --workspace=@paperwall/integration-tests` to see. It is low by design: most code under test runs in CLI subprocesses or as the SDK IIFE bundle in JSDOM, which V8 coverage of the test process does not see.

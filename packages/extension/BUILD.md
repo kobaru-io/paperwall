@@ -4,7 +4,7 @@ This document provides reproducible build instructions for AMO (addons.mozilla.o
 
 ## Requirements
 
-- Node.js: v24.22.3 (any release matching `^22.22.2 || >=24.15.0` works; older releases are outside the range the build and test toolchain supports)
+- Node.js: v24.22.3 (any release matching `^22.22.2 || ^24.15.0` works; other releases are outside the range the build and test toolchain supports)
 - npm: 11.19.1
 - Operating system: Linux, macOS, or Windows (WSL)
 
@@ -12,10 +12,10 @@ This document provides reproducible build instructions for AMO (addons.mozilla.o
 
 ### 1. Install dependencies
 
-Run from the **repository root** (`paperwall/`):
+Run from the **repository root** (`paperwall/`). Use `npm ci`, which installs the exact versions in `package-lock.json`, for a reproducible build:
 
 ```bash
-npm install
+npm ci
 ```
 
 ### 2. Build the extension
