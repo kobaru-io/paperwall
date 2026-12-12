@@ -1,26 +1,29 @@
 {
   "name": "@paperwall/extension",
-  "version": "0.2.0",
+  "version": "0.4.0",
   "private": true,
   "description": "Paperwall browser extension - micropayment wallet for the web",
   "license": "GPL-3.0",
   "type": "module",
   "scripts": {
     "build": "tsx build.ts",
+    "pack": "bash scripts/pack.sh",
+    "lint:firefox": "web-ext lint --source-dir dist-firefox/",
     "test": "vitest run",
     "test:watch": "vitest"
   },
   "devDependencies": {
     "@types/chrome": "^0.0.300",
-    "@x402/core": "^2.3.1",
+    "@x402/core": "^2.34.0",
     "esbuild": "^0.25.0",
-    "tsx": "^4.0.0",
+    "tsx": "^4.23.15",
     "typescript": "^5.9.3",
-    "viem": "^2.43.5",
-    "vitest": "^3.0.0"
+    "viem": "^2.58.13",
+    "vitest": "^4.1.12",
+    "web-ext": "^10.10.0"
   },
   "dependencies": {
-    "@x402/evm": "^2.3.1",
-    "@x402/fetch": "^2.3.0"
+    "@x402/evm": "^2.34.0",
+    "@x402/fetch": "^2.34.0"
   }
 }

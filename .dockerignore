@@ -1,0 +1,15 @@
+# Build context for packages/agent/Dockerfile (built from the repository root).
+# Allowlist: only what the image build needs. Keeps keys, wallets and
+# node_modules out of the context.
+*
+!package.json
+!package-lock.json
+!packages/agent/package.json
+!packages/agent/tsconfig.json
+!packages/agent/tsup.config.ts
+!packages/agent/src/
+!packages/sdk/package.json
+!packages/extension/package.json
+!test/integration/package.json
+packages/agent/src/**/*.test.ts
+packages/agent/src/**/__tests__/

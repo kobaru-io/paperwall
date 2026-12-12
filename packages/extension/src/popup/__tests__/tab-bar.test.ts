@@ -1,15 +1,15 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { renderTabBar } from '../components/tab-bar.js';
+import { describe, it, expect, vi, beforeEach, type Mock } from 'vitest';
+import { renderTabBar, type TabName } from '../components/tab-bar.js';
 
 describe('renderTabBar', () => {
   let container: HTMLElement;
-  let onTabChange: ReturnType<typeof vi.fn>;
+  let onTabChange: Mock<(tab: TabName) => void>;
 
   beforeEach(() => {
     container = document.createElement('div');
-    onTabChange = vi.fn();
-    (global as any).chrome = {
+    onTabChange = vi.fn<(tab: TabName) => void>();
+    (globalThis as any).chrome = {
       runtime: { getURL: vi.fn((p: string) => `chrome-extension://test/${p}`), id: 'test-id' },
       tabs: { create: vi.fn() },
       storage: { local: { get: vi.fn(), set: vi.fn() }, session: { get: vi.fn(), set: vi.fn() } },
@@ -17,10 +17,10 @@ describe('renderTabBar', () => {
     };
   });
 
-  it('renders 4 tab buttons', () => {
+  it('renders 5 tab buttons', () => {
     renderTabBar(container, 'dashboard', onTabChange);
     const buttons = container.querySelectorAll('button[data-tab]');
-    expect(buttons).toHaveLength(4);
+    expect(buttons).toHaveLength(5);
   });
 
   it('marks the active tab with active class', () => {

@@ -369,6 +369,14 @@ export async function importWallet(
 }
 
 export async function getAddress(): Promise<string> {
+  // Same priority as resolvePrivateKey: an injected key needs no wallet file
+  // (containers, CI).
+  const envKey = process.env['PAPERWALL_PRIVATE_KEY'];
+  if (envKey) {
+    validatePrivateKeyFormat(envKey);
+    return privateKeyToAccount(envKey as `0x${string}`).address;
+  }
+
   const wallet = readJsonFile<WalletFile>(WALLET_FILENAME);
   if (!wallet) {
     throw new Error('No wallet configured. Run: paperwall wallet create');

@@ -1,0 +1,111 @@
+# Dependabot configuration
+#
+# Tuned for a single maintainer: version updates run monthly and are grouped,
+# so each ecosystem opens at most a couple of PRs per cycle. Security updates
+# are NOT throttled by this file: GitHub opens them as soon as an advisory
+# lands (enable "Dependabot security updates" in Settings > Code security).
+#
+# Cooldown delays version updates for freshly published releases, which gives
+# the ecosystem time to catch compromised or broken versions (supply-chain
+# protection). It does not apply to security updates.
+
+version: 2
+
+updates:
+  # -- Monorepo: packages/sdk, packages/extension, packages/agent, test/integration
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+      time: "06:00"
+      timezone: America/Sao_Paulo
+    cooldown:
+      default-days: 7
+      semver-major-days: 30
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: chore
+      prefix-development: chore
+      include: scope
+    ignore:
+      # @types/node tracks the Node.js runtime; bump its major together with
+      # the supported Node.js version, not on its own.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+    groups:
+      # Payment stack: signing and settlement must move together.
+      x402-viem:
+        patterns:
+          - "@x402/*"
+          - "viem"
+      test-tooling:
+        patterns:
+          - "vitest"
+          - "@vitest/*"
+          - "jsdom"
+      npm-minor-patch:
+        update-types:
+          - minor
+          - patch
+      # Security fixes for the same ecosystem land in a single PR.
+      npm-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
+
+  # -- Website (Next.js, separate lockfile)
+  - package-ecosystem: npm
+    directory: /website
+    schedule:
+      interval: monthly
+      time: "06:00"
+      timezone: America/Sao_Paulo
+    cooldown:
+      default-days: 7
+      semver-major-days: 30
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore
+      prefix-development: chore
+      include: scope
+    groups:
+      nextjs-react:
+        patterns:
+          - "next"
+          - "next-intl"
+          - "react"
+          - "react-dom"
+          - "@types/react"
+          - "@types/react-dom"
+      website-minor-patch:
+        update-types:
+          - minor
+          - patch
+      website-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
+
+  # -- Docker base images (agent + website)
+  - package-ecosystem: docker
+    directories:
+      - /packages/agent
+      - /website
+    schedule:
+      interval: monthly
+      time: "06:00"
+      timezone: America/Sao_Paulo
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: chore
+      include: scope
+    ignore:
+      # Only even-numbered Node.js releases become LTS; move to the next LTS
+      # by hand instead of receiving PRs for odd/current releases.
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]
+    groups:
+      docker-images:
+        patterns:
+          - "*"

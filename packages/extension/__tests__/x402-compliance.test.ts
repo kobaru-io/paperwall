@@ -1,35 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { createStorageMock } from './helpers/storage-mock.js';
 
 // ── Chrome API Mocks ────────────────────────────────────────────────
-
-type StorageData = Record<string, unknown>;
-
-function createStorageMock() {
-  let store: StorageData = {};
-  return {
-    get: vi.fn(async (keys?: string | string[] | null) => {
-      if (!keys || keys === null) return { ...store };
-      if (typeof keys === 'string') {
-        return keys in store ? { [keys]: store[keys] } : {};
-      }
-      const result: StorageData = {};
-      for (const k of keys) {
-        if (k in store) result[k] = store[k];
-      }
-      return result;
-    }),
-    set: vi.fn(async (items: StorageData) => {
-      Object.assign(store, items);
-    }),
-    remove: vi.fn(async (keys: string | string[]) => {
-      const arr = typeof keys === 'string' ? [keys] : keys;
-      for (const k of arr) delete store[k];
-    }),
-    clear: vi.fn(async () => { store = {}; }),
-    _getStore: () => store,
-    _reset: () => { store = {}; },
-  };
-}
 
 const localStorageMock = createStorageMock();
 const sessionStorageMock = createStorageMock();
@@ -41,6 +13,7 @@ vi.stubGlobal('chrome', {
   },
   runtime: {
     id: 'test-extension-id',
+    getURL: vi.fn((path: string) => `chrome-extension://test-extension-id/${path}`),
     onMessage: { addListener: vi.fn() },
     lastError: null,
   },
@@ -65,6 +38,7 @@ vi.mock('../src/background/facilitator.js', () => ({
 
 vi.mock('../src/background/balance.js', () => ({
   fetchBalance: vi.fn(),
+  fetchBalances: vi.fn(),
   clearBalanceCache: vi.fn(),
 }));
 
@@ -81,19 +55,23 @@ vi.mock('../src/background/history.js', () => ({
   updatePaymentStatus: vi.fn(),
 }));
 
-import { handleMessage } from '../src/background/message-router.js';
+import { handleMessage, _resetPageStateForTest } from '../src/background/message-router.js';
+import { _resetRateLimiterForTest } from '../src/background/auto-pay-rules.js';
 import { getSupported, settle, verify } from '../src/background/facilitator.js';
-import { fetchBalance } from '../src/background/balance.js';
+import { fetchBalance, fetchBalances } from '../src/background/balance.js';
 import { createSignedPayload } from '../src/background/payment-client.js';
 import { addPayment } from '../src/background/history.js';
 
 // ── Helpers ──────────────────────────────────────────────────────────
 
-function sendMessage(message: Record<string, unknown>): Promise<Record<string, unknown>> {
+function sendMessage(
+  message: Record<string, unknown>,
+  senderOverride?: Partial<chrome.runtime.MessageSender>,
+): Promise<Record<string, unknown>> {
   return new Promise((resolve) => {
     handleMessage(
       message,
-      { tab: { id: 1 }, url: 'chrome-extension://test-extension-id/popup.html' } as chrome.runtime.MessageSender,
+      { tab: { id: 1 }, url: 'chrome-extension://test-extension-id/popup.html', ...senderOverride } as chrome.runtime.MessageSender,
       (response: unknown) => resolve(response as Record<string, unknown>),
     );
   });
@@ -104,33 +82,41 @@ async function setupUnlockedWallet(): Promise<string> {
     type: 'CREATE_WALLET',
     password: 'test-pw-123',
   });
+  if (!result.success) {
+    throw new Error(`setupUnlockedWallet: CREATE_WALLET failed: ${JSON.stringify(result)}`);
+  }
   return result.address as string;
 }
 
+const VALID_PAY_TO = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8';
+
 async function setupPaymentPage(): Promise<void> {
-  await sendMessage({
-    type: 'PAGE_HAS_PAPERWALL',
-    origin: 'https://example.com',
-    url: 'https://example.com/article',
-    facilitatorUrl: 'https://gateway.kobaru.io',
-    price: '10000',
-    network: 'eip155:324705682',
-    mode: 'client',
-    optimistic: 'false',
-    signal: {
-      x402Version: 2,
-      resource: { url: 'https://example.com/article' },
-      accepts: [{
-        scheme: 'exact',
-        network: 'eip155:324705682',
-        amount: '10000',
-        asset: '0x2e08028E3C4c2356572E096d8EF835cD5C6030bD',
-        payTo: '0xreceiver',
-        maxTimeoutSeconds: 300,
-        extra: {},
-      }],
+  await sendMessage(
+    {
+      type: 'PAGE_HAS_PAPERWALL',
+      origin: 'https://example.com',
+      url: 'https://example.com/article',
+      facilitatorUrl: 'https://gateway.kobaru.io',
+      price: '10000',
+      network: 'eip155:324705682',
+      mode: 'client',
+      optimistic: 'false',
+      signal: {
+        x402Version: 2,
+        resource: { url: 'https://example.com/article' },
+        accepts: [{
+          scheme: 'exact',
+          network: 'eip155:324705682',
+          amount: '10000',
+          asset: '0x2e08028E3C4c2356572E096d8EF835cD5C6030bD',
+          payTo: VALID_PAY_TO,
+          maxTimeoutSeconds: 300,
+          extra: {},
+        }],
+      },
     },
-  });
+    { tab: { id: 1, url: 'https://example.com/article' } as chrome.tabs.Tab },
+  );
 }
 
 function mockSuccessfulPaymentFlow(): void {
@@ -166,7 +152,7 @@ function mockSuccessfulPaymentFlow(): void {
       network: 'eip155:324705682',
       asset: '0x2e08028E3C4c2356572E096d8EF835cD5C6030bD',
       amount: '10000',
-      payTo: '0xreceiver',
+      payTo: VALID_PAY_TO,
       maxTimeoutSeconds: 300,
       extra: { name: 'USD Coin', version: '2' },
     },
@@ -174,7 +160,7 @@ function mockSuccessfulPaymentFlow(): void {
       signature: '0xsignature',
       authorization: {
         from: '0xsender',
-        to: '0xreceiver',
+        to: VALID_PAY_TO,
         value: '10000',
         validAfter: '0',
         validBefore: '99999999',
@@ -199,13 +185,36 @@ describe('x402 wire format compliance', () => {
   beforeEach(() => {
     localStorageMock._reset();
     sessionStorageMock._reset();
+    _resetPageStateForTest();
+    _resetRateLimiterForTest();
     vi.clearAllMocks();
+    // Restore getURL implementation after clearAllMocks wipes it
+    vi.mocked(chrome.runtime.getURL).mockImplementation((path: string) =>
+      `chrome-extension://test-extension-id/${path}`
+    );
     vi.mocked(fetchBalance).mockReset();
+    vi.mocked(fetchBalances).mockReset();
     vi.mocked(getSupported).mockReset();
     vi.mocked(verify).mockReset();
     vi.mocked(settle).mockReset();
     vi.mocked(createSignedPayload).mockReset();
     vi.mocked(addPayment).mockReset();
+
+    // Default fetchBalances mock: delegates to fetchBalance for each network
+    vi.mocked(fetchBalances).mockImplementation(async (address: string, networks: string[]) => {
+      const results = new Map<string, { raw: string; formatted: string; network: string; asset: string; fetchedAt: number }>();
+      const settlements = await Promise.allSettled(
+        networks.map((network) => fetchBalance(address, network)),
+      );
+      for (let i = 0; i < networks.length; i++) {
+        const settlement = settlements[i];
+        const network = networks[i];
+        if (settlement && settlement.status === 'fulfilled' && settlement.value && network) {
+          results.set(network, settlement.value);
+        }
+      }
+      return results;
+    });
   });
 
   describe('verify() wire format', () => {
@@ -245,7 +254,7 @@ describe('x402 wire format compliance', () => {
       expect(paymentRequirements).toHaveProperty('network', 'eip155:324705682');
       expect(paymentRequirements).toHaveProperty('asset', '0x2e08028E3C4c2356572E096d8EF835cD5C6030bD');
       expect(paymentRequirements).toHaveProperty('amount', '10000');
-      expect(paymentRequirements).toHaveProperty('payTo', '0xreceiver');
+      expect(paymentRequirements).toHaveProperty('payTo', VALID_PAY_TO);
       expect(paymentRequirements).toHaveProperty('maxTimeoutSeconds', 300);
       expect(paymentRequirements).toHaveProperty('extra');
     });

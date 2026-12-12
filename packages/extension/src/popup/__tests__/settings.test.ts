@@ -7,7 +7,7 @@ describe('renderSettings', () => {
 
   beforeEach(() => {
     container = document.createElement('div');
-    (global as any).chrome = {
+    (globalThis as any).chrome = {
       runtime: {
         sendMessage: vi.fn(),
         id: 'test-id',

@@ -66,7 +66,9 @@ For $0.01 payments, Tier 1 is sufficient. For high-value content ($1+), wait for
 
 ### Can readers pay from their phone?
 
-**Not yet.** Paperwall currently requires a desktop Chrome browser with the extension installed. Mobile support (iOS Safari, Android Chrome) is planned for Phase 2 (Q3-Q4 2026).
+**Firefox for Android (version 142+) is supported.** Readers can install the Paperwall extension from [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/paperwall-app/) on their Android device.
+
+iOS Safari and Android Chrome are not yet supported.
 
 ### What if the facilitator service goes down?
 
@@ -144,7 +146,7 @@ Your private key is:
 - **Password-protected** (you choose the password)
 - **Cleared on browser close** (decrypted key in session storage only)
 
-You approve every payment manually. Paperwall never pays automatically.
+You approve every payment. If you enable auto-pay for a site, Paperwall approves payments automatically but only within your configured budget limits.
 
 If you forget your password, there's no recovery. Your funds are permanently inaccessible. **Write down your password.**
 
@@ -166,22 +168,44 @@ If your wallet has little or no funds, you can:
 - Importing into MetaMask or Coinbase Wallet
 - Connecting external wallets instead of embedded keys
 
-### How do I get USDC on SKALE?
+### Which networks are supported?
 
-**Testnet (current):**
-1. Visit the SKALE testnet faucet (check SKALE documentation for current URL)
-2. Paste your wallet address (from Paperwall extension)
-3. Request testnet USDC (free, no real value)
+Paperwall supports four networks:
 
-**Mainnet (Phase 1):**
+| Network | CAIP-2 | Use |
+|---------|--------|-----|
+| SKALE Testnet | `eip155:324705682` | Testing (free testnet USDC) |
+| Base Sepolia | `eip155:84532` | Testing (free testnet USDC) |
+| SKALE Mainnet | `eip155:1187947933` | Production |
+| Base Mainnet | `eip155:8453` | Production |
+
+You can hold USDC on any or all of these networks. The extension and agent will use whichever one the publisher accepts and you have funds on.
+
+### How does the extension choose which network to use?
+
+When a publisher accepts multiple networks, the extension checks your balance on each supported network and selects the best one automatically. The priority order (used as a tiebreaker when you have funds on multiple networks) is: SKALE Testnet → Base Sepolia → SKALE Mainnet → Base Mainnet.
+
+SKALE Testnet is prioritized because it has the lowest fees. If you have a zero balance on all networks, the extension will show you which networks the publisher accepts so you know where to add funds.
+
+### What does the TEST badge mean in the extension?
+
+A **TEST** badge appears in the payment history next to transactions that were settled on a testnet (SKALE Testnet or Base Sepolia). It's a reminder that testnet USDC has no real monetary value. Payments on mainnet networks (SKALE Mainnet, Base Mainnet) do not show the badge.
+
+### How do I get USDC on a supported network?
+
+**Testnet (for development and testing):**
+- **SKALE Testnet:** Visit the SKALE testnet faucet (see SKALE documentation for the current URL). Paste your Paperwall wallet address and request free testnet USDC.
+- **Base Sepolia:** Use the Coinbase or Alchemy Base Sepolia faucet. Paste your Paperwall wallet address.
+
+**Mainnet (for real payments):**
 1. Buy USDC on an exchange (Coinbase, Kraken, Binance)
-2. Withdraw to SKALE network (select "SKALE" as destination)
+2. Withdraw to the desired network (select "SKALE" or "Base" as the destination)
 3. Send to your Paperwall wallet address
 
 **Phase 2 (Fiat On-Ramp):**
 1. Click "Add Funds" in Paperwall extension
 2. Enter credit card details
-3. MoonPay converts USD → USDC on SKALE automatically
+3. MoonPay converts USD → USDC automatically
 
 ### Does Paperwall track what I read?
 
@@ -204,9 +228,7 @@ In fact, **that's the point** — pay a penny to remove ads instead of seeing th
 
 Click "Reject" instead of "Approve". You won't be charged.
 
-The Agent CLI already supports budget controls (per-request, daily, and total spending limits). Extension-side budget controls are planned for Phase 1:
-- "Never pay more than $0.10 per article"
-- "Max $5/day across all sites"
+Both the extension and the agent CLI support budget controls. In the extension, open the **Budget tab** to set per-site limits, daily caps, and monthly caps. See the [Auto-Pay FAQ](#for-readers-auto-pay) for details.
 
 ### Can I get a refund if I accidentally paid?
 
@@ -215,9 +237,45 @@ The Agent CLI already supports budget controls (per-request, daily, and total sp
 Be careful before approving. The extension shows:
 - Site name
 - Exact price
-- Network (SKALE testnet vs mainnet)
+- Network being used (with TEST badge for testnet)
 
 If you're unsure, click "Reject."
+
+---
+
+## For readers: auto-pay
+
+### How does auto-pay work?
+
+When you visit a site with Paperwall, you can click **"Pay & Auto-approve"** instead of "Pay once." This adds the site to your trusted list. The next time that site requests a payment within your budget limits, Paperwall approves it automatically without showing a prompt.
+
+Auto-pay only works within your spending limits. If a payment would exceed any of your budgets, Paperwall pauses auto-pay and shows you a prompt instead.
+
+### How do I control spending limits?
+
+Open the **Budget tab** in the Paperwall popup. You can set three types of limits:
+
+- **Daily limit** -- the most you can spend across all sites in 24 hours (default: $2.00)
+- **Monthly limit** -- the most you can spend across all sites in a calendar month (default: $20.00)
+- **Per-site limit** -- the most any single site can charge you per month (default: $0.50)
+
+You can also edit the budget for individual trusted sites by clicking on them in the Budget tab.
+
+### Can I block specific sites?
+
+**Yes.** When a payment prompt appears, click **"Block this site"** and Paperwall will never ask you about that site again. You can also manage your blocked sites in the **Budget tab** under the denylist section, where you can unblock sites at any time.
+
+### What happens when my budget runs out?
+
+Paperwall pauses auto-pay for the rest of the budget period. You will still see a payment prompt with an alert banner explaining why auto-pay is paused (for example, "Daily budget exceeded"). You can choose to pay manually or wait until the budget resets.
+
+Daily budgets reset after 24 hours. Monthly budgets reset at the start of each calendar month (UTC).
+
+### Is auto-pay safe? What if a payment fails?
+
+**Yes, auto-pay is safe.** Your spending is always capped by your daily, monthly, and per-site limits. Paperwall checks all limits before every auto-payment.
+
+If a payment fails after the budget was charged, Paperwall automatically refunds the amount back to your budget. Your actual wallet balance is not affected by failed payments -- only successful on-chain transactions move real money.
 
 ---
 
@@ -277,7 +335,7 @@ Load the extension:
 1. Open `chrome://extensions`
 2. Enable "Developer mode"
 3. Click "Load unpacked"
-4. Select `packages/extension/dist`
+4. Select `packages/extension/dist-chrome`
 
 Serve the demo site:
 ```bash
@@ -329,7 +387,7 @@ Paperwall supports three integration tiers with progressive trust guarantees. Al
   data-facilitator-url="https://gateway.kobaru.io"
   data-pay-to="YOUR_WALLET_ADDRESS"
   data-price="10000"
-  data-network="eip155:324705682"
+  data-accepts='[{"network":"eip155:324705682","token":"0x2e08028E3C4c2356572E096d8EF835cD5C6030bD"},{"network":"eip155:84532","token":"0x036CbD53842c5426634e7929541eC2318f3dCF7e"}]'
 ></script>
 ```
 
@@ -372,7 +430,7 @@ Paperwall supports three integration tiers with progressive trust guarantees. Al
   data-facilitator-url="https://gateway.kobaru.io"
   data-pay-to="YOUR_WALLET_ADDRESS"
   data-price="10000"
-  data-network="eip155:324705682"
+  data-accepts='[{"network":"eip155:324705682","token":"0x2e08028E3C4c2356572E096d8EF835cD5C6030bD"},{"network":"eip155:84532","token":"0x036CbD53842c5426634e7929541eC2318f3dCF7e"}]'
 ></script>
 ```
 
@@ -426,7 +484,7 @@ Paperwall supports three integration tiers with progressive trust guarantees. Al
   data-facilitator-url="https://gateway.kobaru.io"
   data-pay-to="YOUR_WALLET_ADDRESS"
   data-price="10000"
-  data-network="eip155:324705682"
+  data-accepts='[{"network":"eip155:1187947933","token":"0x2e08028E3C4c2356572E096d8EF835cD5C6030bD"},{"network":"eip155:8453","token":"0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"}]'
   data-mode="server"
   data-payment-url="https://yoursite.com/api/verify-payment"
 ></script>
