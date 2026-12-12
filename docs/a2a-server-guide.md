@@ -228,7 +228,7 @@ Run the A2A server in a container with a single command.
 
 ```bash
 # Build the image
-docker build -t paperwall packages/agent/
+docker build -f packages/agent/Dockerfile -t paperwall .
 
 # Run with Docker Compose (recommended)
 PAPERWALL_PRIVATE_KEY=0x... docker compose up -d
@@ -290,7 +290,7 @@ gcloud artifacts repositories create paperwall \
   --location=us-central1
 
 # Build and push image
-docker build -t us-central1-docker.pkg.dev/YOUR_PROJECT_ID/paperwall/a2a-server:latest packages/agent/
+docker build -f packages/agent/Dockerfile -t us-central1-docker.pkg.dev/YOUR_PROJECT_ID/paperwall/a2a-server:latest .
 docker push us-central1-docker.pkg.dev/YOUR_PROJECT_ID/paperwall/a2a-server:latest
 
 # Store private key in Secret Manager
@@ -687,12 +687,12 @@ When no access keys are configured, all endpoints are open. This is the default 
 
 ## Docker deployment
 
-The agent package includes a multi-stage Dockerfile based on `node:20-slim`.
+The agent package includes a multi-stage Dockerfile based on `node:24-slim`.
 
 **Build the image:**
 
 ```bash
-docker build -t paperwall packages/agent/
+docker build -f packages/agent/Dockerfile -t paperwall .
 ```
 
 **Run the server (two options):**
@@ -838,8 +838,8 @@ gcloud auth configure-docker us-central1-docker.pkg.dev
 Build the Docker image from the monorepo root:
 
 ```bash
-docker build -t us-central1-docker.pkg.dev/YOUR_PROJECT_ID/paperwall/a2a-server:latest \
-  packages/agent/
+docker build -f packages/agent/Dockerfile \
+  -t us-central1-docker.pkg.dev/YOUR_PROJECT_ID/paperwall/a2a-server:latest .
 ```
 
 Push to Artifact Registry:

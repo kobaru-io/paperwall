@@ -14,8 +14,8 @@
     "class-variance-authority": "^0.7.0",
     "clsx": "^2.1.0",
     "motion": "^12.34.3",
-    "next": "^16.1.6",
-    "next-intl": "^4.8.3",
+    "next": "^16.5.1",
+    "next-intl": "^4.17.2",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "tailwind-merge": "^3.0.0"
@@ -28,6 +28,6 @@
     "@vitejs/plugin-react": "^4.0.0",
     "tailwindcss": "^4.2.1",
     "typescript": "^5.9.3",
-    "vitest": "^3.0.0"
+    "vitest": "^4.1.12"
   }
 }

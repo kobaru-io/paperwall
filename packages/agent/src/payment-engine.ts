@@ -20,7 +20,7 @@ import { checkBudget, smallestToUsdc } from './budget.js';
 import { appendPayment } from './history.js';
 import { acquireLock } from './storage.js';
 import { log } from './logger.js';
-import { getExpectedAsset, getNetwork } from './networks.js';
+import { getExpectedAsset, getNetwork, getPaymentSpendControls } from './networks.js';
 import { selectNetwork } from './network-selector.js';
 
 export interface FetchOptions {
@@ -493,6 +493,7 @@ async function handle402Fallback(
 
   // Set up x402Client with hooks for budget gate and payment capture
   const client = new x402Client()
+    .setSpendControls(getPaymentSpendControls())
     .register('eip155:*', new ExactEvmScheme(signer))
     .onBeforePaymentCreation(async (context) => {
       // Budget gate: check if the payment amount is within limits
@@ -686,6 +687,7 @@ async function handleClientMode(
     const account = privateKeyToAccount(privateKey);
     const signer = toClientEvmSigner(account);
     const client = new x402Client()
+      .setSpendControls(getPaymentSpendControls())
       .register('eip155:*', new ExactEvmScheme(signer));
 
     // Step 4d: Sign via x402 library (EIP-3009 TransferWithAuthorization)
@@ -884,6 +886,7 @@ async function handleServerMode(
     const account = privateKeyToAccount(privateKey);
     const signer = toClientEvmSigner(account);
     const client = new x402Client()
+      .setSpendControls(getPaymentSpendControls())
       .register('eip155:*', new ExactEvmScheme(signer));
 
     // Step 3: Sign via x402 library (EIP-3009 TransferWithAuthorization)

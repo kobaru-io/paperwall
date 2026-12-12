@@ -167,6 +167,23 @@ describe('wallet', () => {
     it('should throw if no wallet exists', async () => {
       await expect(getAddress()).rejects.toThrow('No wallet configured');
     });
+
+    it('should derive the address from PAPERWALL_PRIVATE_KEY without a wallet file', async () => {
+      // Well-known Hardhat test key #0
+      process.env['PAPERWALL_PRIVATE_KEY'] =
+        '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80';
+      const address = await getAddress();
+      expect(address).toBe('0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266');
+    });
+
+    it('should prefer PAPERWALL_PRIVATE_KEY over the wallet file', async () => {
+      const created = await createWallet();
+      process.env['PAPERWALL_PRIVATE_KEY'] =
+        '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80';
+      const address = await getAddress();
+      expect(address).toBe('0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266');
+      expect(address).not.toBe(created.address);
+    });
   });
 
   describe('resolvePrivateKey', () => {

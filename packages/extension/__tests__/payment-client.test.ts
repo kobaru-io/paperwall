@@ -3,9 +3,14 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 // ── Module Mocks ────────────────────────────────────────────────────
 
 vi.mock('@x402/fetch', () => ({
-  x402Client: vi.fn().mockImplementation(() => ({
-    createPaymentPayload: vi.fn(),
-  })),
+  // A regular function: the client is created with `new`
+  x402Client: vi.fn(function () {
+    const instance = {
+      createPaymentPayload: vi.fn(),
+      setSpendControls: vi.fn(() => instance),
+    };
+    return instance;
+  }),
 }));
 
 vi.mock('@x402/evm/exact/client', () => ({

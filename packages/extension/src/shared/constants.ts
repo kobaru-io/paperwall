@@ -83,6 +83,28 @@ export function getExpectedAsset(caip2: string): string | null {
   return config ? config.usdcAddress : null;
 }
 
+/**
+ * Spend controls for every x402 client: which tokens it may pay with.
+ *
+ * x402 only allows its built-in default assets unless a client lists others in
+ * `allowedAssets`, and SKALE USDC is not a default asset, so the USDC contract
+ * of each known network is listed. x402 also caps default assets (such as Base
+ * USDC) at $1 per payment; that cap is off because Paperwall's own limits
+ * (budget, max price, auto-pay rules) decide how much a payment may cost.
+ */
+export function getPaymentSpendControls(): {
+  allowedAssets: Array<{ network: `${string}:${string}`; asset: string }>;
+  maxAmountPerPayment: false;
+} {
+  return {
+    allowedAssets: [...KNOWN_NETWORKS].map(([network, config]) => ({
+      network: network as `${string}:${string}`,
+      asset: config.usdcAddress,
+    })),
+    maxAmountPerPayment: false,
+  };
+}
+
 export function isTestnet(caip2: string): boolean {
   return TESTNET_NETWORKS.has(caip2);
 }
