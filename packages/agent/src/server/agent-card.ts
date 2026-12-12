@@ -1,4 +1,5 @@
 import type { AgentCard } from '@a2a-js/sdk';
+import { VERSION } from '../version.js';
 
 interface AgentCardOptions {
   readonly url: string;
@@ -16,7 +17,7 @@ export function buildAgentCard(options: AgentCardOptions): PaperwallAgentCard {
     description:
       'Fetches x402-paywalled web content with automatic cryptocurrency micropayments. Supports both HTTP 402 and Paperwall meta tag payment signals.',
     protocolVersion: '0.3.0',
-    version: '0.1.0',
+    version: VERSION,
     url: `${options.url}/rpc`,
     defaultInputModes: ['application/json'],
     defaultOutputModes: ['application/json'],
