@@ -7,7 +7,8 @@ vi.mock('../request-orchestrator.js', () => ({
 import { PaperwallExecutor } from '../executor.js';
 import { orchestrateFetch } from '../request-orchestrator.js';
 import type { RequestContext, ExecutionEventBus, AgentExecutionEvent } from '@a2a-js/sdk/server';
-import type { Message, Task } from '@a2a-js/sdk';
+import { Role, TaskState } from '@a2a-js/sdk';
+import type { Message, Part, Task } from '@a2a-js/sdk';
 
 const mockOrchestrate = vi.mocked(orchestrateFetch);
 
@@ -28,23 +29,53 @@ function createMockEventBus(): ExecutionEventBus & {
   } as ExecutionEventBus & { published: AgentExecutionEvent[]; didFinish: boolean };
 }
 
+function userMessage(messageId: string, parts: Part[]): Message {
+  return {
+    messageId,
+    contextId: '',
+    taskId: '',
+    role: Role.ROLE_USER,
+    parts,
+    metadata: undefined,
+    extensions: [],
+    referenceTaskIds: [],
+  };
+}
+
+function textPart(text: string): Part {
+  return {
+    content: { $case: 'text', value: text },
+    metadata: undefined,
+    filename: '',
+    mediaType: '',
+  };
+}
+
+function dataPart(data: Record<string, unknown>): Part {
+  return {
+    content: { $case: 'data', value: data },
+    metadata: undefined,
+    filename: '',
+    mediaType: '',
+  };
+}
+
 function createContext(message: Message): RequestContext {
   return {
     taskId: 'task-1',
     contextId: 'ctx-1',
-    task: {
-      id: 'task-1',
-      status: { state: 'submitted', timestamp: new Date().toISOString() },
-      history: [message],
-    },
     userMessage: message,
-    isCancelled: () => false,
   } as RequestContext;
 }
 
+function getTask(bus: { published: AgentExecutionEvent[] }): Task {
+  const event = bus.published[0]!;
+  if (event.kind !== 'task') throw new Error(`expected task event, got ${event.kind}`);
+  return event.data;
+}
+
 function getTaskMessage(bus: { published: AgentExecutionEvent[] }): Message {
-  const task = bus.published[0] as Task;
-  return task.history!.at(-1) as Message;
+  return getTask(bus).history.at(-1)!;
 }
 
 describe('PaperwallExecutor', () => {
@@ -55,12 +86,7 @@ describe('PaperwallExecutor', () => {
   });
 
   it('publishes error when url is missing', async () => {
-    const message: Message = {
-      kind: 'message',
-      messageId: 'msg-1',
-      role: 'user',
-      parts: [{ kind: 'text', text: 'hello' }],
-    };
+    const message = userMessage('msg-1', [textPart('hello')]);
     const ctx = createContext(message);
     const bus = createMockEventBus();
 
@@ -68,11 +94,12 @@ describe('PaperwallExecutor', () => {
 
     expect(bus.published).toHaveLength(1);
     const msg = getTaskMessage(bus);
-    expect(msg.parts[0]).toMatchObject({
-      kind: 'text',
-      text: expect.stringContaining('url parameter is required'),
+    expect(msg.role).toBe(Role.ROLE_AGENT);
+    expect(msg.parts[0]?.content).toEqual({
+      $case: 'text',
+      value: expect.stringContaining('url parameter is required'),
     });
-    expect((bus.published[0] as Task).status.state).toBe('failed');
+    expect(getTask(bus).status?.state).toBe(TaskState.TASK_STATE_FAILED);
     expect(bus.didFinish).toBe(true);
   });
 
@@ -110,21 +137,13 @@ describe('PaperwallExecutor', () => {
       },
     });
 
-    const message: Message = {
-      kind: 'message',
-      messageId: 'msg-2',
-      role: 'user',
-      parts: [
-        {
-          kind: 'data',
-          data: {
-            url: 'https://example.com',
-            maxPrice: '0.10',
-            agentId: 'a1',
-          },
-        },
-      ],
-    };
+    const message = userMessage('msg-2', [
+      dataPart({
+        url: 'https://example.com',
+        maxPrice: '0.10',
+        agentId: 'a1',
+      }),
+    ]);
     const ctx = createContext(message);
     const bus = createMockEventBus();
 
@@ -138,6 +157,19 @@ describe('PaperwallExecutor', () => {
       authTtl: 300,
     });
     expect(bus.published).toHaveLength(1);
+    const task = getTask(bus);
+    expect(task.id).toBe('task-1');
+    expect(task.contextId).toBe('ctx-1');
+    expect(task.status?.state).toBe(TaskState.TASK_STATE_COMPLETED);
+    const msg = getTaskMessage(bus);
+    expect(msg.parts[0]?.content).toEqual({
+      $case: 'data',
+      value: expect.objectContaining({ ok: true, url: 'https://example.com' }),
+    });
+    expect(msg.parts[1]?.content).toEqual({
+      $case: 'text',
+      value: 'Successfully fetched https://example.com (free)',
+    });
     expect(bus.didFinish).toBe(true);
   });
 
@@ -175,14 +207,9 @@ describe('PaperwallExecutor', () => {
       },
     });
 
-    const message: Message = {
-      kind: 'message',
-      messageId: 'msg-3',
-      role: 'user',
-      parts: [
-        { kind: 'text', text: 'fetch https://example.com/article please' },
-      ],
-    };
+    const message = userMessage('msg-3', [
+      textPart('fetch https://example.com/article please'),
+    ]);
     const ctx = createContext(message);
     const bus = createMockEventBus();
 
@@ -197,14 +224,9 @@ describe('PaperwallExecutor', () => {
   it('handles orchestrateFetch throwing an error', async () => {
     mockOrchestrate.mockRejectedValueOnce(new Error('network failure'));
 
-    const message: Message = {
-      kind: 'message',
-      messageId: 'msg-4',
-      role: 'user',
-      parts: [
-        { kind: 'data', data: { url: 'https://example.com' } },
-      ],
-    };
+    const message = userMessage('msg-4', [
+      dataPart({ url: 'https://example.com' }),
+    ]);
     const ctx = createContext(message);
     const bus = createMockEventBus();
 
@@ -212,11 +234,11 @@ describe('PaperwallExecutor', () => {
 
     expect(bus.published).toHaveLength(1);
     const msg = getTaskMessage(bus);
-    expect(msg.parts[0]).toMatchObject({
-      kind: 'text',
-      text: expect.stringContaining('network failure'),
+    expect(msg.parts[0]?.content).toEqual({
+      $case: 'text',
+      value: expect.stringContaining('network failure'),
     });
-    expect((bus.published[0] as Task).status.state).toBe('failed');
+    expect(getTask(bus).status?.state).toBe(TaskState.TASK_STATE_FAILED);
     expect(bus.didFinish).toBe(true);
   });
 
