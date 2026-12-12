@@ -35,6 +35,9 @@ describe('setup wallet with password storage', () => {
   const passwordFn = vi.mocked(password);
 
   beforeEach(() => {
+    selectFn.mockReset();
+    passwordFn.mockReset();
+    vi.mocked(createWallet).mockReset();
     vi.spyOn(console, 'log').mockImplementation(() => {});
     selectFn.mockResolvedValueOnce('create');
     selectFn.mockResolvedValueOnce('password'); // storage choice
