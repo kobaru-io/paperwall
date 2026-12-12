@@ -39,7 +39,7 @@ Run the npm scripts from the repo root, or run Vitest from inside `test/integrat
 ```bash
 npm run test:integration -- 01-sdk-extension
 # or
-cd test/integration && npx vitest run 01-sdk-extension
+(cd test/integration && npx vitest run 01-sdk-extension)
 ```
 
 ### Watch Mode
@@ -204,7 +204,7 @@ npm run test:integration -- -- --testTimeout=120000
 
 ### Facilitator unavailable
 
-Only `05-end-to-end` talks to the facilitator, and it is skipped unless `.env.test` at the repo root or the environment provides testnet credentials (see `.env.test.example`). `03-a2a-server` returns early (reported as passing) when no A2A server listens on `localhost:4000`, and `04-extension-payment-flow` mocks `fetch`. To run 05 against a local facilitator:
+Only `05-end-to-end` talks to the facilitator, and it is skipped unless `.env.test` at the repo root or the environment provides testnet credentials (see `.env.test.example`). Use a testnet-only key: `PAPERWALL_PRIVATE_KEY` is also the agent's real key variable, so a funded key exported in your shell would be used by test 05. `03-a2a-server` returns early (reported as passing) when no A2A server listens on `localhost:4000`, and `04-extension-payment-flow` mocks `fetch`. To run 05 against a local facilitator:
 
 1. Start local facilitator
 2. Set `TEST_FACILITATOR_URL=http://localhost:3000`

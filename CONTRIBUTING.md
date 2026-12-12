@@ -339,7 +339,7 @@ These are the minimum versions needed to build and run Paperwall:
 
 | Component | Minimum Version | Why |
 |-----------|-----------------|-----|
-| Node.js | 22.22.2+ (22.x) or 24.15+ (24.x) | Required by the dev toolchain (jsdom 31, tsup 9, Vitest 5 skip Node 25). Node 26 and newer are not supported either: Node 26's global `localStorage` breaks jsdom/Vitest. The published agent CLI has a lower runtime floor; see [`packages/agent/package.json`](packages/agent/package.json) `engines` |
+| Node.js | 22.22.2+ (22.x) or 24.15+ (24.x) | Required by the dev toolchain (the engines of jsdom 31, tsup 9 and Vitest 5 exclude Node 25). Node 26 and newer are not supported either: Node 26's global `localStorage` breaks jsdom/Vitest. The published agent CLI has a lower runtime floor; see [`packages/agent/package.json`](packages/agent/package.json) `engines` |
 | npm | 9+ | Included with Node.js 22 and 24 |
 | Chrome | 120+ | Stable Manifest V3, ESM service workers |
 | TypeScript | 5.0+ | Required by viem 2 |

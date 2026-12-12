@@ -62,7 +62,7 @@ export function testEnv(key: string): string | undefined {
   return process.env[key];
 }
 
-/** Returns true when .env.test provides the minimum E2E credentials. */
+/** Returns true when .env.test or the environment provides the minimum E2E credentials. */
 export function hasE2ECredentials(): boolean {
   const pk = testEnv('PAPERWALL_PRIVATE_KEY');
   const payTo = testEnv('TEST_PAY_TO');

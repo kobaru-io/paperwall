@@ -6,7 +6,7 @@
  * 2. Agent CLI fetches paywalled content
  * 3. A2A server processes requests from other agents
  *
- * Requires .env.test at the project root with real testnet credentials.
+ * Requires real testnet credentials in .env.test at the project root or in the environment.
  * See .env.test.example for the required variables.
  * Skips automatically when credentials are missing.
  */
@@ -26,7 +26,7 @@ import { join } from 'path';
 
 const execAsync = promisify(exec);
 
-const SKIP_REASON = 'Skipping E2E: missing .env.test credentials (see .env.test.example)';
+const SKIP_REASON = 'Skipping E2E: missing E2E credentials in .env.test or the environment (see .env.test.example)';
 
 describe.skipIf(!hasE2ECredentials())(
   'End-to-End Full System Integration',

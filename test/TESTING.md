@@ -184,7 +184,7 @@ Pass a file name filter. Integration commands must load `test/integration/vitest
 npm run test:integration -- 01-sdk-extension
 
 # End-to-end flow (equivalent form)
-cd test/integration && npx vitest run 05-end-to-end
+(cd test/integration && npx vitest run 05-end-to-end)
 
 # Realistic user scenarios
 npm run test:integration -- 06-realistic-user-flow
@@ -200,7 +200,7 @@ npm run test:watch --workspace=@kobaru/paperwall-sdk
 npm run test:watch --workspace=@paperwall/integration-tests
 
 # Watch specific integration file
-cd test/integration && npx vitest 01-sdk-extension
+(cd test/integration && npx vitest 01-sdk-extension)
 ```
 
 ### Coverage
@@ -270,7 +270,7 @@ Tests complete extension payment lifecycle with mocked Chrome APIs.
 - SSRF protection
 - Concurrent payment prevention
 
-### 05: End-to-End (Optional, requires .env.test)
+### 05: End-to-End (Optional, requires credentials in .env.test or the environment)
 Tests all 5 components working together with real testnet credentials.
 
 **When to run:**
@@ -279,7 +279,7 @@ Tests all 5 components working together with real testnet credentials.
 - When validating against real facilitator
 
 **Prerequisites:**
-- `.env.test` with `PAPERWALL_PRIVATE_KEY` and `TEST_PAY_TO`
+- `PAPERWALL_PRIVATE_KEY` and `TEST_PAY_TO` in `.env.test` or the environment (testnet-only key)
 - Testnet USDC funded in reader wallet (minimum $0.01)
 - `npm run build` executed first
 
@@ -294,7 +294,7 @@ Tests all 5 components working together with real testnet credentials.
 - Error handling consistency
 
 **Automatic skip:**
-Tests skip automatically if `.env.test` credentials are missing or invalid — no failures, just skip with message "Skipping E2E: missing .env.test credentials".
+Tests skip automatically if the credentials are missing from both `.env.test` and the environment, or are placeholders — no failures; Vitest reports the file's tests as skipped.
 
 ### 06: Realistic User Flow
 Simulates actual user journeys from publisher integration to reader payment.
@@ -377,7 +377,7 @@ E2E tests require real testnet credentials in `.env.test` at the project root. *
    ```bash
    npm run test:integration
    ```
-   - Tests will skip automatically if `.env.test` is missing or has placeholder values
+   - Tests will skip automatically if the credentials are missing from both `.env.test` and the environment, or have placeholder values
    - No real USDC is spent unless tests actually trigger payments
 
 **Environment Variable Reference:**
@@ -411,7 +411,7 @@ E2E tests require real testnet credentials in `.env.test` at the project root. *
 | Extension | Mock Chrome APIs | Full Chrome API mocks |
 | Agent CLI | Real file I/O, real crypto | Mock blockchain RPC |
 | A2A Server | Real Express server | Mock wallet operations |
-| Facilitator | Real HTTP (05 only, with `.env.test`) | 05 skipped without credentials (`.env.test` or environment) |
+| Facilitator | Real HTTP (05 only, with credentials in `.env.test` or the environment) | 05 skipped without credentials (`.env.test` or environment) |
 | Demo | Real HTTP server | Node server (`node demo/server.js`) |
 
 ## Running the full suite
@@ -427,7 +427,7 @@ npm test               # unit tests of every workspace, then the integration tes
 
 `npm test` runs each workspace's `test` script, and `test/integration` is one of the workspaces, so it includes the integration suite. Without extra setup, some integration tests do not exercise live services:
 
-- `05-end-to-end.test.ts` is skipped (`describe.skipIf(!hasE2ECredentials())`) unless `.env.test` at the repo root or the environment provides testnet credentials (see `.env.test.example`). With them, it starts a demo server and an A2A server and settles through the facilitator at `TEST_FACILITATOR_URL`.
+- `05-end-to-end.test.ts` is skipped (`describe.skipIf(!hasE2ECredentials())`) unless `.env.test` at the repo root or the environment provides testnet credentials (see `.env.test.example`). Use a testnet-only key: `PAPERWALL_PRIVATE_KEY` is also the agent's real key variable, so a funded key exported in your shell would be used by test 05. With them, it starts a demo server and an A2A server and settles through the facilitator at `TEST_FACILITATOR_URL`.
 - `03-a2a-server.test.ts` checks for an A2A server on `localhost:4000`; if none is running, each test returns early and is reported as passing.
 - `04-extension-payment-flow.test.ts` mocks `fetch`, so it never contacts the facilitator.
 

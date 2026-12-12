@@ -18,7 +18,7 @@ Run from the **repository root** (`paperwall/`, or the folder where you unzipped
 npm install
 ```
 
-The source zip contains only the extension workspace plus the monorepo's root `package.json` and `package-lock.json`, so `npm ci` rejects the lockfile (it lists workspaces that are not in the zip). `npm install` uses the lockfile as a starting point but may re-resolve some dependencies, so the build is functionally reproducible, not guaranteed byte-for-byte.
+The source zip contains only the extension workspace plus the monorepo's root `package.json` and `package-lock.json`, so `npm ci` rejects the lockfile (it lists workspaces that are not in the zip). `npm install` uses the lockfile as a starting point but may re-resolve some dependencies, so the build is functionally reproducible, not guaranteed byte-for-byte. Inside the zip, `npm install` also downloads the published agent CLI `@kobaru/paperwall` from npm, because it is a root dependency; it is not part of the extension bundle.
 
 ### 2. Build the extension
 
@@ -58,7 +58,7 @@ ls packages/extension/dist-firefox/
 
 ### 5. Package for submission
 
-Run from the **repository root** (`paperwall/`):
+Full checkout only: `scripts/pack.sh` is not in the source zip. Run from the **repository root** (`paperwall/`):
 
 ```bash
 npm run pack:ext
@@ -72,7 +72,7 @@ This generates all three artifacts in `packages/extension/releases/`:
 | `paperwall-firefox.xpi` | addons.mozilla.org (AMO) |
 | `paperwall-source.zip` | AMO source code submission (required for bundled extensions) |
 
-The `releases/` directory is git-ignored. To build and package in one step:
+The `releases/` directory is git-ignored. To build and package in one step (full checkout only; `scripts/pack.sh` is not in the source zip):
 
 ```bash
 npm run build && npm run pack:ext
