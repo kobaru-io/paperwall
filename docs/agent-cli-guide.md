@@ -694,6 +694,12 @@ When using `--keychain`, the private key is stored in the operating system's nat
 - **Linux:** GNOME Keyring or KWallet (via Secret Service D-Bus API)
 - **Windows:** Windows Credential Manager
 
+On Linux, Paperwall only uses a running Secret Service. It never falls back to the kernel keyring, which is cleared on reboot, so without Secret Service the keychain is reported as unavailable and setup offers an encrypted file instead. Keys that earlier versions stored in the kernel keyring are still read: when Secret Service can be read and holds no key yet, Paperwall moves the key there; otherwise it prints a warning to save the key with `paperwall wallet migrate to-file` before the next reboot. When Secret Service can be read, its key always wins over a kernel keyring copy. Storing a new key removes a kernel keyring copy of the same key; a different key found there is left in place, with a note on stderr. Likewise, `paperwall wallet migrate to-file` only deletes keychain copies that hold the migrated key: a different key is kept with a note (for the kernel keyring, a reminder to back it up before it is cleared on reboot), and an entry that cannot be read (for example, a locked keychain) is left in place with a note asking you to remove it after unlocking.
+
+Apart from that move, reading the key never writes to the keychain, so a failed read does not open a second unlock prompt. If the keychain is locked or refuses the read (for example, you dismissed the unlock prompt), Paperwall reports `OS keychain is locked or inaccessible. Unlock it and retry.` instead of a missing key: unlock it and run the command again rather than re-importing. If the keychain cannot be opened at all (for example, no D-Bus session bus on Linux, or the native addon is missing), the error says the keychain is unavailable and gives the reason.
+
+Before using or migrating a key read from the keychain, Paperwall checks that it belongs to the wallet address in `wallet.json`. If it does not, the command stops before using the key or changing `wallet.json`, and the error names the address the key belongs to (when it is a valid key). (A key found in the kernel keyring may already have been moved to Secret Service by then.)
+
 The OS keychain provides its own access control (user login, biometrics, etc.), so no additional encryption mode is applied. The `wallet.json` file still exists but only contains metadata (address, network, `keyStorage: "keychain"`) -- the private key itself is not in the file.
 
 **When to use keychain:**
@@ -706,7 +712,7 @@ The OS keychain provides its own access control (user login, biometrics, etc.), 
 - CI/CD environments (use `PAPERWALL_PRIVATE_KEY` env var instead)
 - Shared machines (other users with the same login could access the keychain)
 
-**Availability:** The `@napi-rs/keyring` package is an optional dependency. If the native keychain is unavailable (e.g., no D-Bus on Linux, running in Docker), keychain commands will fail with a descriptive error.
+**Availability:** The `@napi-rs/keyring` package is an optional dependency. If the native keychain is unavailable (e.g., no D-Bus on Linux, running in Docker), commands that store a new key in the keychain (`--keychain`, `wallet migrate to-keychain`) fail with a descriptive error. A key that is already stored can still be read and moved out with `paperwall wallet migrate to-file` as long as its store can be read, for example a key left in the Linux kernel keyring.
 
 ### Security practices
 

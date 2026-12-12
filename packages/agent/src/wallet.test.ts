@@ -16,6 +16,7 @@ import {
 } from './wallet.js';
 import type { WalletFile } from './wallet.js';
 import { readJsonFile, writeJsonFile } from './storage.js';
+import { privateKeyToAccount } from 'viem/accounts';
 
 // Mock keychain module for keychain-storage tests
 vi.mock('./keychain.js', async (importOriginal) => {
@@ -24,8 +25,13 @@ vi.mock('./keychain.js', async (importOriginal) => {
     ...original,
     detectKeychainAvailability: vi.fn().mockResolvedValue({ available: false, reason: 'mocked' }),
     loadKeychainAdapter: vi.fn().mockResolvedValue(null),
+    checkKeychainPrerequisites: vi.fn().mockResolvedValue({ available: true }),
   };
 });
+
+function addressOf(rawKey: string): string {
+  return privateKeyToAccount(`0x${rawKey}`).address;
+}
 
 describe('wallet', () => {
   let originalHome: string | undefined;
@@ -720,10 +726,11 @@ describe('wallet', () => {
 
     function mockDetect() { return vi.mocked(keychainMod.detectKeychainAvailability); }
     function mockLoadAdapter() { return vi.mocked(keychainMod.loadKeychainAdapter); }
+    function mockPrerequisites() { return vi.mocked(keychainMod.checkKeychainPrerequisites); }
 
-    function writeKeychainWallet(): void {
+    function writeKeychainWallet(address: string = '0x' + 'a'.repeat(40)): void {
       const walletData: WalletFile = {
-        address: '0x' + 'a'.repeat(40),
+        address,
         encryptedKey: 'unused',
         keySalt: 'unused',
         keyIv: 'unused',
@@ -748,10 +755,9 @@ describe('wallet', () => {
       expect(mockDetect()).not.toHaveBeenCalled();
     });
 
-    it('should resolve from keychain when configured and available', async () => {
-      writeKeychainWallet();
+    it('should resolve from keychain without probing the keychain', async () => {
       const rawKey = 'a'.repeat(64);
-      mockDetect().mockResolvedValue({ available: true });
+      writeKeychainWallet(addressOf(rawKey));
       mockLoadAdapter().mockResolvedValue({
         store: vi.fn(),
         retrieve: vi.fn().mockResolvedValue(rawKey),
@@ -760,13 +766,29 @@ describe('wallet', () => {
 
       const key = await resolvePrivateKey();
       expect(key).toBe(`0x${rawKey}`);
-      expect(mockDetect()).toHaveBeenCalledOnce();
+      // No write probe on a successful read
+      expect(mockDetect()).not.toHaveBeenCalled();
       expect(mockLoadAdapter()).toHaveBeenCalledOnce();
+    });
+
+    it('should resolve a stored key even when the keychain cannot store new keys', async () => {
+      // e.g. a key left in the Linux kernel keyring with no Secret Service running
+      const rawKey = 'b'.repeat(64);
+      writeKeychainWallet(addressOf(rawKey));
+      mockDetect().mockResolvedValue({ available: false, reason: 'Keychain probe failed' });
+      mockLoadAdapter().mockResolvedValue({
+        store: vi.fn(),
+        retrieve: vi.fn().mockResolvedValue(rawKey),
+        delete: vi.fn(),
+      });
+
+      await expect(resolvePrivateKey()).resolves.toBe(`0x${rawKey}`);
     });
 
     it('should throw when keychain configured but unavailable', async () => {
       writeKeychainWallet();
-      mockDetect().mockResolvedValue({ available: false, reason: 'D-Bus not found' });
+      mockLoadAdapter().mockResolvedValue(null);
+      mockPrerequisites().mockResolvedValue({ available: false, reason: 'D-Bus not found' });
 
       await expect(resolvePrivateKey()).rejects.toThrow(
         'keychain is unavailable: D-Bus not found',
@@ -775,7 +797,6 @@ describe('wallet', () => {
 
     it('should throw when keychain configured, available, but key not found', async () => {
       writeKeychainWallet();
-      mockDetect().mockResolvedValue({ available: true });
       mockLoadAdapter().mockResolvedValue({
         store: vi.fn(),
         retrieve: vi.fn().mockResolvedValue(null),
@@ -970,7 +991,7 @@ describe('wallet', () => {
         });
 
         await expect(migrateToKeychain()).rejects.toThrow('verification failed');
-        expect(deleteFn).toHaveBeenCalledWith('paperwall', 'wallet-private-key');
+        expect(deleteFn).toHaveBeenCalledWith('paperwall', 'wallet-private-key', testKey, { quiet: 'kernel-keyring' });
       });
     });
 
@@ -979,7 +1000,7 @@ describe('wallet', () => {
         const testKey = 'c'.repeat(64);
         // Write a keychain wallet
         const walletData: WalletFile = {
-          address: '0x' + 'a'.repeat(40),
+          address: addressOf(testKey),
           encryptedKey: '',
           keySalt: '',
           keyIv: '',
@@ -989,7 +1010,6 @@ describe('wallet', () => {
         writeJsonFile('wallet.json', walletData);
 
         const deleteFn = vi.fn().mockResolvedValue(true);
-        mockDetect().mockResolvedValue({ available: true });
         mockLoadAdapter().mockResolvedValue({
           store: vi.fn(),
           retrieve: vi.fn().mockResolvedValue(testKey),
@@ -1006,7 +1026,7 @@ describe('wallet', () => {
         expect(wallet?.keySalt).not.toBe('');
         expect(wallet?.keyIv).not.toBe('');
         expect(wallet?.encryptionMode).toBe('machine-bound');
-        expect(deleteFn).toHaveBeenCalledWith('paperwall', 'wallet-private-key');
+        expect(deleteFn).toHaveBeenCalledWith('paperwall', 'wallet-private-key', testKey);
       });
 
       it('should throw when already file storage', async () => {
@@ -1014,6 +1034,53 @@ describe('wallet', () => {
         clearKeyCache();
 
         await expect(migrateToFile()).rejects.toThrow('already uses file');
+      });
+
+      it('should migrate a stored key even when the keychain cannot store new keys', async () => {
+        // The way out for a key left in the Linux kernel keyring
+        const testKey = 'd'.repeat(64);
+        writeJsonFile('wallet.json', {
+          address: addressOf(testKey),
+          encryptedKey: '',
+          keySalt: '',
+          keyIv: '',
+          networkId: 'eip155:324705682',
+          keyStorage: 'keychain',
+        } satisfies WalletFile);
+        mockDetect().mockResolvedValue({ available: false, reason: 'Keychain probe failed' });
+        const deleteFn = vi.fn().mockResolvedValue(true);
+        mockLoadAdapter().mockResolvedValue({
+          store: vi.fn(),
+          retrieve: vi.fn().mockResolvedValue(testKey),
+          delete: deleteFn,
+        });
+
+        const result = await migrateToFile();
+
+        expect(result.to).toBe('file');
+        expect(readJsonFile<WalletFile>('wallet.json')?.keyStorage).toBe('file');
+        expect(deleteFn).toHaveBeenCalledWith('paperwall', 'wallet-private-key', testKey);
+        expect(mockDetect()).not.toHaveBeenCalled();
+      });
+
+      it('should explain why when the keychain cannot be opened', async () => {
+        writeJsonFile('wallet.json', {
+          address: '0x' + 'a'.repeat(40),
+          encryptedKey: '',
+          keySalt: '',
+          keyIv: '',
+          networkId: 'eip155:324705682',
+          keyStorage: 'keychain',
+        } satisfies WalletFile);
+        vi.mocked(keychainMod.checkKeychainPrerequisites).mockResolvedValue({ available: false, reason: 'D-Bus not found' });
+        mockLoadAdapter().mockResolvedValue({
+          store: vi.fn(),
+          retrieve: vi.fn().mockRejectedValue(new keychainMod.KeychainUnavailableError('Keychain store could not be opened')),
+          delete: vi.fn(),
+        });
+
+        await expect(migrateToFile()).rejects.toThrow('OS keychain is not available: D-Bus not found');
+        expect(mockDetect()).not.toHaveBeenCalled();
       });
     });
   });

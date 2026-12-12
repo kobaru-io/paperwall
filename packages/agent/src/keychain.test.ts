@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // -- Error Type Tests ---
 
@@ -52,8 +52,8 @@ describe('loadKeychainAdapter', () => {
     vi.doMock('@napi-rs/keyring', () => ({
       Entry: class {
         setPassword(): void { /* noop */ }
-        getPassword(): string { return 'secret'; }
-        deletePassword(): void { /* noop */ }
+        getPassword(): string | null { return 'secret'; }
+        deletePassword(): boolean { return true; }
       },
     }));
     const { loadKeychainAdapter, resetKeychainAdapterCache } = await import('./keychain.js');
@@ -66,8 +66,8 @@ describe('loadKeychainAdapter', () => {
     vi.doMock('@napi-rs/keyring', () => ({
       Entry: class {
         setPassword(): void { /* noop */ }
-        getPassword(): string { return 'secret'; }
-        deletePassword(): void { /* noop */ }
+        getPassword(): string | null { return 'secret'; }
+        deletePassword(): boolean { return true; }
       },
     }));
     const { loadKeychainAdapter, resetKeychainAdapterCache } = await import('./keychain.js');
@@ -81,98 +81,115 @@ describe('loadKeychainAdapter', () => {
 // -- Adapter Operation Tests ---
 
 describe('KeychainAdapter operations', () => {
+  const originalPlatform = process.platform;
+
   beforeEach(() => {
     vi.resetModules();
+    // Single-store platform: the Linux kernel keyring fallback is covered in
+    // keychain-linux-store.test.ts, keychain-linux-delete.test.ts and
+    // keychain-linux-retrieve.test.ts.
+    Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true });
   });
+
+  afterEach(() => {
+    Object.defineProperty(process, 'platform', { value: originalPlatform, configurable: true });
+    vi.restoreAllMocks();
+  });
+
+  /** Fake @napi-rs/keyring 2.x Entry: null / false mean absent, throws mean failure. */
+  async function loadWith(entry: {
+    readonly construct?: () => void;
+    readonly setPassword?: (password: string) => void;
+    readonly getPassword?: () => string | null;
+    readonly deletePassword?: () => boolean;
+  }) {
+    vi.doMock('@napi-rs/keyring', () => ({
+      Entry: class {
+        constructor() { entry.construct?.(); }
+        setPassword(password: string): void { entry.setPassword?.(password); }
+        getPassword(): string | null { return entry.getPassword ? entry.getPassword() : null; }
+        deletePassword(): boolean { return entry.deletePassword ? entry.deletePassword() : false; }
+      },
+    }));
+    const keychain = await import('./keychain.js');
+    keychain.resetKeychainAdapterCache();
+    const adapter = await keychain.loadKeychainAdapter();
+    if (!adapter) throw new Error('adapter expected');
+    return { keychain, adapter };
+  }
 
   it('store calls setPassword on Entry', async () => {
     const setPassword = vi.fn();
-    vi.doMock('@napi-rs/keyring', () => ({
-      Entry: class {
-        setPassword = setPassword;
-        getPassword(): string { return ''; }
-        deletePassword(): void { /* noop */ }
-      },
-    }));
-    const { loadKeychainAdapter, resetKeychainAdapterCache } = await import('./keychain.js');
-    resetKeychainAdapterCache();
-    const adapter = await loadKeychainAdapter();
-    await adapter!.store('svc', 'acct', 'mysecret');
+    const { adapter } = await loadWith({ setPassword });
+    await adapter.store('svc', 'acct', 'mysecret');
     expect(setPassword).toHaveBeenCalledWith('mysecret');
   });
 
   it('store throws KeychainAccessError on failure', async () => {
-    vi.doMock('@napi-rs/keyring', () => ({
-      Entry: class {
-        setPassword(): void { throw new Error('OS error'); }
-        getPassword(): string { return ''; }
-        deletePassword(): void { /* noop */ }
-      },
-    }));
-    const { loadKeychainAdapter, resetKeychainAdapterCache, KeychainAccessError } = await import('./keychain.js');
-    resetKeychainAdapterCache();
-    const adapter = await loadKeychainAdapter();
-    await expect(adapter!.store('svc', 'acct', 'secret')).rejects.toThrow(KeychainAccessError);
+    const { keychain, adapter } = await loadWith({
+      setPassword: () => { throw new Error('OS error'); },
+    });
+    await expect(adapter.store('svc', 'acct', 'secret')).rejects.toThrow(keychain.KeychainAccessError);
   });
 
   it('retrieve returns password value', async () => {
-    vi.doMock('@napi-rs/keyring', () => ({
-      Entry: class {
-        setPassword(): void { /* noop */ }
-        getPassword(): string { return 'my-secret'; }
-        deletePassword(): void { /* noop */ }
-      },
-    }));
-    const { loadKeychainAdapter, resetKeychainAdapterCache } = await import('./keychain.js');
-    resetKeychainAdapterCache();
-    const adapter = await loadKeychainAdapter();
-    const result = await adapter!.retrieve('svc', 'acct');
-    expect(result).toBe('my-secret');
+    const { adapter } = await loadWith({ getPassword: () => 'my-secret' });
+    await expect(adapter.retrieve('svc', 'acct')).resolves.toBe('my-secret');
   });
 
-  it('retrieve returns null on error', async () => {
-    vi.doMock('@napi-rs/keyring', () => ({
-      Entry: class {
-        setPassword(): void { /* noop */ }
-        getPassword(): string { throw new Error('not found'); }
-        deletePassword(): void { /* noop */ }
-      },
-    }));
-    const { loadKeychainAdapter, resetKeychainAdapterCache } = await import('./keychain.js');
-    resetKeychainAdapterCache();
-    const adapter = await loadKeychainAdapter();
-    const result = await adapter!.retrieve('svc', 'acct');
-    expect(result).toBeNull();
+  it('retrieve returns null when no entry exists', async () => {
+    const { adapter } = await loadWith({ getPassword: () => null });
+    await expect(adapter.retrieve('svc', 'acct')).resolves.toBeNull();
   });
 
-  it('delete returns true on success', async () => {
-    vi.doMock('@napi-rs/keyring', () => ({
-      Entry: class {
-        setPassword(): void { /* noop */ }
-        getPassword(): string { return ''; }
-        deletePassword(): void { /* noop */ }
-      },
-    }));
-    const { loadKeychainAdapter, resetKeychainAdapterCache } = await import('./keychain.js');
-    resetKeychainAdapterCache();
-    const adapter = await loadKeychainAdapter();
-    const result = await adapter!.delete('svc', 'acct');
-    expect(result).toBe(true);
+  it('retrieve treats an empty string as absent', async () => {
+    const { adapter } = await loadWith({ getPassword: () => '' });
+    await expect(adapter.retrieve('svc', 'acct')).resolves.toBeNull();
   });
 
-  it('delete returns false on error', async () => {
-    vi.doMock('@napi-rs/keyring', () => ({
-      Entry: class {
-        setPassword(): void { /* noop */ }
-        getPassword(): string { return ''; }
-        deletePassword(): void { throw new Error('not found'); }
-      },
-    }));
-    const { loadKeychainAdapter, resetKeychainAdapterCache } = await import('./keychain.js');
-    resetKeychainAdapterCache();
-    const adapter = await loadKeychainAdapter();
-    const result = await adapter!.delete('svc', 'acct');
-    expect(result).toBe(false);
+  it('retrieve throws KeychainAccessError when the keychain refuses the read', async () => {
+    const cause = new Error('keychain locked');
+    const { keychain, adapter } = await loadWith({
+      getPassword: () => { throw cause; },
+    });
+    const error = await adapter.retrieve('svc', 'acct').catch((err: unknown) => err);
+    expect(error).toBeInstanceOf(keychain.KeychainAccessError);
+    expect((error as Error).cause).toBe(cause);
+  });
+
+  it('retrieve throws KeychainUnavailableError when the store cannot be opened', async () => {
+    const cause = new Error('Platform failure');
+    const { keychain, adapter } = await loadWith({
+      construct: () => { throw cause; },
+    });
+    const error = await adapter.retrieve('svc', 'acct').catch((err: unknown) => err);
+    expect(error).toBeInstanceOf(keychain.KeychainUnavailableError);
+    expect((error as Error).cause).toBe(cause);
+    expect((error as Error).message).toContain('Platform failure');
+  });
+
+  it('delete returns true when the expected entry was removed', async () => {
+    const { adapter } = await loadWith({ getPassword: () => 'secret', deletePassword: () => true });
+    await expect(adapter.delete('svc', 'acct', 'secret')).resolves.toBe(true);
+  });
+
+  it('delete returns false when no entry exists', async () => {
+    const deletePassword = vi.fn(() => false);
+    const { adapter } = await loadWith({ getPassword: () => null, deletePassword });
+    await expect(adapter.delete('svc', 'acct', 'secret')).resolves.toBe(false);
+    expect(deletePassword).not.toHaveBeenCalled();
+  });
+
+  it('delete returns false and says so when the delete fails', async () => {
+    const write = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    const { adapter } = await loadWith({
+      getPassword: () => 'secret',
+      deletePassword: () => { throw new Error('access denied'); },
+    });
+    await expect(adapter.delete('svc', 'acct', 'secret')).resolves.toBe(false);
+    const output = write.mock.calls.map((call) => String(call[0])).join('');
+    expect(output).toContain('could not remove the key from the OS keychain');
+    expect(output).not.toContain('secret');
   });
 });
 
@@ -200,8 +217,8 @@ describe('detectKeychainAvailability', () => {
     vi.doMock('@napi-rs/keyring', () => ({
       Entry: class {
         setPassword(): void { /* noop */ }
-        getPassword(): string { return ''; }
-        deletePassword(): void { /* noop */ }
+        getPassword(): string | null { return null; }
+        deletePassword(): boolean { return true; }
       },
     }));
     const originalPlatform = process.platform;
@@ -229,8 +246,8 @@ describe('detectKeychainAvailability', () => {
     vi.doMock('@napi-rs/keyring', () => ({
       Entry: class {
         setPassword(): void { /* noop */ }
-        getPassword(): string { return ''; }
-        deletePassword(): void { /* noop */ }
+        getPassword(): string | null { return null; }
+        deletePassword(): boolean { return true; }
       },
     }));
     const originalPlatform = process.platform;
@@ -254,8 +271,8 @@ describe('detectKeychainAvailability', () => {
     vi.doMock('@napi-rs/keyring', () => ({
       Entry: class {
         setPassword(): void { throw new Error('keychain locked'); }
-        getPassword(): string { return ''; }
-        deletePassword(): void { /* noop */ }
+        getPassword(): string | null { return null; }
+        deletePassword(): boolean { return true; }
       },
     }));
     const originalPlatform = process.platform;
@@ -278,8 +295,8 @@ describe('detectKeychainAvailability', () => {
     vi.doMock('@napi-rs/keyring', () => ({
       Entry: class {
         setPassword(): void { /* noop */ }
-        getPassword(): string { return ''; }
-        deletePassword(): void { /* noop */ }
+        getPassword(): string | null { return null; }
+        deletePassword(): boolean { return true; }
       },
     }));
     const originalPlatform = process.platform;
@@ -339,5 +356,67 @@ describe('reset functions', () => {
     expect(second.available).toBe(false);
     // They should be different object references since cache was cleared
     expect(first).not.toBe(second);
+  });
+});
+
+// -- checkKeychainPrerequisites Tests ---
+
+describe('checkKeychainPrerequisites', () => {
+  const originalPlatform = process.platform;
+  const originalDbus = process.env['DBUS_SESSION_BUS_ADDRESS'];
+
+  beforeEach(() => {
+    vi.resetModules();
+  });
+
+  afterEach(() => {
+    Object.defineProperty(process, 'platform', { value: originalPlatform, configurable: true });
+    if (originalDbus === undefined) {
+      delete process.env['DBUS_SESSION_BUS_ADDRESS'];
+    } else {
+      process.env['DBUS_SESSION_BUS_ADDRESS'] = originalDbus;
+    }
+  });
+
+  it('reports a missing native addon', async () => {
+    vi.doMock('@napi-rs/keyring', () => {
+      throw new Error('Cannot find module');
+    });
+    const keychain = await import('./keychain.js');
+    keychain.resetKeychainAdapterCache();
+    await expect(keychain.checkKeychainPrerequisites()).resolves.toEqual({
+      available: false,
+      reason: 'Native keychain addon not installed',
+    });
+  });
+
+  it('reports a missing D-Bus session bus on Linux without touching the keychain', async () => {
+    const constructed = vi.fn();
+    vi.doMock('@napi-rs/keyring', () => ({
+      Entry: class { constructor() { constructed(); } },
+    }));
+    Object.defineProperty(process, 'platform', { value: 'linux', configurable: true });
+    delete process.env['DBUS_SESSION_BUS_ADDRESS'];
+    const keychain = await import('./keychain.js');
+    keychain.resetKeychainAdapterCache();
+
+    const result = await keychain.checkKeychainPrerequisites();
+
+    expect(result.available).toBe(false);
+    expect(result.reason).toContain('D-Bus');
+    expect(constructed).not.toHaveBeenCalled();
+  });
+
+  it('never probes the keychain', async () => {
+    const constructed = vi.fn();
+    vi.doMock('@napi-rs/keyring', () => ({
+      Entry: class { constructor() { constructed(); } },
+    }));
+    Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true });
+    const keychain = await import('./keychain.js');
+    keychain.resetKeychainAdapterCache();
+
+    await expect(keychain.checkKeychainPrerequisites()).resolves.toEqual({ available: true });
+    expect(constructed).not.toHaveBeenCalled();
   });
 });

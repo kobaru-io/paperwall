@@ -9,6 +9,7 @@ import {
   getMachineIdentity,
 } from './modes.js';
 import type { EncryptionModeName } from './modes.js';
+import { readKeychainKey } from './wallet-keychain.js';
 import { wipeBuffer, wipeString } from './key-wipe.js';
 import {
   getConfigDir,
@@ -223,7 +224,7 @@ export async function createWallet(
     const availability = await detectKeychainAvailability();
     if (!availability.available) {
       throw new KeychainUnavailableError(
-        `OS keychain is not available: ${availability.reason}`,
+        `OS keychain is not available: ${availability.reason ?? 'unknown reason'}`,
       );
     }
 
@@ -316,7 +317,7 @@ export async function importWallet(
     const availability = await detectKeychainAvailability();
     if (!availability.available) {
       throw new KeychainUnavailableError(
-        `OS keychain is not available: ${availability.reason}`,
+        `OS keychain is not available: ${availability.reason ?? 'unknown reason'}`,
       );
     }
 
@@ -425,27 +426,15 @@ async function resolvePrivateKeyUncached(modeInput?: string): Promise<`0x${strin
 
   // Priority 2: OS Keychain
   if (storage === 'keychain') {
-    const { detectKeychainAvailability, loadKeychainAdapter, KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT } =
-      await import('./keychain.js');
-    const availability = await detectKeychainAvailability();
-    if (!availability.available) {
-      throw new Error(
-        `Wallet is configured to use OS keychain, but keychain is unavailable: ${availability.reason}. ` +
+    const { rawKey } = await readKeychainKey(wallet, {
+      unavailable: (reason) =>
+        `Wallet is configured to use OS keychain, but keychain is unavailable: ${reason}. ` +
         'Use PAPERWALL_PRIVATE_KEY env var as a workaround, or migrate with: paperwall wallet migrate to-file',
-      );
-    }
-    const adapter = await loadKeychainAdapter();
-    if (!adapter) {
-      throw new Error('Keychain adapter failed to load after availability check passed.');
-    }
-    const secret = await adapter.retrieve(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT);
-    if (!secret) {
-      throw new Error(
+      missing:
         'Wallet is configured to use OS keychain, but no key found in keychain. ' +
         'Re-import your key with: paperwall wallet import --key 0x... --keychain',
-      );
-    }
-    return `0x${secret}`;
+    });
+    return `0x${rawKey}`;
   }
 
   // Priority 3: Encrypted wallet file (auto-detects encryption mode)
@@ -536,7 +525,7 @@ export async function migrateToKeychain(modeInput?: string): Promise<MigrateResu
   const availability = await detectKeychainAvailability();
   if (!availability.available) {
     throw new KeychainUnavailableError(
-      `OS keychain is not available: ${availability.reason}`,
+      `OS keychain is not available: ${availability.reason ?? 'unknown reason'}`,
     );
   }
 
@@ -551,10 +540,28 @@ export async function migrateToKeychain(modeInput?: string): Promise<MigrateResu
   // Store in keychain
   await adapter.store(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT, rawKey);
 
-  // Verify: retrieve and compare
-  const retrieved = await adapter.retrieve(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT);
-  if (retrieved !== rawKey) {
-    await adapter.delete(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT);
+  // Verify: retrieve and compare. A failed read counts as a mismatch; the
+  // wallet file is only rewritten after a successful verification.
+  let retrieved: string | null = null;
+  let readFailed = false;
+  let readError: unknown;
+  try {
+    retrieved = await adapter.retrieve(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT);
+  } catch (error: unknown) {
+    readFailed = true;
+    readError = error;
+  }
+  if (readFailed || retrieved !== rawKey) {
+    try {
+      // Only remove our own copy: a different value there is someone else's
+      // key. Nothing was written to the kernel keyring, so no notes for it.
+      await adapter.delete(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT, rawKey, { quiet: 'kernel-keyring' });
+    } catch {
+      // Best effort: the wallet file still holds the key.
+    }
+    if (readFailed) {
+      throw new Error('Keychain verification failed: could not read the stored key back', { cause: readError });
+    }
     throw new Error('Keychain verification failed: stored key does not match original');
   }
 
@@ -594,29 +601,15 @@ export async function migrateToFile(
     throw new Error('Wallet already uses file storage');
   }
 
-  const {
-    detectKeychainAvailability,
-    loadKeychainAdapter,
-    KEYCHAIN_SERVICE,
-    KEYCHAIN_ACCOUNT,
-  } = await import('./keychain.js');
+  const { KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT } = await import('./keychain.js');
 
-  const availability = await detectKeychainAvailability();
-  if (!availability.available) {
-    throw new Error(
-      `OS keychain is not available: ${availability.reason}. Cannot retrieve key for migration.`,
-    );
-  }
-
-  const adapter = await loadKeychainAdapter();
-  if (!adapter) {
-    throw new Error('Keychain adapter failed to load');
-  }
-
-  const rawKey = await adapter.retrieve(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT);
-  if (!rawKey) {
-    throw new Error('No key found in keychain. Cannot migrate.');
-  }
+  // Read first, without requiring a writable keychain: this is the way out
+  // for a key left in the Linux kernel keyring, which is cleared on reboot.
+  const { adapter, rawKey } = await readKeychainKey(wallet, {
+    unavailable: (reason) =>
+      `OS keychain is not available: ${reason}. Cannot retrieve key for migration.`,
+    missing: 'No key found in keychain. Cannot migrate.',
+  });
 
   const modeName: EncryptionModeName = mode ?? 'machine-bound';
   const encrypted = await encryptWithMode(rawKey, modeName, modeInput);
@@ -640,8 +633,9 @@ export async function migrateToFile(
     throw new Error('File verification failed: decrypted key does not match original');
   }
 
-  // Delete keychain entry
-  await adapter.delete(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT);
+  // Delete keychain entries holding this key only: another key left in a
+  // store (e.g. the Linux kernel keyring) may be the only copy of it.
+  await adapter.delete(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT, rawKey);
 
   wipeString(rawKey);
   clearKeyCache();
