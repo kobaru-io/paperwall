@@ -991,7 +991,7 @@ describe('wallet', () => {
         });
 
         await expect(migrateToKeychain()).rejects.toThrow('verification failed');
-        expect(deleteFn).toHaveBeenCalledWith('paperwall', 'wallet-private-key');
+        expect(deleteFn).toHaveBeenCalledWith('paperwall', 'wallet-private-key', testKey);
       });
     });
 
@@ -1026,7 +1026,7 @@ describe('wallet', () => {
         expect(wallet?.keySalt).not.toBe('');
         expect(wallet?.keyIv).not.toBe('');
         expect(wallet?.encryptionMode).toBe('machine-bound');
-        expect(deleteFn).toHaveBeenCalledWith('paperwall', 'wallet-private-key');
+        expect(deleteFn).toHaveBeenCalledWith('paperwall', 'wallet-private-key', testKey);
       });
 
       it('should throw when already file storage', async () => {
@@ -1059,7 +1059,7 @@ describe('wallet', () => {
 
         expect(result.to).toBe('file');
         expect(readJsonFile<WalletFile>('wallet.json')?.keyStorage).toBe('file');
-        expect(deleteFn).toHaveBeenCalledWith('paperwall', 'wallet-private-key');
+        expect(deleteFn).toHaveBeenCalledWith('paperwall', 'wallet-private-key', testKey);
         expect(mockDetect()).not.toHaveBeenCalled();
       });
 

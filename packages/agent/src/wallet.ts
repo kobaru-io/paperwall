@@ -553,7 +553,8 @@ export async function migrateToKeychain(modeInput?: string): Promise<MigrateResu
   }
   if (readFailed || retrieved !== rawKey) {
     try {
-      await adapter.delete(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT);
+      // Only remove our own copy: a different value there is someone else's key.
+      await adapter.delete(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT, rawKey);
     } catch {
       // Best effort: the wallet file still holds the key.
     }
@@ -631,8 +632,9 @@ export async function migrateToFile(
     throw new Error('File verification failed: decrypted key does not match original');
   }
 
-  // Delete keychain entry
-  await adapter.delete(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT);
+  // Delete keychain entries holding this key only: another key left in a
+  // store (e.g. the Linux kernel keyring) may be the only copy of it.
+  await adapter.delete(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT, rawKey);
 
   wipeString(rawKey);
   clearKeyCache();

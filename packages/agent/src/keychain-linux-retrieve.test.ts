@@ -84,6 +84,25 @@ describe('Linux keychain retrieve', () => {
       expectMoveFailedWarning();
     });
 
+    it('rolls back an unverified write when the read-back fails', async () => {
+      // Reads: 1 = first read, 2 = re-read before the write, 3 = read-back.
+      const { fake, result } = await retrieveWith(
+        {
+          secretService: true,
+          beforeSecretServiceRead: (count) => {
+            if (count === 3) throw new Error('D-Bus timeout');
+          },
+        },
+        { kernel: 'legacy' },
+      );
+
+      await expect(result).resolves.toBe('legacy');
+      expect(fake.stores.keyutils.get(KEY)).toBe('legacy');
+      expect(fake.calls).toContain('delete:secret-service');
+      expect(fake.calls).not.toContain('delete:keyutils');
+      expectMoveFailedWarning();
+    });
+
     it('leaves a different key written by someone else meanwhile and returns it', async () => {
       const { fake, result } = await retrieveWith({ secretService: true, readBack: 'mismatch' }, { kernel: 'legacy' });
 

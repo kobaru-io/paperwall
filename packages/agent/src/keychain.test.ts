@@ -86,7 +86,7 @@ describe('KeychainAdapter operations', () => {
   beforeEach(() => {
     vi.resetModules();
     // Single-store platform: the Linux kernel keyring fallback is covered in
-    // keychain-linux.test.ts.
+    // keychain-linux-store.test.ts and keychain-linux-retrieve.test.ts.
     Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true });
   });
 

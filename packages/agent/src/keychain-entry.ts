@@ -1,3 +1,5 @@
+import { log } from './logger.js';
+
 // -- Types ---
 
 export type LinuxStore = 'secret-service' | 'keyutils';
@@ -31,6 +33,13 @@ export interface KeyringModule {
 export const PERSISTENT_LINUX_STORE: LinuxStore = 'secret-service';
 export const NON_PERSISTENT_LINUX_STORE: LinuxStore = 'keyutils';
 
+// -- Internal Helpers ---
+
+function storeLabel(store: LinuxStore): string {
+  if (!isLinux()) return 'OS keychain';
+  return store === PERSISTENT_LINUX_STORE ? 'Secret Service keyring' : 'Linux kernel keyring';
+}
+
 // -- Public API ---
 
 export function isLinux(): boolean {
@@ -56,4 +65,36 @@ export function openEntry(
   return isLinux()
     ? new keyring.Entry(service, account, { linux: { store } })
     : new keyring.Entry(service, account);
+}
+
+/**
+ * Delete an entry; never throws. Returns true only if something was removed.
+ *
+ * With `expected`, the entry is removed only when it holds exactly that
+ * value: a different value may be the only copy of another key, so it is
+ * kept with a stderr note (never the secret), and an entry that cannot be
+ * read is kept too. Without `expected` the entry is removed whatever it
+ * holds (used for the availability probe).
+ */
+export function deleteEntry(
+  keyring: KeyringModule,
+  service: string,
+  account: string,
+  store: LinuxStore,
+  expected?: string,
+): boolean {
+  try {
+    const entry = openEntry(keyring, service, account, store);
+    if (expected !== undefined) {
+      const current = present(entry.getPassword());
+      if (current === null) return false;
+      if (current !== expected) {
+        log(`Note: the ${storeLabel(store)} holds a different wallet key; it was left in place.`);
+        return false;
+      }
+    }
+    return entry.deletePassword();
+  } catch {
+    return false;
+  }
 }

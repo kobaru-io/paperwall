@@ -1,4 +1,6 @@
 import {
+  PERSISTENT_LINUX_STORE,
+  deleteEntry,
   isLinux,
   openEntry,
   present,
@@ -6,7 +8,6 @@ import {
 import type { KeyringEntry, KeyringModule } from './keychain-entry.js';
 import {
   deleteKernelKeyringCopy,
-  dropKernelKeyringCopy,
   moveToSecretService,
   readKernelKeyring,
   recoverAfterFailedRead,
@@ -25,12 +26,15 @@ import {
  *   the store exists but refuses the read (locked, access denied). Callers
  *   never mistake a locked keychain for a missing key.
  * - `delete` returns true only when a secret was actually removed; it never
- *   throws.
+ *   throws. With `expected`, an entry is removed only when it holds exactly
+ *   that value: on Linux both stores are checked, and an entry holding a
+ *   different key (or that cannot be read) is kept, with a stderr note.
+ *   Without `expected` every entry is removed (availability probe).
  */
 export interface KeychainAdapter {
   store(service: string, account: string, secret: string): Promise<void>;
   retrieve(service: string, account: string): Promise<string | null>;
-  delete(service: string, account: string): Promise<boolean>;
+  delete(service: string, account: string, expected?: string): Promise<boolean>;
 }
 
 export interface KeychainAvailability {
@@ -122,7 +126,10 @@ function createAdapter(keyring: KeyringModule): KeychainAdapter {
         throw new KeychainAccessError('Failed to store secret in keychain', { cause: error });
       }
       if (isLinux()) {
-        dropKernelKeyringCopy(keyring, service, account, secret);
+        // Drop a kernel keyring copy of the same key. A different key there
+        // may be the only copy of another key: it is kept (Secret Service
+        // wins on read).
+        deleteKernelKeyringCopy(keyring, service, account, secret);
       }
     },
 
@@ -130,14 +137,9 @@ function createAdapter(keyring: KeyringModule): KeychainAdapter {
       return retrieveSecret(keyring, service, account);
     },
 
-    async delete(service: string, account: string): Promise<boolean> {
-      let deleted = false;
-      try {
-        deleted = openEntry(keyring, service, account).deletePassword();
-      } catch {
-        // Store unavailable or access denied
-      }
-      if (isLinux() && deleteKernelKeyringCopy(keyring, service, account)) {
+    async delete(service: string, account: string, expected?: string): Promise<boolean> {
+      let deleted = deleteEntry(keyring, service, account, PERSISTENT_LINUX_STORE, expected);
+      if (isLinux() && deleteKernelKeyringCopy(keyring, service, account, expected)) {
         deleted = true;
       }
       return deleted;

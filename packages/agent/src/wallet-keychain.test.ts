@@ -14,6 +14,8 @@ import type { WalletFile } from './wallet.js';
 import { assertKeychainKeyMatchesWallet } from './wallet-keychain.js';
 import { readJsonFile, writeJsonFile } from './storage.js';
 import * as keychainMod from './keychain.js';
+import { KEY, fakeKeyring, pinPlatform } from './__tests__/helpers/fake-keyring.js';
+import type { FakeKeyring } from './__tests__/helpers/fake-keyring.js';
 
 vi.mock('./keychain.js', async (importOriginal) => {
   const original = await importOriginal<typeof import('./keychain.js')>();
@@ -59,6 +61,14 @@ function lockedError(): keychainMod.KeychainAccessError {
   return new keychainMod.KeychainAccessError('Failed to read secret from keychain');
 }
 
+/** Serve the real adapter, backed by a fake @napi-rs/keyring, to wallet.ts. */
+async function useRealAdapter(fake: FakeKeyring): Promise<void> {
+  vi.doMock('@napi-rs/keyring', () => fake.module);
+  const actual = await vi.importActual<typeof import('./keychain.js')>('./keychain.js');
+  actual.resetKeychainAdapterCache();
+  vi.mocked(keychainMod.loadKeychainAdapter).mockResolvedValue(await actual.loadKeychainAdapter());
+}
+
 async function rejectionOf(promise: Promise<unknown>): Promise<Error> {
   return promise.then(
     () => { throw new Error('expected rejection'); },
@@ -70,16 +80,12 @@ async function rejectionOf(promise: Promise<unknown>): Promise<Error> {
 
 describe('wallet keychain reads', () => {
   let tmpDir: string;
-  let originalHome: string | undefined;
-  let originalPrivateKey: string | undefined;
 
   beforeEach(() => {
     clearKeyCache();
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'paperwall-wallet-keychain-test-'));
-    originalHome = process.env['HOME'];
-    originalPrivateKey = process.env['PAPERWALL_PRIVATE_KEY'];
-    process.env['HOME'] = tmpDir;
-    delete process.env['PAPERWALL_PRIVATE_KEY'];
+    vi.stubEnv('HOME', tmpDir);
+    vi.stubEnv('PAPERWALL_PRIVATE_KEY', undefined);
     vi.mocked(keychainMod.detectKeychainAvailability).mockReset()
       .mockResolvedValue({ available: false, reason: 'Keychain probe failed: locked' });
     vi.mocked(keychainMod.loadKeychainAdapter).mockReset();
@@ -87,12 +93,7 @@ describe('wallet keychain reads', () => {
   });
 
   afterEach(() => {
-    process.env['HOME'] = originalHome;
-    if (originalPrivateKey === undefined) {
-      delete process.env['PAPERWALL_PRIVATE_KEY'];
-    } else {
-      process.env['PAPERWALL_PRIVATE_KEY'] = originalPrivateKey;
-    }
+    vi.unstubAllEnvs();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
@@ -128,6 +129,7 @@ describe('wallet keychain reads', () => {
 
       const error = await rejectionOf(resolvePrivateKey());
 
+      expect(error.message).toContain('not a valid private key');
       expect(error.message).toContain('does not belong to the configured wallet');
       expect(error.message).not.toContain(malformed);
     });
@@ -234,10 +236,57 @@ describe('wallet keychain reads', () => {
       await expect(migrateToKeychain()).rejects.toThrow(
         'Keychain verification failed: could not read the stored key back',
       );
-      expect(adapter.delete).toHaveBeenCalledWith('paperwall', 'wallet-private-key');
+      expect(adapter.delete).toHaveBeenCalledWith('paperwall', 'wallet-private-key', KEY_B);
       expect(readJsonFile<WalletFile>('wallet.json')).toEqual(before);
       clearKeyCache();
       await expect(resolvePrivateKey()).resolves.toBe(`0x${KEY_B}`);
+    });
+  });
+
+  describe('with the real adapter on Linux', () => {
+    let restorePlatform: () => void;
+
+    beforeEach(() => {
+      restorePlatform = pinPlatform('linux');
+      vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    });
+
+    afterEach(() => {
+      restorePlatform();
+      vi.restoreAllMocks();
+    });
+
+    it('migrate to-file keeps a different key left in the kernel keyring', async () => {
+      writeKeychainWallet(addressOf(KEY_A));
+      const fake = fakeKeyring({ secretService: true });
+      fake.stores['secret-service'].set(KEY, KEY_A);
+      fake.stores.keyutils.set(KEY, KEY_B);
+      await useRealAdapter(fake);
+
+      await expect(migrateToFile()).resolves.toMatchObject({ to: 'file' });
+
+      expect(fake.stores['secret-service'].has(KEY)).toBe(false);
+      expect(fake.stores.keyutils.get(KEY)).toBe(KEY_B);
+      expect(fake.calls).not.toContain('delete:keyutils');
+    });
+
+    it('cleanup after a failed verify keeps a value another writer stored before the verify read', async () => {
+      await importWallet(`0x${KEY_A}`);
+      clearKeyCache();
+      vi.mocked(keychainMod.detectKeychainAvailability).mockResolvedValue({ available: true });
+      const fake = fakeKeyring({
+        secretService: true,
+        beforeSecretServiceRead: (count, store) => {
+          if (count === 1) store.set(KEY, KEY_B);
+        },
+      });
+      await useRealAdapter(fake);
+
+      await expect(migrateToKeychain()).rejects.toThrow('stored key does not match original');
+
+      expect(fake.stores['secret-service'].get(KEY)).toBe(KEY_B);
+      expect(fake.calls).not.toContain('delete:secret-service');
+      expect(readJsonFile<WalletFile>('wallet.json')?.keyStorage).toBeUndefined();
     });
   });
 

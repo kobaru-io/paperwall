@@ -1,6 +1,7 @@
 import { log } from './logger.js';
 import {
   NON_PERSISTENT_LINUX_STORE,
+  deleteEntry,
   isLinux,
   openEntry,
   present,
@@ -53,7 +54,7 @@ function verifyMove(
 ): string {
   const readBack = readBackOrNull(persistent);
   if (readBack === legacy) {
-    if (!deleteKernelKeyringCopy(keyring, service, account)) {
+    if (!deleteKernelKeyringCopy(keyring, service, account, legacy)) {
       log('Note: could not remove the old copy of the wallet key from the Linux kernel keyring.');
     }
     log('Moved the wallet key from the Linux kernel keyring, which is cleared on reboot, to the Secret Service keyring.');
@@ -83,33 +84,17 @@ export function readKernelKeyring(keyring: KeyringModule, service: string, accou
   }
 }
 
-/** Delete the Linux kernel keyring copy. Returns true if one was removed; never throws. */
-export function deleteKernelKeyringCopy(keyring: KeyringModule, service: string, account: string): boolean {
-  try {
-    return openEntry(keyring, service, account, NON_PERSISTENT_LINUX_STORE).deletePassword();
-  } catch {
-    return false;
-  }
-}
-
 /**
- * After a secret was stored in Secret Service, drop a kernel keyring copy of
- * the same secret. A different secret there may be the only copy of another
- * key, so it is kept (Secret Service wins on read).
+ * Delete the Linux kernel keyring copy, only if it holds `expected` when
+ * given (see deleteEntry). Returns true if one was removed; never throws.
  */
-export function dropKernelKeyringCopy(
+export function deleteKernelKeyringCopy(
   keyring: KeyringModule,
   service: string,
   account: string,
-  stored: string,
-): void {
-  const copy = readKernelKeyring(keyring, service, account);
-  if (copy === null) return;
-  if (copy === stored) {
-    deleteKernelKeyringCopy(keyring, service, account);
-    return;
-  }
-  log('Note: the Linux kernel keyring still holds a different wallet key from an earlier version; it was left in place.');
+  expected?: string,
+): boolean {
+  return deleteEntry(keyring, service, account, NON_PERSISTENT_LINUX_STORE, expected);
 }
 
 /**
