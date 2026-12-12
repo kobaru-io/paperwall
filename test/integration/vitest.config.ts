@@ -10,20 +10,20 @@ export default defineConfig({
     teardownTimeout: 10000,
     isolate: true,
     pool: 'forks',
-    poolOptions: {
-      forks: {
-        singleFork: true, // Run tests sequentially to avoid port conflicts
-      },
-    },
+    // Run one test file at a time: the files bind fixed ports (8080 demo, 4000 A2A)
+    fileParallelism: false,
     coverage: {
       provider: 'v8',
       reporter: ['text', 'json', 'html'],
-      include: ['packages/*/src/**/*.ts'],
+      // Source lives outside this workspace's root, so paths are relative to
+      // test/integration and allowExternal is required for them to be collected.
+      allowExternal: true,
+      include: ['../../packages/*/src/**/*.ts'],
       exclude: [
-        'packages/*/src/**/*.test.ts',
-        'packages/*/__tests__/**',
-        'packages/*/dist/**',
-        'node_modules/**',
+        '../../packages/*/src/**/*.test.ts',
+        '../../packages/*/src/**/__tests__/**',
+        '../../packages/*/dist/**',
+        '**/node_modules/**',
       ],
     },
   },

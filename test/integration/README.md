@@ -158,10 +158,10 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v3
-      - uses: actions/setup-node@v3
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
-          node-version: '18'
+          node-version: '24'
       - run: npm install
       - run: npm run build
       - run: npm run test:integration
@@ -173,7 +173,7 @@ jobs:
 
 ### Port conflicts
 
-Tests run sequentially (`singleFork: true`) to avoid port conflicts. If you still see errors:
+Test files run one at a time (`fileParallelism: false` in `vitest.config.ts`) to avoid port conflicts. If you still see errors, another process is probably holding a port:
 
 ```bash
 # Kill processes on test ports

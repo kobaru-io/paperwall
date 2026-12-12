@@ -833,9 +833,9 @@ Integration tests (`test/integration/`) validate cross-package interactions -- e
 - **Unit tests** (300+) -- each package tested in isolation with mocked dependencies
 - **Integration tests** (numbered sequence) -- cross-package flows with real module interactions
 
-**Numbered sequence:** Tests are named with numeric prefixes (`01-sdk-config.test.ts`, `02-extension-flow.test.ts`, etc.) to enforce execution order. Each test may depend on state or build artifacts from earlier tests.
+**Numbered sequence:** Test files have numeric prefixes (`01-sdk-extension.test.ts`, `02-agent-cli-demo.test.ts`, etc.) that group them by area. The prefix does not set execution order: Vitest schedules files from its results cache (previously failed and slower files first), so each file sets up its own state and relies only on the build artifacts.
 
-**Sequential execution:** Integration tests run with `singleFork: true` in the Vitest config. This prevents port conflicts (the demo server uses port 8080, the A2A server uses port 4000) and ensures numbered tests run in order.
+**Sequential execution:** The integration Vitest config sets `fileParallelism: false`, so only one test file runs at a time. This prevents port conflicts (the demo server uses port 8080, the A2A server uses port 4000).
 
 **Build requirement:** Integration tests import from built `dist/` directories, not source. Always run `npm run build` before `npm run test:integration`.
 

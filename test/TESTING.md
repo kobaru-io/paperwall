@@ -524,7 +524,7 @@ beforeEach(() => {
 - **E2E tests**: ~10-20 seconds (6 tests)
 - **Total**: ~1-2 minutes for full suite
 
-Parallel execution disabled (`singleFork: true`) to avoid port conflicts.
+Integration test files run one at a time (`fileParallelism: false` in `test/integration/vitest.config.ts`) to avoid port conflicts. Vitest picks the file order itself (slowest and previously failed files first), not by the numeric prefix, so each file must set up its own state.
 
 ## Resources
 
