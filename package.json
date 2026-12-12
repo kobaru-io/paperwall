@@ -11,7 +11,7 @@
     "test:unit": "npm run test --workspaces --if-present",
     "test:integration": "npm run test --workspace=@paperwall/integration-tests",
     "test:all": "npm run test:unit && npm run test:integration",
-    "lint": "tsc --noEmit --project packages/sdk/tsconfig.json && tsc --noEmit --project packages/extension/tsconfig.json",
+    "lint": "tsc --noEmit --project packages/sdk/tsconfig.json && tsc --noEmit --project packages/extension/tsconfig.json && tsc --noEmit --project packages/agent/tsconfig.json",
     "pack:ext": "npm run pack --workspace packages/extension",
     "demo": "node demo/server.js"
   },

@@ -5,7 +5,11 @@ interface AgentCardOptions {
   readonly networks: string[];
 }
 
-export function buildAgentCard(options: AgentCardOptions): AgentCard {
+// `protocol` is not part of the SDK's AgentCard type, but published cards
+// carry it and clients may rely on it.
+export type PaperwallAgentCard = AgentCard & { readonly protocol: 'A2A' };
+
+export function buildAgentCard(options: AgentCardOptions): PaperwallAgentCard {
   return {
     protocol: 'A2A',
     name: 'Paperwall Agent',
