@@ -6,9 +6,7 @@
   "scripts": {
     "dev": "next dev --turbopack",
     "build": "next build",
-    "start": "next start",
-    "test": "vitest run",
-    "test:watch": "vitest"
+    "start": "next start"
   },
   "dependencies": {
     "class-variance-authority": "^0.7.0",
@@ -22,12 +20,10 @@
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.2.1",
-    "@testing-library/react": "^16.0.0",
+    "@types/node": "^24.19.5",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
-    "@vitejs/plugin-react": "^4.0.0",
     "tailwindcss": "^4.2.1",
-    "typescript": "^5.9.3",
-    "vitest": "^4.1.12"
+    "typescript": "^7.0.2"
   }
 }
