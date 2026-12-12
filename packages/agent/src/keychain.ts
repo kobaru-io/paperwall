@@ -1,4 +1,16 @@
-import { log } from './logger.js';
+import {
+  isLinux,
+  openEntry,
+  present,
+} from './keychain-entry.js';
+import type { KeyringEntry, KeyringModule } from './keychain-entry.js';
+import {
+  deleteKernelKeyringCopy,
+  dropKernelKeyringCopy,
+  moveToSecretService,
+  readKernelKeyring,
+  recoverAfterFailedRead,
+} from './keychain-legacy.js';
 
 // -- Types ---
 
@@ -7,9 +19,11 @@ import { log } from './logger.js';
  *
  * - `store` throws a KeychainAccessError when the secret cannot be written.
  * - `retrieve` returns null when no secret is stored (an empty string counts
- *   as absent) and throws a KeychainAccessError when the keychain cannot be
- *   read (locked, access denied, store unavailable), so callers never mistake
- *   a locked keychain for a missing key.
+ *   as absent). When the keychain cannot be read it throws, without writing
+ *   anything: a KeychainUnavailableError when the store cannot even be
+ *   opened (e.g. no D-Bus session bus on Linux), a KeychainAccessError when
+ *   the store exists but refuses the read (locked, access denied). Callers
+ *   never mistake a locked keychain for a missing key.
  * - `delete` returns true only when a secret was actually removed; it never
  *   throws.
  */
@@ -55,146 +69,30 @@ export class KeychainAccessError extends KeychainError {
 export const KEYCHAIN_SERVICE = 'paperwall';
 export const KEYCHAIN_ACCOUNT = 'wallet-private-key';
 
-const SAVE_ADVICE = 'If it is not saved elsewhere, save it with: paperwall wallet migrate to-file';
-
 // -- Internal Helpers ---
 
 let cachedAdapter: KeychainAdapter | null | undefined;
 let cachedAvailability: KeychainAvailability | undefined;
 
-type LinuxStore = 'secret-service' | 'keyutils';
-
-interface KeyringEntry {
-  setPassword(password: string): void;
-  getPassword(): string | null;
-  deletePassword(): boolean;
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
-interface KeyringModule {
-  readonly Entry: new (
-    service: string,
-    account: string,
-    options?: { readonly linux?: { readonly store?: LinuxStore } },
-  ) => KeyringEntry;
-}
-
-/**
- * On Linux, the keyring library falls back to the kernel keyring (keyutils)
- * when no Secret Service is running. The kernel keyring is cleared on reboot,
- * so a wallet key stored there is lost. Writes are pinned to Secret Service;
- * the kernel keyring is only read to recover keys stored there by earlier
- * versions. Other platforms ignore the store option.
- */
-const PERSISTENT_LINUX_STORE: LinuxStore = 'secret-service';
-const NON_PERSISTENT_LINUX_STORE: LinuxStore = 'keyutils';
-
-function isLinux(): boolean {
-  return process.platform === 'linux';
-}
-
-/**
- * Open an entry. With a pinned store the library throws here when that
- * store is unavailable, so always call this inside a try block.
- */
-function openEntry(
-  keyring: KeyringModule,
-  service: string,
-  account: string,
-  store: LinuxStore = PERSISTENT_LINUX_STORE,
-): KeyringEntry {
-  return isLinux()
-    ? new keyring.Entry(service, account, { linux: { store } })
-    : new keyring.Entry(service, account);
-}
-
-/** Read an entry; null and the empty string both mean absent. Throws on failure. */
-function readEntry(
-  keyring: KeyringModule,
-  service: string,
-  account: string,
-  store: LinuxStore = PERSISTENT_LINUX_STORE,
-): string | null {
-  const secret = openEntry(keyring, service, account, store).getPassword();
-  return secret === null || secret === '' ? null : secret;
-}
-
-/** Read the Linux kernel keyring, treating any failure as absent. */
-function readKernelKeyring(keyring: KeyringModule, service: string, account: string): string | null {
+/** Read the persistent store, classifying failures. Never writes. */
+function readPersistent(keyring: KeyringModule, service: string, account: string): string | null {
+  let entry: KeyringEntry;
   try {
-    return readEntry(keyring, service, account, NON_PERSISTENT_LINUX_STORE);
-  } catch {
-    return null;
+    entry = openEntry(keyring, service, account);
+  } catch (error: unknown) {
+    throw new KeychainUnavailableError(`Keychain store could not be opened: ${messageOf(error)}`, {
+      cause: error,
+    });
   }
-}
-
-/** Delete the Linux kernel keyring copy. Returns true if one was removed; never throws. */
-function deleteKernelKeyringCopy(keyring: KeyringModule, service: string, account: string): boolean {
   try {
-    return openEntry(keyring, service, account, NON_PERSISTENT_LINUX_STORE).deletePassword();
-  } catch {
-    return false;
+    return present(entry.getPassword());
+  } catch (error: unknown) {
+    throw new KeychainAccessError('Failed to read secret from keychain', { cause: error });
   }
-}
-
-function warnKeyLeftInKernelKeyring(): void {
-  log(`WARNING: the wallet key is stored in the Linux kernel keyring, which is cleared on reboot. ${SAVE_ADVICE}`);
-}
-
-function warnMoveFailed(): void {
-  log(
-    'WARNING: could not move the wallet key from the Linux kernel keyring to the Secret Service keyring. ' +
-    `It stays in the kernel keyring, which is cleared on reboot. ${SAVE_ADVICE}`,
-  );
-}
-
-/**
- * Move a secret found in the Linux kernel keyring to Secret Service. Only
- * called after Secret Service confirmed it holds no entry. Returns the
- * secret to use: the Secret Service entry if one appeared meanwhile,
- * otherwise the legacy secret.
- */
-function moveToSecretService(
-  keyring: KeyringModule,
-  service: string,
-  account: string,
-  legacy: string,
-): string {
-  let persistent: KeyringEntry;
-  try {
-    persistent = openEntry(keyring, service, account);
-    // Re-read right before writing: never overwrite an entry that appeared
-    // since the first read.
-    const current = persistent.getPassword();
-    if (current !== null && current !== '') {
-      return current;
-    }
-    persistent.setPassword(legacy);
-  } catch {
-    warnMoveFailed();
-    return legacy;
-  }
-
-  let readBack: string | null = null;
-  try {
-    readBack = persistent.getPassword();
-  } catch {
-    // Treated as a mismatch below.
-  }
-  if (readBack !== legacy) {
-    try {
-      persistent.deletePassword();
-    } catch {
-      // Best effort: the kernel keyring copy is kept either way.
-    }
-    warnMoveFailed();
-    return legacy;
-  }
-
-  if (!deleteKernelKeyringCopy(keyring, service, account)) {
-    log('Note: could not remove the old copy of the wallet key from the Linux kernel keyring.');
-  }
-  log('Moved the wallet key from the Linux kernel keyring, which is cleared on reboot, to the Secret Service keyring.');
-  return legacy;
 }
 
 /**
@@ -202,42 +100,49 @@ function moveToSecretService(
  * there by earlier versions.
  */
 function retrieveSecret(keyring: KeyringModule, service: string, account: string): string | null {
-  let secret: string | null = null;
-  let readError: unknown;
-  let readFailed = false;
+  let secret: string | null;
   try {
-    secret = readEntry(keyring, service, account);
+    secret = readPersistent(keyring, service, account);
   } catch (error: unknown) {
-    readFailed = true;
-    readError = error;
+    if (!(error instanceof KeychainError)) throw error;
+    return recoverAfterFailedRead(keyring, service, account, error);
   }
-  if (secret !== null) {
-    return secret;
-  }
-
-  const accessError = (): KeychainAccessError =>
-    new KeychainAccessError('Failed to read secret from keychain', { cause: readError });
-
-  if (!isLinux()) {
-    if (readFailed) throw accessError();
-    return null;
-  }
-
+  if (secret !== null) return secret;
+  if (!isLinux()) return null;
   const legacy = readKernelKeyring(keyring, service, account);
-  if (legacy === null) {
-    if (readFailed) throw accessError();
-    return null;
-  }
+  return legacy === null ? null : moveToSecretService(keyring, service, account, legacy);
+}
 
-  if (readFailed) {
-    // Secret Service could not be read (absent, locked, D-Bus error): it may
-    // hold a newer key, so never write to it. Return the legacy key so a user
-    // without Secret Service can still save it elsewhere.
-    warnKeyLeftInKernelKeyring();
-    return legacy;
-  }
+function createAdapter(keyring: KeyringModule): KeychainAdapter {
+  return {
+    async store(service: string, account: string, secret: string): Promise<void> {
+      try {
+        openEntry(keyring, service, account).setPassword(secret);
+      } catch (error: unknown) {
+        throw new KeychainAccessError('Failed to store secret in keychain', { cause: error });
+      }
+      if (isLinux()) {
+        dropKernelKeyringCopy(keyring, service, account, secret);
+      }
+    },
 
-  return moveToSecretService(keyring, service, account, legacy);
+    async retrieve(service: string, account: string): Promise<string | null> {
+      return retrieveSecret(keyring, service, account);
+    },
+
+    async delete(service: string, account: string): Promise<boolean> {
+      let deleted = false;
+      try {
+        deleted = openEntry(keyring, service, account).deletePassword();
+      } catch {
+        // Store unavailable or access denied
+      }
+      if (isLinux() && deleteKernelKeyringCopy(keyring, service, account)) {
+        deleted = true;
+      }
+      return deleted;
+    },
+  };
 }
 
 // -- Public API ---
@@ -255,47 +160,11 @@ export async function loadKeychainAdapter(): Promise<KeychainAdapter | null> {
 
   try {
     const keyring = await import('@napi-rs/keyring') as KeyringModule;
-
-    const adapter: KeychainAdapter = {
-      async store(service: string, account: string, secret: string): Promise<void> {
-        try {
-          openEntry(keyring, service, account).setPassword(secret);
-        } catch (error: unknown) {
-          throw new KeychainAccessError('Failed to store secret in keychain', {
-            cause: error,
-          });
-        }
-        if (isLinux()) {
-          // Drop a copy an earlier version left in the kernel keyring, so a
-          // stale key can never sit next to the new one.
-          deleteKernelKeyringCopy(keyring, service, account);
-        }
-      },
-
-      async retrieve(service: string, account: string): Promise<string | null> {
-        return retrieveSecret(keyring, service, account);
-      },
-
-      async delete(service: string, account: string): Promise<boolean> {
-        let deleted = false;
-        try {
-          deleted = openEntry(keyring, service, account).deletePassword();
-        } catch {
-          // Store unavailable or access denied
-        }
-        if (isLinux() && deleteKernelKeyringCopy(keyring, service, account)) {
-          deleted = true;
-        }
-        return deleted;
-      },
-    };
-
-    cachedAdapter = adapter;
-    return adapter;
+    cachedAdapter = createAdapter(keyring);
   } catch {
     cachedAdapter = null;
-    return null;
   }
+  return cachedAdapter;
 }
 
 /**
@@ -306,14 +175,32 @@ export function resetKeychainAdapterCache(): void {
 }
 
 /**
- * Detect whether the OS keychain is available and functional.
+ * Cheap checks that never touch a keychain entry: whether the native addon
+ * is installed and, on Linux, whether a D-Bus session bus is configured.
+ * Safe to call when the keychain is locked (no unlock prompt).
+ */
+export async function checkKeychainPrerequisites(): Promise<KeychainAvailability> {
+  const adapter = await loadKeychainAdapter();
+  if (adapter === null) {
+    return { available: false, reason: 'Native keychain addon not installed' };
+  }
+  if (isLinux() && !process.env['DBUS_SESSION_BUS_ADDRESS']) {
+    return {
+      available: false,
+      reason: 'D-Bus session bus not available (required for Secret Service on Linux)',
+    };
+  }
+  return { available: true };
+}
+
+/**
+ * Detect whether the OS keychain is available and can store new keys.
  *
- * Checks:
- * 1. Whether the native addon is installed
- * 2. On Linux, whether D-Bus session bus is available
- * 3. Probes the keychain with a test store + delete. On Linux the probe is
- *    pinned to Secret Service, so a machine that only has the kernel keyring
- *    (cleared on reboot) is reported as unavailable.
+ * Runs checkKeychainPrerequisites(), then probes the keychain with a test
+ * store + delete. On Linux the probe is pinned to Secret Service, so a
+ * machine that only has the kernel keyring (cleared on reboot) is reported
+ * as unavailable. The probe writes, which may open an unlock prompt: do not
+ * use it to explain a failed read.
  *
  * The result is memoized after the first call.
  */
@@ -322,21 +209,10 @@ export async function detectKeychainAvailability(): Promise<KeychainAvailability
     return cachedAvailability;
   }
 
+  const prerequisites = await checkKeychainPrerequisites();
   const adapter = await loadKeychainAdapter();
-
-  if (adapter === null) {
-    cachedAvailability = {
-      available: false,
-      reason: 'Native keychain addon not installed',
-    };
-    return cachedAvailability;
-  }
-
-  if (isLinux() && !process.env['DBUS_SESSION_BUS_ADDRESS']) {
-    cachedAvailability = {
-      available: false,
-      reason: 'D-Bus session bus not available (required for Secret Service on Linux)',
-    };
+  if (!prerequisites.available || adapter === null) {
+    cachedAvailability = prerequisites;
     return cachedAvailability;
   }
 
@@ -347,10 +223,9 @@ export async function detectKeychainAvailability(): Promise<KeychainAvailability
     await adapter.store(probeService, probeAccount, 'probe');
     await adapter.delete(probeService, probeAccount);
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : String(error);
     cachedAvailability = {
       available: false,
-      reason: `Keychain probe failed: ${message}`,
+      reason: `Keychain probe failed: ${messageOf(error)}`,
     };
     return cachedAvailability;
   }
