@@ -6,7 +6,7 @@ import {
   openEntry,
   present,
 } from './keychain-entry.js';
-import type { KeyringEntry, KeyringModule } from './keychain-entry.js';
+import type { DeleteOptions, KeyringEntry, KeyringModule } from './keychain-entry.js';
 
 /**
  * Recovery of wallet keys that earlier versions stored in the Linux kernel
@@ -54,9 +54,8 @@ function verifyMove(
 ): string {
   const readBack = readBackOrNull(persistent);
   if (readBack === legacy) {
-    if (!deleteKernelKeyringCopy(keyring, service, account, legacy)) {
-      log('Note: could not remove the old copy of the wallet key from the Linux kernel keyring.');
-    }
+    // A copy that cannot be removed is reported by deleteEntry.
+    deleteKernelKeyringCopy(keyring, service, account, legacy);
     log('Moved the wallet key from the Linux kernel keyring, which is cleared on reboot, to the Secret Service keyring.');
     return legacy;
   }
@@ -85,16 +84,17 @@ export function readKernelKeyring(keyring: KeyringModule, service: string, accou
 }
 
 /**
- * Delete the Linux kernel keyring copy, only if it holds `expected` when
- * given (see deleteEntry). Returns true if one was removed; never throws.
+ * Delete the Linux kernel keyring copy, only if it holds `expected` (see
+ * deleteEntry). Returns true if one was removed; never throws.
  */
 export function deleteKernelKeyringCopy(
   keyring: KeyringModule,
   service: string,
   account: string,
-  expected?: string,
+  expected: string,
+  options: DeleteOptions = {},
 ): boolean {
-  return deleteEntry(keyring, service, account, NON_PERSISTENT_LINUX_STORE, expected);
+  return deleteEntry(keyring, service, account, NON_PERSISTENT_LINUX_STORE, expected, options);
 }
 
 /**

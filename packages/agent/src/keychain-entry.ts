@@ -40,6 +40,21 @@ function storeLabel(store: LinuxStore): string {
   return store === PERSISTENT_LINUX_STORE ? 'Secret Service keyring' : 'Linux kernel keyring';
 }
 
+function noteDifferentKey(store: LinuxStore): void {
+  const kernel = isLinux() && store === NON_PERSISTENT_LINUX_STORE;
+  log(
+    `Note: the ${storeLabel(store)} holds a different wallet key; it was left in place.` +
+    (kernel ? ' It is cleared on reboot; if it holds funds, back it up first (for example with keyctl).' : ''),
+  );
+}
+
+function noteLeftover(what: string, options: DeleteOptions): false {
+  if (!options.quiet) {
+    log(`Note: ${what}; a copy of the key may remain there. Remove it after unlocking it.`);
+  }
+  return false;
+}
+
 // -- Public API ---
 
 export function isLinux(): boolean {
@@ -67,34 +82,54 @@ export function openEntry(
     : new keyring.Entry(service, account);
 }
 
+export interface DeleteOptions {
+  /** Do not report an entry that cannot be checked or removed (opportunistic cleanup). */
+  readonly quiet?: boolean;
+}
+
 /**
- * Delete an entry; never throws. Returns true only if something was removed.
+ * Delete an entry only when it holds exactly `expected`; never throws.
+ * Returns true only if something was removed.
  *
- * With `expected`, the entry is removed only when it holds exactly that
- * value: a different value may be the only copy of another key, so it is
- * kept with a stderr note (never the secret), and an entry that cannot be
- * read is kept too. Without `expected` the entry is removed whatever it
- * holds (used for the availability probe).
+ * - A store that cannot be opened, an absent entry, or an empty `expected`
+ *   removes nothing, silently.
+ * - An entry holding a different value may be the only copy of another key:
+ *   it is kept, with a stderr note.
+ * - An entry that cannot be read, or whose deletion fails after a match, is
+ *   left in place with a stderr note asking to remove it after unlocking the
+ *   store (unless `options.quiet`).
+ *
+ * Notes name the store only, never the secret.
  */
 export function deleteEntry(
   keyring: KeyringModule,
   service: string,
   account: string,
   store: LinuxStore,
-  expected?: string,
+  expected: string,
+  options: DeleteOptions = {},
 ): boolean {
+  if (expected === '') return false;
+  let entry: KeyringEntry;
   try {
-    const entry = openEntry(keyring, service, account, store);
-    if (expected !== undefined) {
-      const current = present(entry.getPassword());
-      if (current === null) return false;
-      if (current !== expected) {
-        log(`Note: the ${storeLabel(store)} holds a different wallet key; it was left in place.`);
-        return false;
-      }
-    }
-    return entry.deletePassword();
+    entry = openEntry(keyring, service, account, store);
   } catch {
     return false;
+  }
+  let current: string | null;
+  try {
+    current = present(entry.getPassword());
+  } catch {
+    return noteLeftover(`could not check the ${storeLabel(store)}`, options);
+  }
+  if (current === null) return false;
+  if (current !== expected) {
+    noteDifferentKey(store);
+    return false;
+  }
+  try {
+    return entry.deletePassword();
+  } catch {
+    return noteLeftover(`could not remove the key from the ${storeLabel(store)}`, options);
   }
 }

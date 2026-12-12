@@ -166,21 +166,29 @@ describe('KeychainAdapter operations', () => {
     expect((error as Error).message).toContain('Platform failure');
   });
 
-  it('delete returns true when an entry was removed', async () => {
-    const { adapter } = await loadWith({ deletePassword: () => true });
-    await expect(adapter.delete('svc', 'acct')).resolves.toBe(true);
+  it('delete returns true when the expected entry was removed', async () => {
+    const { adapter } = await loadWith({ getPassword: () => 'secret', deletePassword: () => true });
+    await expect(adapter.delete('svc', 'acct', 'secret')).resolves.toBe(true);
   });
 
   it('delete returns false when no entry exists', async () => {
-    const { adapter } = await loadWith({ deletePassword: () => false });
-    await expect(adapter.delete('svc', 'acct')).resolves.toBe(false);
+    const deletePassword = vi.fn(() => false);
+    const { adapter } = await loadWith({ getPassword: () => null, deletePassword });
+    await expect(adapter.delete('svc', 'acct', 'secret')).resolves.toBe(false);
+    expect(deletePassword).not.toHaveBeenCalled();
   });
 
-  it('delete returns false on error', async () => {
+  it('delete returns false and says so when the delete fails', async () => {
+    const write = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     const { adapter } = await loadWith({
+      getPassword: () => 'secret',
       deletePassword: () => { throw new Error('access denied'); },
     });
-    await expect(adapter.delete('svc', 'acct')).resolves.toBe(false);
+    await expect(adapter.delete('svc', 'acct', 'secret')).resolves.toBe(false);
+    const output = write.mock.calls.map((call) => String(call[0])).join('');
+    expect(output).toContain('could not remove the key from the OS keychain');
+    expect(output).not.toContain('secret');
+    write.mockRestore();
   });
 });
 

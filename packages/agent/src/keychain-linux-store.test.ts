@@ -70,6 +70,14 @@ describe('Linux keychain store pinning', () => {
       expect(fake.stores['secret-service'].get(KEY)).toBe('fresh');
     });
 
+    it('stays quiet when the kernel keyring cannot be read during cleanup', async () => {
+      const fake = fakeKeyring({ secretService: true, kernelReadFails: true });
+      const { adapter } = await loadKeychainWith(fake);
+
+      await expect(adapter.store('paperwall', 'wallet-private-key', 'fresh')).resolves.toBeUndefined();
+      expect(stderrOutput()).toBe('');
+    });
+
     it('still succeeds when the kernel keyring is unavailable', async () => {
       const fake = fakeKeyring({ secretService: true, kernelKeyring: false });
       const { adapter } = await loadKeychainWith(fake);
@@ -102,103 +110,16 @@ describe('Linux keychain store pinning', () => {
       expect(availability.reason).toContain('Keychain probe failed');
       expect(fake.stores.keyutils.size).toBe(0);
     });
-  });
 
-  describe('delete', () => {
-    it('removes the expected key from both stores', async () => {
+    it('leaves both stores empty after a successful probe', async () => {
       const fake = fakeKeyring({ secretService: true });
-      fake.stores['secret-service'].set(KEY, 'secret');
-      fake.stores.keyutils.set(KEY, 'secret');
-      const { adapter } = await loadKeychainWith(fake);
+      const { keychain } = await loadKeychainWith(fake);
 
-      await expect(adapter.delete('paperwall', 'wallet-private-key', 'secret')).resolves.toBe(true);
+      await expect(keychain.detectKeychainAvailability()).resolves.toEqual({ available: true });
+      expect(fake.calls).toContain('set:secret-service');
+      expect(fake.calls).toContain('delete:secret-service');
       expect(fake.stores['secret-service'].size).toBe(0);
       expect(fake.stores.keyutils.size).toBe(0);
-    });
-
-    it('keeps a different key in the kernel keyring, with a note without the secret', async () => {
-      const fake = fakeKeyring({ secretService: true });
-      fake.stores['secret-service'].set(KEY, 'secret');
-      fake.stores.keyutils.set(KEY, 'other-funded-key');
-      const { adapter } = await loadKeychainWith(fake);
-
-      await expect(adapter.delete('paperwall', 'wallet-private-key', 'secret')).resolves.toBe(true);
-      expect(fake.stores['secret-service'].size).toBe(0);
-      expect(fake.stores.keyutils.get(KEY)).toBe('other-funded-key');
-      expect(fake.calls).not.toContain('delete:keyutils');
-      expect(stderrOutput()).toContain('Linux kernel keyring holds a different wallet key');
-      expect(stderrOutput()).not.toContain('other-funded-key');
-    });
-
-    it('keeps a different key in Secret Service', async () => {
-      const fake = fakeKeyring({ secretService: true });
-      fake.stores['secret-service'].set(KEY, 'newer-key');
-      const { adapter } = await loadKeychainWith(fake);
-
-      await expect(adapter.delete('paperwall', 'wallet-private-key', 'secret')).resolves.toBe(false);
-      expect(fake.stores['secret-service'].get(KEY)).toBe('newer-key');
-      expect(fake.calls).not.toContain('delete:secret-service');
-      expect(stderrOutput()).toContain('Secret Service keyring holds a different wallet key');
-    });
-
-    it('keeps an expected-value entry it cannot read', async () => {
-      const fake = fakeKeyring({ secretService: true, lockedSecretService: true });
-      fake.stores['secret-service'].set(KEY, 'secret');
-      const { adapter } = await loadKeychainWith(fake);
-
-      await expect(adapter.delete('paperwall', 'wallet-private-key', 'secret')).resolves.toBe(false);
-      expect(fake.stores['secret-service'].get(KEY)).toBe('secret');
-    });
-
-    it('removes whatever both stores hold when no value is expected (probe)', async () => {
-      const fake = fakeKeyring({ secretService: true });
-      fake.stores['secret-service'].set(KEY, 'probe');
-      fake.stores.keyutils.set(KEY, 'probe-leftover');
-      const { adapter } = await loadKeychainWith(fake);
-
-      await expect(adapter.delete('paperwall', 'wallet-private-key')).resolves.toBe(true);
-      expect(fake.stores['secret-service'].size).toBe(0);
-      expect(fake.stores.keyutils.size).toBe(0);
-    });
-
-    it('returns false when neither store holds the key', async () => {
-      const { adapter } = await loadKeychainWith(fakeKeyring({ secretService: true }));
-
-      await expect(adapter.delete('paperwall', 'wallet-private-key')).resolves.toBe(false);
-    });
-
-    it('returns true when Secret Service is unavailable but the kernel keyring held the key', async () => {
-      const fake = fakeKeyring({ secretService: false });
-      fake.stores.keyutils.set(KEY, 'legacy');
-      const { adapter } = await loadKeychainWith(fake);
-
-      await expect(adapter.delete('paperwall', 'wallet-private-key')).resolves.toBe(true);
-      expect(fake.stores.keyutils.size).toBe(0);
-    });
-
-    it('returns true when the kernel keyring is unavailable but Secret Service held the key', async () => {
-      const fake = fakeKeyring({ secretService: true, kernelKeyring: false });
-      fake.stores['secret-service'].set(KEY, 'secret');
-      const { adapter } = await loadKeychainWith(fake);
-
-      await expect(adapter.delete('paperwall', 'wallet-private-key')).resolves.toBe(true);
-      expect(fake.stores['secret-service'].size).toBe(0);
-    });
-
-    it('returns false without throwing when neither store can be opened', async () => {
-      const fake = fakeKeyring({ secretService: false, kernelKeyring: false });
-      const { adapter } = await loadKeychainWith(fake);
-
-      await expect(adapter.delete('paperwall', 'wallet-private-key')).resolves.toBe(false);
-    });
-
-    it('returns false without throwing when the stores refuse the delete', async () => {
-      const fake = fakeKeyring({ secretService: true, lockedSecretService: true, kernelDeleteFails: true });
-      fake.stores['secret-service'].set(KEY, 'secret');
-      fake.stores.keyutils.set(KEY, 'legacy');
-      const { adapter } = await loadKeychainWith(fake);
-
-      await expect(adapter.delete('paperwall', 'wallet-private-key')).resolves.toBe(false);
     });
   });
 
@@ -235,14 +156,29 @@ describe('Linux keychain store pinning', () => {
       expect(stderrOutput()).toBe('');
     });
 
-    it('deletes from the single store only, without the kernel keyring', async () => {
+    it('deletes a matching value from the single store only, without the kernel keyring', async () => {
       const fake = fakeKeyring({ secretService: true });
       fake.stores['secret-service'].set(KEY, 'secret');
       const { adapter } = await loadKeychainWith(fake);
 
-      await expect(adapter.delete('paperwall', 'wallet-private-key')).resolves.toBe(true);
+      await expect(adapter.delete('paperwall', 'wallet-private-key', 'secret')).resolves.toBe(true);
       expect(fake.constructed).toEqual([undefined]);
-      expect(fake.calls).toEqual(['delete:secret-service']);
+      expect(fake.calls).toEqual(['get:secret-service', 'delete:secret-service']);
+      expect(fake.stores['secret-service'].size).toBe(0);
+    });
+
+    it('keeps a different value with a note and without the secret', async () => {
+      const fake = fakeKeyring({ secretService: true });
+      fake.stores['secret-service'].set(KEY, 'other-funded-key');
+      const { adapter } = await loadKeychainWith(fake);
+
+      await expect(adapter.delete('paperwall', 'wallet-private-key', 'migrated-key-value')).resolves.toBe(false);
+      expect(fake.stores['secret-service'].get(KEY)).toBe('other-funded-key');
+      expect(fake.calls).not.toContain('delete:secret-service');
+      expect(stderrOutput()).toContain('OS keychain holds a different wallet key');
+      expect(stderrOutput()).not.toContain('cleared on reboot');
+      expect(stderrOutput()).not.toContain('other-funded-key');
+      expect(stderrOutput()).not.toContain('migrated-key-value');
     });
 
     it('reads a missing key with one entry and deletes nothing', async () => {

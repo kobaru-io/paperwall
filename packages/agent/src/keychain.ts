@@ -25,16 +25,17 @@ import {
  *   opened (e.g. no D-Bus session bus on Linux), a KeychainAccessError when
  *   the store exists but refuses the read (locked, access denied). Callers
  *   never mistake a locked keychain for a missing key.
- * - `delete` returns true only when a secret was actually removed; it never
- *   throws. With `expected`, an entry is removed only when it holds exactly
- *   that value: on Linux both stores are checked, and an entry holding a
- *   different key (or that cannot be read) is kept, with a stderr note.
- *   Without `expected` every entry is removed (availability probe).
+ * - `delete` removes an entry only when it holds exactly `expected` (on
+ *   Linux both stores are checked) and returns true only when something was
+ *   removed; it never throws. An entry holding a different key is kept with
+ *   a stderr note. An entry that cannot be read, or whose deletion fails, is
+ *   left in place with a stderr note asking to remove it after unlocking.
+ *   Notes never include the secret.
  */
 export interface KeychainAdapter {
   store(service: string, account: string, secret: string): Promise<void>;
   retrieve(service: string, account: string): Promise<string | null>;
-  delete(service: string, account: string, expected?: string): Promise<boolean>;
+  delete(service: string, account: string, expected: string): Promise<boolean>;
 }
 
 export interface KeychainAvailability {
@@ -128,8 +129,9 @@ function createAdapter(keyring: KeyringModule): KeychainAdapter {
       if (isLinux()) {
         // Drop a kernel keyring copy of the same key. A different key there
         // may be the only copy of another key: it is kept (Secret Service
-        // wins on read).
-        deleteKernelKeyringCopy(keyring, service, account, secret);
+        // wins on read). Nothing is known to be there, so stay quiet if the
+        // kernel keyring cannot be read.
+        deleteKernelKeyringCopy(keyring, service, account, secret, { quiet: true });
       }
     },
 
@@ -137,7 +139,7 @@ function createAdapter(keyring: KeyringModule): KeychainAdapter {
       return retrieveSecret(keyring, service, account);
     },
 
-    async delete(service: string, account: string, expected?: string): Promise<boolean> {
+    async delete(service: string, account: string, expected: string): Promise<boolean> {
       let deleted = deleteEntry(keyring, service, account, PERSISTENT_LINUX_STORE, expected);
       if (isLinux() && deleteKernelKeyringCopy(keyring, service, account, expected)) {
         deleted = true;
@@ -221,9 +223,10 @@ export async function detectKeychainAvailability(): Promise<KeychainAvailability
   // Probe: store + delete a test entry
   const probeService = 'paperwall-probe';
   const probeAccount = 'availability-test';
+  const probeValue = 'probe';
   try {
-    await adapter.store(probeService, probeAccount, 'probe');
-    await adapter.delete(probeService, probeAccount);
+    await adapter.store(probeService, probeAccount, probeValue);
+    await adapter.delete(probeService, probeAccount, probeValue);
   } catch (error: unknown) {
     cachedAvailability = {
       available: false,

@@ -69,7 +69,7 @@ describe('Linux keychain retrieve', () => {
 
       await expect(result).resolves.toBe('legacy');
       expect(fake.stores['secret-service'].get(KEY)).toBe('legacy');
-      expect(stderrOutput()).toContain('could not remove the old copy');
+      expect(stderrOutput()).toContain('could not remove the key from the Linux kernel keyring');
       expect(stderrOutput()).not.toContain('legacy');
     });
 
@@ -101,6 +101,23 @@ describe('Linux keychain retrieve', () => {
       expect(fake.calls).toContain('delete:secret-service');
       expect(fake.calls).not.toContain('delete:keyutils');
       expectMoveFailedWarning();
+    });
+
+    it('keeps a different key that replaced the kernel copy during the move', async () => {
+      const fake = fakeKeyring({
+        secretService: true,
+        beforeSecretServiceRead: (count) => {
+          if (count === 3) fake.stores.keyutils.set(KEY, 'replaced-key');
+        },
+      });
+      fake.stores.keyutils.set(KEY, 'legacy');
+      const { adapter } = await loadKeychainWith(fake);
+
+      await expect(adapter.retrieve('paperwall', 'wallet-private-key')).resolves.toBe('legacy');
+      expect(fake.stores.keyutils.get(KEY)).toBe('replaced-key');
+      expect(fake.calls).not.toContain('delete:keyutils');
+      expect(stderrOutput()).toContain('Linux kernel keyring holds a different wallet key');
+      expect(stderrOutput()).not.toContain('replaced-key');
     });
 
     it('leaves a different key written by someone else meanwhile and returns it', async () => {
