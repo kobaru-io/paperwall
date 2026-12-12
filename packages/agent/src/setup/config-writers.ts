@@ -20,12 +20,17 @@ Note: depending on your client, the tool names may be prefixed (e.g. \`mcp__pape
 // -- Public API ---
 
 export function writeMcpConfig(dest: string, command: readonly string[]): void {
+  const [executable, ...args] = command;
+  if (!executable) {
+    throw new Error('MCP command is empty');
+  }
+
   mkdirSync(dirname(dest), { recursive: true });
 
   const mcpEntry = {
     type: 'stdio' as const,
-    command: command[0],
-    args: command.slice(1),
+    command: executable,
+    args,
   };
 
   if (existsSync(dest)) {

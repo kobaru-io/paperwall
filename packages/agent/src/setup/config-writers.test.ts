@@ -155,6 +155,14 @@ describe('config-writers', () => {
   });
 
   describe('writeMcpConfig', () => {
+    it('should reject an empty command without writing a file', async () => {
+      const { writeMcpConfig } = await import('./config-writers.js');
+      const dest = path.join(tmpDir, 'mcp.json');
+
+      expect(() => writeMcpConfig(dest, [])).toThrow('MCP command is empty');
+      expect(fs.existsSync(dest)).toBe(false);
+    });
+
     it('should write fresh config on corrupted JSON', async () => {
       const { writeMcpConfig } = await import('./config-writers.js');
       const dest = path.join(tmpDir, 'mcp.json');
