@@ -13,13 +13,13 @@
     "test:watch": "vitest"
   },
   "devDependencies": {
-    "@types/chrome": "^0.0.300",
+    "@types/chrome": "^0.3.10",
     "@x402/core": "^2.34.0",
-    "esbuild": "^0.25.0",
+    "esbuild": "^0.28.2",
     "tsx": "^4.23.15",
     "typescript": "^5.9.3",
     "viem": "^2.58.13",
-    "vitest": "^4.1.12",
+    "vitest": "^5.1.2",
     "web-ext": "^10.10.0"
   },
   "dependencies": {
