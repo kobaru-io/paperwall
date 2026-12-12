@@ -60,6 +60,16 @@ describe('promptForPassword', () => {
     );
   });
 
+  it('should disable the ctrl+t reveal toggle', async () => {
+    mockPassword.mockResolvedValueOnce('test');
+
+    await promptForPassword();
+
+    expect(mockPassword).toHaveBeenCalledWith(
+      expect.objectContaining({ toggleMask: false }),
+    );
+  });
+
   // -- Cancellation ---
 
   it('should throw PromptCancelledError when user presses Ctrl+C', async () => {

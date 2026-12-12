@@ -51,6 +51,7 @@ export async function promptForPassword(options: PromptOptions = {}): Promise<Pr
     const input = await password({
       message,
       mask: '*',
+      toggleMask: false,
       validate: validate
         ? (value: string) => {
             const result = validate(value);

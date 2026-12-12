@@ -336,6 +336,9 @@ describe('setup', () => {
         '0xdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef',
         { force: undefined, keychain: false, mode: 'machine-bound', modeInput: undefined },
       );
+      expect(passwordFn).toHaveBeenCalledWith(
+        expect.objectContaining({ message: 'Private key (0x-prefixed hex):', toggleMask: false }),
+      );
     });
 
     it('should cancel import when user declines risk warning', async () => {

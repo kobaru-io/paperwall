@@ -162,9 +162,9 @@ async function chooseStorage(): Promise<StorageChoice> {
 
   if (storage === 'keychain') return { keychain: true };
   if (storage === 'password') {
-    const pw = await password({ message: 'Encryption password:' });
+    const pw = await password({ message: 'Encryption password:', toggleMask: false });
     if (!pw) throw new Error('Password is required for password-encrypted wallets.');
-    const pw2 = await password({ message: 'Confirm password:' });
+    const pw2 = await password({ message: 'Confirm password:', toggleMask: false });
     if (pw !== pw2) throw new Error('Passwords do not match.');
     return { keychain: false, mode: 'password', modeInput: pw };
   }
@@ -224,7 +224,7 @@ async function setupWallet(force?: boolean): Promise<void> {
         console.log('  Import cancelled. Create a wallet later: paperwall wallet create');
         break;
       }
-      const key = await password({ message: 'Private key (0x-prefixed hex):' });
+      const key = await password({ message: 'Private key (0x-prefixed hex):', toggleMask: false });
       const storage = await chooseStorage();
       const result = await importWallet(key, { force, keychain: storage.keychain, mode: storage.mode, modeInput: storage.modeInput });
       const walletFile = readJsonFile<WalletFile>('wallet.json');
