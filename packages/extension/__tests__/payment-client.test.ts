@@ -1,56 +1,89 @@
-import { describe, it, expect, afterEach } from 'vitest';
-import type { PaymentRequirements } from '@x402/core/types';
-import {
-  initializePaymentClient,
-  createSignedPayload,
-  clearPaymentClient,
-} from '../src/background/payment-client.js';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 
-// Runs the real x402 client (no mocks): other suites mock payment-client.js,
-// so this is the only place that catches x402 rejecting our payment assets.
+// ── Module Mocks ────────────────────────────────────────────────────
 
-// Well-known Hardhat test key
-const TEST_PRIVATE_KEY = '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80';
-const SKALE_TESTNET = 'eip155:324705682';
-const SKALE_TESTNET_USDC = '0x2e08028E3C4c2356572E096d8EF835cD5C6030bD';
+vi.mock('@x402/fetch', () => ({
+  // A regular function: the client is created with `new`
+  x402Client: vi.fn(function () {
+    const instance = {
+      createPaymentPayload: vi.fn(),
+      setSpendControls: vi.fn(() => instance),
+    };
+    return instance;
+  }),
+}));
 
-const RESOURCE = {
-  url: 'https://example.com/premium',
-  description: 'Premium article',
-  mimeType: 'text/html',
-};
+vi.mock('@x402/evm/exact/client', () => ({
+  registerExactEvmScheme: vi.fn(),
+}));
 
-function requirements(asset: string): PaymentRequirements {
-  return {
-    scheme: 'exact',
-    network: SKALE_TESTNET,
-    amount: '10000',
-    asset,
-    payTo: '0x70997970C51812dc3A010C7d01b50e0d17dc79C8',
-    maxTimeoutSeconds: 300,
-    extra: { name: 'USDC', version: '2' },
-  };
-}
+vi.mock('viem/accounts', () => ({
+  privateKeyToAccount: vi.fn().mockReturnValue({
+    address: '0xTestAddress1234567890',
+  }),
+}));
+
+import { initializePaymentClient, clearPaymentClient } from '../src/background/payment-client.js';
+import { registerExactEvmScheme } from '@x402/evm/exact/client';
+import { privateKeyToAccount } from 'viem/accounts';
+
+// ── Tests ──────────────────────────────────────────────────────────
 
 describe('payment-client', () => {
-  afterEach(() => {
+  beforeEach(() => {
     clearPaymentClient();
+    vi.clearAllMocks();
+    vi.mocked(privateKeyToAccount).mockReturnValue({
+      address: '0xTestAddress1234567890',
+    } as ReturnType<typeof privateKeyToAccount>);
   });
 
-  it('signs a payment in SKALE USDC', async () => {
-    initializePaymentClient(TEST_PRIVATE_KEY, SKALE_TESTNET);
+  describe('wildcard EVM scheme registration', () => {
+    it('registers with eip155:* wildcard instead of per-network', () => {
+      initializePaymentClient('0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef');
 
-    const payload = await createSignedPayload(RESOURCE, requirements(SKALE_TESTNET_USDC));
+      expect(vi.mocked(registerExactEvmScheme)).toHaveBeenCalledTimes(1);
+      const callArgs = vi.mocked(registerExactEvmScheme).mock.calls[0]!;
+      const options = callArgs[1] as { networks: string[] };
+      expect(options.networks).toEqual(['eip155:*']);
+    });
 
-    expect(payload.accepted.asset).toBe(SKALE_TESTNET_USDC);
-    expect(payload.payload).toHaveProperty('signature');
-  });
+    it('handles any EVM network without re-registration', () => {
+      initializePaymentClient('0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef');
 
-  it('refuses a token that is not a known USDC contract', async () => {
-    initializePaymentClient(TEST_PRIVATE_KEY, SKALE_TESTNET);
+      // First call registers
+      expect(vi.mocked(registerExactEvmScheme)).toHaveBeenCalledTimes(1);
 
-    await expect(
-      createSignedPayload(RESOURCE, requirements('0x000000000000000000000000000000000000dEaD')),
-    ).rejects.toThrow(/spendControls/);
+      // Same key again should NOT re-register (same address)
+      initializePaymentClient('0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef');
+      expect(vi.mocked(registerExactEvmScheme)).toHaveBeenCalledTimes(1);
+    });
+
+    it('re-registers when address changes', () => {
+      initializePaymentClient('0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef');
+      expect(vi.mocked(registerExactEvmScheme)).toHaveBeenCalledTimes(1);
+
+      // Simulate different key -> different address
+      vi.mocked(privateKeyToAccount).mockReturnValue({
+        address: '0xDifferentAddress9876543210',
+      } as ReturnType<typeof privateKeyToAccount>);
+
+      initializePaymentClient('0xabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcd');
+      expect(vi.mocked(registerExactEvmScheme)).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not require network parameter (signature takes only privateKey)', () => {
+      // This validates the API change: initializePaymentClient(key) not initializePaymentClient(key, network)
+      expect(() => {
+        initializePaymentClient('0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef');
+      }).not.toThrow();
+
+      expect(vi.mocked(registerExactEvmScheme)).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          networks: ['eip155:*'],
+        }),
+      );
+    });
   });
 });

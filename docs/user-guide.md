@@ -6,7 +6,7 @@ This guide helps you install the Paperwall browser extension so you can pay smal
 
 ## What is Paperwall?
 
-Paperwall is a small program you add to your Chrome browser. It creates a digital wallet on your computer that holds a small amount of money (USDC, a digital dollar). When you visit a website that uses Paperwall, you can choose to pay a few cents to read the article.
+Paperwall is a small program you add to your browser. It creates a digital wallet on your computer that holds a small amount of money (USDC, a digital dollar). When you visit a website that uses Paperwall, you can choose to pay a few cents to read the article.
 
 **Think of it like a coin jar for the internet.** You put a few dollars in, and every time you read an article, a penny or two comes out. At one cent per article, five dollars covers 500 articles.
 
@@ -18,7 +18,7 @@ Yes. Here is why:
 
 - **Your money stays on your computer.** Your wallet's secret key (like a password to your money) is stored only on your computer, encrypted with a password you choose. No one else -- not Paperwall, not the website you visit -- can access it.
 
-- **You approve every payment.** Paperwall never pays automatically. Every time a website asks for payment, you see the price and click "Approve" or "Reject." You are always in control.
+- **You control every payment.** Every time a website asks for payment, you see the price and choose what to do. You can pay once, set up auto-pay with budget limits, or reject. You are always in control.
 
 - **The amounts are tiny.** Most articles cost between one cent and ten cents. Even if something went wrong, you would lose very little.
 
@@ -32,8 +32,8 @@ Yes. Here is why:
 
 Before you start, make sure you have:
 
-- **Google Chrome browser** on your computer (version 120 or newer)
-- **A computer** (Windows, Mac, or Linux -- Paperwall does not work on phones yet)
+- **A supported browser:** Chrome 120+, Firefox 140+, or Microsoft Edge 120+ on Windows, Mac, or Linux
+- Firefox for Android (version 142+) is also supported. iOS Safari and Android Chrome are not yet supported.
 
 That's all you need to install the extension. To actually pay for content, you will also need some USDC on the SKALE testnet, which we cover in a later section.
 
@@ -41,31 +41,27 @@ That's all you need to install the extension. To actually pay for content, you w
 
 ## Step 1: Install the extension
 
-> **Note:** Paperwall is not yet on the Chrome Web Store. During the testnet phase, you install it manually. This takes about 2 minutes.
+### Chrome
 
-### Get the extension files
-
-Pre-built releases will be available on the [GitHub Releases page](https://github.com/kobaru/paperwall/releases) once Paperwall reaches beta. For now, during the testnet phase, you need to build from source.
-
-> **If you're comfortable with a terminal,** follow the [developer guide](developer-guide.md) to clone and build the project. After running `npm run build`, the extension files will be in `packages/extension/dist`.
->
-> **If you're not comfortable building from source,** ask a developer friend to build it for you, or wait for the pre-built release on GitHub Releases (coming with Phase 1, Q2 2026).
-
-### Load it into Chrome
-
-1. Open Chrome
-2. In the address bar at the top, type `chrome://extensions` and press Enter
-3. In the top-right corner of the page, find the switch labeled **"Developer mode"** and turn it **on** (it should turn blue)
-4. Click the **"Load unpacked"** button that appears in the top-left area
-5. In the file picker that opens, navigate to the `packages/extension/dist` folder and click **"Select Folder"**
+1. Open Chrome and visit the [Paperwall extension page](https://chromewebstore.google.com/detail/mfiecfoahcjlhdangehcojnicmnhpako) on the Chrome Web Store
+2. Click the **"Add to Chrome"** button
+3. In the confirmation dialog, click **"Add extension"**
 
 You should now see "Paperwall" listed on the extensions page with a small icon.
 
-### Pin the extension (recommended)
+### Microsoft Edge
+
+Edge can install extensions from the Chrome Web Store. Visit the [Paperwall extension page](https://chromewebstore.google.com/detail/mfiecfoahcjlhdangehcojnicmnhpako), click **"Allow extensions from other stores"** if prompted, then click **"Add to Edge"**.
+
+### Firefox and Firefox for Android
+
+Install Paperwall from [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/paperwall-app/). Firefox for Android (version 142+) is supported — install it the same way through Firefox on your Android device.
+
+### Pin the extension (recommended, Chrome and Edge)
 
 To make Paperwall easy to access:
 
-1. Click the **puzzle piece icon** in the top-right corner of Chrome (next to the address bar). This opens the extensions menu.
+1. Click the **puzzle piece icon** in the top-right corner of your browser (next to the address bar). This opens the extensions menu.
 2. Find **"Paperwall"** in the list.
 3. Click the **pin icon** next to it. The Paperwall icon now appears permanently in your toolbar.
 
@@ -91,9 +87,21 @@ Your password protects your money. Choose a strong password:
 3. Type your password in the **"Password"** field
 4. Type the same password again in the **"Confirm Password"** field
 5. Click the **"Create Wallet"** button
-6. Wait a moment -- the button will say "Creating..." while it works
+6. Wait a moment -- the button says "Creating..." while it works
 
-When it finishes, you will see your **dashboard** with:
+When it finishes, you will see the **spending limits setup** screen.
+
+### Set your spending limits
+
+After creating your wallet, Paperwall asks you to set spending limits for auto-pay. These limits protect you from overspending:
+
+- **Daily limit** -- the most you can spend across all sites in a single day (default: $2.00)
+- **Monthly limit** -- the most you can spend across all sites in a calendar month (default: $20.00)
+- **Per-site limit** -- the most any single site can charge you per month (default: $0.50)
+
+You can adjust these defaults now or change them later in the Budget tab. Click **"Save & Continue"** to finish setup.
+
+You will then see your **dashboard** with:
 
 - Your **balance** (it will show $0.00 since your wallet is new)
 - Your **wallet address** (a long string starting with `0x` -- this is like your account number)
@@ -138,10 +146,15 @@ A payment screen appears showing:
 - **Price** -- how much it costs (for example, `$0.01 USDC`)
 - **Network** -- the payment network (SKALE Testnet)
 
-### Decide: approve or reject
+### Choose how to pay
 
-- Click **"Approve Payment"** to pay and access the content. The button will say "Processing..." for a moment, then you will see "Payment successful" with a transaction confirmation.
-- Click **"Reject"** if you don't want to pay. You won't be charged anything.
+You have three options:
+
+- **"Pay & Auto-approve"** (primary button) -- Pay now and trust this site for future payments. The next time you visit this site, payments within your budget limits will be approved automatically without a prompt.
+- **"Pay once"** (secondary button) -- Pay this one time only. You will be prompted again on your next visit.
+- **"Reject"** -- Don't pay. You won't be charged. If you also click **"Block this site"**, Paperwall will never ask you about this site again (you can unblock it later in the Budget tab).
+
+If auto-pay is paused for a site you previously trusted (for example, because your daily budget ran out or the price increased), you will see an alert banner at the top of the payment prompt explaining why. You can still choose to pay manually.
 
 ### After payment
 
@@ -164,7 +177,7 @@ To see how much money is left in your wallet:
 
 ## Step 6: Navigate the popup tabs
 
-After you unlock your wallet, you see a tab bar at the top of the popup with four tabs: **Home**, **History**, **Stats**, and **Settings**. There is also a small **arrow button** in the top-right corner that opens the popup as a full browser tab for more screen space.
+After you unlock your wallet, you see a tab bar at the top of the popup with five tabs: **Home**, **History**, **Budget**, **Stats**, and **Settings**. There is also a small **arrow button** in the top-right corner that opens the popup as a full browser tab for more screen space.
 
 ### Home tab
 
@@ -185,6 +198,19 @@ The Stats tab shows your spending patterns over time.
 - At the top you see your **total spend** for the selected period, with a sparkline chart
 - Below that, your **top 5 sites** by spending amount
 - At the bottom, a **6-month bar chart** showing monthly spending trends
+
+### Budget tab
+
+The Budget tab lets you manage your auto-pay spending limits and control which sites can auto-pay.
+
+At the top, you see two **progress bars** showing how much of your daily and monthly budgets you have used. These update in real time as you make payments.
+
+Below the progress bars:
+
+- **Trusted sites** -- A list of sites you have auto-approved. Each site shows its per-site monthly budget and how much has been spent. Click a site to edit its budget or remove it from the trusted list.
+- **Blocked sites (denylist)** -- Sites you have blocked. Paperwall will never prompt you for payment on these sites. You can unblock a site by clicking the remove button next to it.
+
+You can also edit your global limits (daily, monthly, and default per-site budget) from this tab.
 
 ### Settings tab
 
@@ -323,4 +349,4 @@ If you run into a problem not covered here:
 | **SKALE** | The blockchain network that Paperwall uses -- it has zero transaction fees |
 | **Testnet** | A practice version of the blockchain that uses fake money for testing |
 | **Micropayment** | A very small payment, usually less than $1 |
-| **Extension** | A small program that adds features to your Chrome browser |
+| **Extension** | A small program that adds features to your browser (Chrome, Firefox, or Edge) |

@@ -2,6 +2,7 @@
 
 import { useTranslations } from 'next-intl';
 import { motion, useReducedMotion } from 'motion/react';
+import { CHROME_STORE_URL } from '@/lib/constants';
 
 export default function GetStarted() {
   const t = useTranslations('getStarted');
@@ -61,7 +62,7 @@ export default function GetStarted() {
                 {t('publisherDesc')}
               </p>
               <pre className="mb-6 max-w-lg overflow-x-auto break-all whitespace-pre-wrap border border-white/20 bg-white/10 p-3 text-xs font-bold">
-                <code>{'<script src="https://paperwall.app/publisher-sdk.js"></script>'}</code>
+                <code>{'<script src="https://cdn.jsdelivr.net/npm/@kobaru/paperwall-sdk@latest/dist/index.iife.js"></script>'}</code>
               </pre>
             </div>
             <div>
@@ -98,7 +99,7 @@ export default function GetStarted() {
             </div>
             <div>
               <a
-                href="https://github.com/kobaru-io/paperwall/blob/main/docs/user-guide.md#step-1-install-the-extension"
+                href={CHROME_STORE_URL}
                 className="inline-flex items-center gap-2 border-2 border-[var(--border)]
                            bg-[var(--primary)] px-5 py-2.5 font-bold text-[var(--primary-foreground)]
                            shadow-[4px_4px_0_var(--border)] transition-all

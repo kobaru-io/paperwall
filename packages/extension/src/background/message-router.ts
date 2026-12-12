@@ -3,7 +3,8 @@ import {
   encryptKey,
   decryptKey,
 } from './key-manager.js';
-import { fetchBalance } from './balance.js';
+import { fetchBalance, fetchBalances } from './balance.js';
+import { selectNetwork, type AcceptEntry, type ResolvedPaymentOption } from './network-selector.js';
 import {
   getSupported,
   verify,
@@ -14,8 +15,23 @@ import {
 } from './facilitator.js';
 import { initializePaymentClient, createSignedPayload } from './payment-client.js';
 import { addPayment, getHistory, updatePaymentStatus } from './history.js';
+import { getAddress } from 'viem';
 import { formatUsdcFromString } from '../shared/format.js';
-import { getExpectedAsset } from '../shared/constants.js';
+import { getExpectedAsset, getAllNetworks } from '../shared/constants.js';
+import {
+  getRules as getAutoPayRules,
+  trustSite,
+  removeSite,
+  updateSite,
+  updateGlobals,
+  addToDenylist,
+  removeFromDenylist,
+  toggleEnabled,
+  initializeDefaults,
+  dismissExplainer,
+  checkAndDeduct,
+  refundSpending,
+} from './auto-pay-storage.js';
 
 // ── Logging ─────────────────────────────────────────────────────────
 
@@ -40,6 +56,7 @@ interface ActivePageState {
   network: string;
   mode: string;
   siteKey?: string;
+  autoPayReason?: string;
   signal: {
     x402Version: number;
     resource: { url: string; mimeType?: string };
@@ -75,11 +92,34 @@ const activePages = new Map<number, ActivePageState>();
 // Track in-progress payments per tab to prevent concurrent payments
 const paymentsInProgress = new Set<number>();
 
+// Mutex to prevent TOCTOU race on brute-force counter reads/writes
+let unlockInProgress = false;
+
 // Brute-force protection for wallet unlock
 const MAX_UNLOCK_ATTEMPTS = 5;
 const LOCKOUT_DURATION_MS = 60_000 * 5; // 5 minutes
-let unlockAttempts = 0;
-let lockedUntil = 0;
+
+// State persisted in chrome.storage.session so it survives SW/event-page restarts
+// (critical on Firefox Android where the OS can kill the event page at any time).
+
+interface BruteForceState {
+  unlockAttempts: number;
+  lockedUntil: number;
+}
+
+async function getBruteForceState(): Promise<BruteForceState> {
+  const data = await chrome.storage.session.get(['unlockAttempts', 'lockedUntil']);
+  const rawAttempts = data['unlockAttempts'];
+  const rawLocked = data['lockedUntil'];
+  return {
+    unlockAttempts: typeof rawAttempts === 'number' ? rawAttempts : 0,
+    lockedUntil: typeof rawLocked === 'number' ? rawLocked : 0,
+  };
+}
+
+async function setBruteForceState(state: BruteForceState): Promise<void> {
+  await chrome.storage.session.set(state);
+}
 
 // ── Wallet Handlers ─────────────────────────────────────────────────
 
@@ -134,50 +174,61 @@ async function handleGetWalletState(): Promise<MessageResponse> {
 async function handleUnlockWallet(
   password: string,
 ): Promise<MessageResponse> {
-  // Check if temporarily locked due to too many attempts
-  if (Date.now() < lockedUntil) {
-    const remaining = Math.ceil((lockedUntil - Date.now()) / 1000);
-    return { success: false, error: `Too many attempts. Try again in ${remaining}s` };
+  if (unlockInProgress) {
+    return { success: false, error: 'Another unlock attempt is in progress. Please wait.' };
   }
-
-  const localData = await chrome.storage.local.get('wallet');
-  const wallet = localData['wallet'] as WalletData | undefined;
-
-  if (!wallet) {
-    return { success: false, error: 'No wallet found' };
-  }
-
+  unlockInProgress = true;
   try {
-    const privateKey = await decryptKey(
-      password,
-      wallet.encryptedKey,
-      wallet.keySalt,
-      wallet.keyIv,
-    );
-    await chrome.storage.session.set({ privateKey });
-
-    // Reset attempts on successful unlock
-    unlockAttempts = 0;
-    lockedUntil = 0;
-
-    return { success: true };
-  } catch {
-    // Increment failed attempts
-    unlockAttempts++;
-    if (unlockAttempts >= MAX_UNLOCK_ATTEMPTS) {
-      lockedUntil = Date.now() + LOCKOUT_DURATION_MS;
-      unlockAttempts = 0;
-      return {
-        success: false,
-        error: `Too many incorrect attempts. Wallet locked for 5 minutes.`,
-      };
+    // Check if temporarily locked due to too many attempts
+    const bfState = await getBruteForceState();
+    if (Date.now() < bfState.lockedUntil) {
+      const remaining = Math.ceil((bfState.lockedUntil - Date.now()) / 1000);
+      return { success: false, error: `Too many attempts. Try again in ${remaining}s` };
     }
 
-    const attemptsLeft = MAX_UNLOCK_ATTEMPTS - unlockAttempts;
-    return {
-      success: false,
-      error: `Incorrect password. ${attemptsLeft} attempt${attemptsLeft === 1 ? '' : 's'} remaining.`,
-    };
+    const localData = await chrome.storage.local.get('wallet');
+    const wallet = localData['wallet'] as WalletData | undefined;
+
+    if (!wallet) {
+      return { success: false, error: 'No wallet found' };
+    }
+
+    try {
+      const privateKey = await decryptKey(
+        password,
+        wallet.encryptedKey,
+        wallet.keySalt,
+        wallet.keyIv,
+      );
+      await chrome.storage.session.set({ privateKey });
+
+      // Reset attempts on successful unlock
+      await setBruteForceState({ unlockAttempts: 0, lockedUntil: 0 });
+
+      return { success: true };
+    } catch {
+      // Increment failed attempts
+      const newAttempts = bfState.unlockAttempts + 1;
+      if (newAttempts >= MAX_UNLOCK_ATTEMPTS) {
+        await setBruteForceState({
+          lockedUntil: Date.now() + LOCKOUT_DURATION_MS,
+          unlockAttempts: 0,
+        });
+        return {
+          success: false,
+          error: `Too many incorrect attempts. Wallet locked for 5 minutes.`,
+        };
+      }
+
+      await setBruteForceState({ unlockAttempts: newAttempts, lockedUntil: bfState.lockedUntil });
+      const attemptsLeft = MAX_UNLOCK_ATTEMPTS - newAttempts;
+      return {
+        success: false,
+        error: `Incorrect password. ${attemptsLeft} attempt${attemptsLeft === 1 ? '' : 's'} remaining.`,
+      };
+    }
+  } finally {
+    unlockInProgress = false;
   }
 }
 
@@ -199,6 +250,42 @@ async function handleGetBalance(): Promise<MessageResponse> {
   try {
     const balance = await fetchBalance(wallet.address);
     return { success: true, balance };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Unknown error';
+    return { success: false, error: message };
+  }
+}
+
+async function handleGetBalancesAllNetworks(): Promise<MessageResponse> {
+  const sessionData = await chrome.storage.session.get('privateKey');
+  const privateKey = sessionData['privateKey'] as string | undefined;
+
+  if (!privateKey) {
+    return { success: false, error: 'Wallet is locked' };
+  }
+
+  const localData = await chrome.storage.local.get('wallet');
+  const wallet = localData['wallet'] as WalletData | undefined;
+
+  if (!wallet) {
+    return { success: false, error: 'No wallet found' };
+  }
+
+  try {
+    const networks = Array.from(getAllNetworks().keys());
+    const balancesMap = await fetchBalances(wallet.address, networks);
+    const balances: Record<string, { raw: string; formatted: string; network: string; asset: string }> = {};
+
+    for (const [caip2, result] of balancesMap.entries()) {
+      balances[caip2] = {
+        raw: result.raw,
+        formatted: result.formatted,
+        network: result.network,
+        asset: result.asset,
+      };
+    }
+
+    return { success: true, balances };
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Unknown error';
     return { success: false, error: message };
@@ -235,6 +322,30 @@ async function handlePageHasPaperwall(
     return { success: false, error: 'Missing required fields' };
   }
 
+  // S3: Cross-verify origin against browser-verified tab URL
+  const tabUrl = sender.tab?.url;
+  if (tabUrl) {
+    try {
+      const verifiedOrigin = new URL(tabUrl).origin;
+      if (verifiedOrigin !== origin) {
+        return { success: false, error: 'Origin mismatch' };
+      }
+    } catch {
+      return { success: false, error: 'Invalid tab URL' };
+    }
+  } else {
+    return { success: false, error: 'Cannot verify origin' };
+  }
+
+  // S7: Validate payTo addresses with EIP-55 checksum
+  for (const accept of signal.accepts) {
+    try {
+      accept.payTo = getAddress(accept.payTo);
+    } catch {
+      return { success: false, error: 'Invalid payment address' };
+    }
+  }
+
   const state: ActivePageState = {
     origin,
     url,
@@ -247,25 +358,102 @@ async function handlePageHasPaperwall(
     optimistic: (message['optimistic'] as string) !== 'false',
   };
 
-  activePages.set(tabId, state);
-
   console.log(`[paperwall ${ts()}] Page detected:`, { origin, price, mode: state.mode, optimistic: state.optimistic });
 
-  // Check affordability for badge color
+  // ── Auto-pay decision (atomic check+deduct to prevent TOCTOU race) ──
+  const decision = await checkAndDeduct(origin, price);
+
+  if (decision.action === 'block') {
+    // Blocked site: suppress all signals — no badge, no storage
+    console.log(`[paperwall ${ts()}] Site blocked:`, { origin, reason: decision.reason });
+    return { success: true, blocked: true };
+  }
+
+  // Store page state for all non-blocked actions
+  activePages.set(tabId, state);
+
+  if (decision.action === 'auto-pay') {
+    // Auto-pay: trigger payment internally (budget already deducted atomically)
+    console.log(`[paperwall ${ts()}] Auto-pay triggered:`, { origin, price });
+
+    // Prevent concurrent payments
+    if (paymentsInProgress.has(tabId)) {
+      // Budget was already deducted but payment cannot proceed — refund
+      await refundSpending(origin, price);
+      setBadge(tabId, '$', BADGE_COLORS.detected);
+      return { success: true, autoPaid: false };
+    }
+
+    try {
+      const payResult = await handleSignAndPay({ type: 'SIGN_AND_PAY', tabId });
+      if (payResult.success) {
+        // Budget already deducted atomically by checkAndDeduct
+
+        // Send optimistic signal to content script
+        try {
+          await chrome.tabs.sendMessage(tabId, {
+            type: 'PAYMENT_OPTIMISTIC',
+            requestId: payResult['requestId'] as string,
+            amount: price,
+            url: state.url,
+          });
+        } catch { /* tab may be closed */ }
+
+        return { success: true, autoPaid: true };
+      }
+
+      // Payment returned { success: false } — refund the deducted budget
+      await refundSpending(origin, price);
+    } catch (err) {
+      // Payment threw — refund the deducted budget
+      await refundSpending(origin, price);
+      console.warn(`[paperwall ${ts()}] Auto-pay failed, falling back to prompt:`, err);
+    }
+
+    // Auto-pay failed — fall through to normal badge flow
+  }
+
+  if (decision.action === 'skip') {
+    // Wallet locked: store state but don't initiate payment
+    setBadge(tabId, '$', BADGE_COLORS.detected);
+    return { success: true };
+  }
+
+  // For prompt actions, store the reason for popup context
+  if (decision.reason) {
+    state.autoPayReason = decision.reason;
+    activePages.set(tabId, state);
+  }
+
+  // ── Affordability check for badge color ────────────────────────
   const sessionData = await chrome.storage.session.get('privateKey');
   if (sessionData['privateKey']) {
     const localData = await chrome.storage.local.get('wallet');
     const wallet = localData['wallet'] as WalletData | undefined;
-    if (wallet) {
+    if (wallet && state.signal.accepts.length > 0) {
       try {
-        const balance = await fetchBalance(wallet.address, state.network);
-        const canAfford = BigInt(balance.raw) >= BigInt(state.price);
-        if (!canAfford) {
-          // Amber badge: detected but insufficient balance
-          chrome.action.setBadgeText({ tabId, text: '$' });
-          chrome.action.setBadgeBackgroundColor({ tabId, color: BADGE_COLORS.amber });
+        const acceptNetworks = state.signal.accepts.map((a) => a.network);
+        const balances = await fetchBalances(wallet.address, acceptNetworks);
+        const defaultPayTo = state.signal.accepts[0]?.payTo ?? '';
+        if (!defaultPayTo) {
+          // No payTo address available — cannot determine affordability
+          setBadge(tabId, '$', BADGE_COLORS.amber);
           return { success: true };
         }
+        const acceptEntries: AcceptEntry[] = state.signal.accepts.map((a) => ({
+          network: a.network,
+          asset: a.asset,
+          payTo: a.payTo,
+        }));
+        const resolved = selectNetwork(acceptEntries, balances, state.price, defaultPayTo);
+        if (!resolved) {
+          // No network has sufficient balance
+          setBadge(tabId, '$', BADGE_COLORS.amber);
+          return { success: true };
+        }
+        // Update page state with selected network
+        state.network = resolved.network;
+        activePages.set(tabId, state);
       } catch {
         // Fall through to default purple badge
       }
@@ -273,8 +461,7 @@ async function handlePageHasPaperwall(
   }
 
   // Default: purple badge (can afford or unknown)
-  chrome.action.setBadgeText({ tabId, text: '$' });
-  chrome.action.setBadgeBackgroundColor({ tabId, color: BADGE_COLORS.detected });
+  setBadge(tabId, '$', BADGE_COLORS.detected);
 
   return { success: true };
 }
@@ -315,6 +502,7 @@ async function handleGetPageState(
     network: pageState.network,
     mode: pageState.mode,
     facilitatorUrl: pageState.facilitatorUrl,
+    autoPayReason: pageState.autoPayReason,
   };
 }
 
@@ -358,159 +546,294 @@ async function handleSignAndPay(
   }
 
   try {
-    // 2. Pre-flight balance check
-    const balance = await fetchBalance(wallet.address, pageState.network);
-    const balanceBigInt = BigInt(balance.raw);
-    const priceBigInt = BigInt(pageState.price);
-
-    if (balanceBigInt < priceBigInt) {
-      setBadgeError(tabId);
-      return {
-        success: false,
-        error: `Insufficient balance: have ${balance.formatted}, need ${formatUsdcFromString(pageState.price)}`,
-      };
-    }
-
-    // 3. Get payment offer from signal
+    // 2. Fetch balances for all advertised networks in parallel
     if (!pageState.signal || !pageState.signal.accepts || pageState.signal.accepts.length === 0) {
       setBadgeError(tabId);
       return { success: false, error: 'No payment signal found' };
     }
 
-    const offer = pageState.signal.accepts[0];
+    const acceptNetworks = pageState.signal.accepts.map((a) => a.network);
+    const balances = await fetchBalances(wallet.address, acceptNetworks);
 
-    // 4. Get /supported from facilitator and find matching network
-
-    const supported: SupportedResponse = await getSupported(
-      pageState.facilitatorUrl,
-      pageState.siteKey,
-    );
-
-    const supportedKind = supported.kinds.find(
-      (kind) => kind.network === offer.network,
-    );
-
-    if (!supportedKind) {
+    // 3. Build priority list of viable networks using selectNetwork
+    const defaultPayTo = pageState.signal.accepts[0]?.payTo ?? '';
+    if (!defaultPayTo) {
       setBadgeError(tabId);
+      return { success: false, error: 'No payment recipient address available' };
+    }
+    const acceptEntries: AcceptEntry[] = pageState.signal.accepts.map((a) => ({
+      network: a.network,
+      asset: a.asset,
+      payTo: a.payTo,
+    }));
+
+    // Build full sorted priority list for retry support
+    const viableNetworks = buildViableNetworkList(acceptEntries, balances, pageState.price, defaultPayTo);
+
+    if (viableNetworks.length === 0) {
+      setBadgeError(tabId);
+      // Find best balance for error message
+      let bestFormatted = '0.00';
+      for (const bal of balances.values()) {
+        bestFormatted = bal.formatted;
+        break;
+      }
+
+      // Build per-network breakdown for the UI
+      const networkBalances: Record<string, { network: string; formatted: string }> = {};
+      for (const [caip2, bal] of balances.entries()) {
+        networkBalances[caip2] = { network: caip2, formatted: bal.formatted };
+      }
+
       return {
         success: false,
-        error: `Network ${offer.network} is not supported by facilitator`,
+        error: `Insufficient balance: have ${bestFormatted}, need ${formatUsdcFromString(pageState.price)}`,
+        networkBalances,
+        needed: formatUsdcFromString(pageState.price),
       };
     }
 
-    // Validate asset matches network
-    const expectedAsset = getExpectedAsset(offer.network);
-    if (expectedAsset && expectedAsset.toLowerCase() !== offer.asset.toLowerCase()) {
-      setBadgeError(tabId);
-      return { success: false, error: `Unsupported asset ${offer.asset} for network ${offer.network}` };
+    // 4. Try each viable network in priority order
+    const requestId = (message['requestId'] as string) ?? crypto.randomUUID();
+    let lastError = '';
+
+    for (const resolved of viableNetworks) {
+      const attemptResult = await attemptPaymentOnNetwork(
+        tabId, pageState, wallet, privateKey, resolved, requestId, message, optimisticReturned,
+      );
+
+      if (attemptResult.success) {
+        if (attemptResult.optimisticReturned) {
+          optimisticReturned = true;
+        }
+        return attemptResult.response;
+      }
+
+      // Network failed — log and try next
+      lastError = (attemptResult.response.error as string) ?? 'Unknown error';
+      console.log(`[paperwall ${ts()}] Payment failed on ${resolved.network}, trying next network:`, lastError);
     }
 
-    // 5. Initialize x402 payment client and create signed payload
-    initializePaymentClient(privateKey, offer.network);
+    // All networks exhausted
+    setBadgeError(tabId);
+    return { success: false, error: lastError || 'Payment failed on all available networks' };
+  } catch (err) {
+    const errorMessage =
+      err instanceof Error ? err.message : 'Unknown payment error';
+    console.error(`[paperwall ${ts()}] Payment failed:`, { error: errorMessage });
 
-    const paymentRequirements: PaymentRequirements = {
-      scheme: 'exact',
-      network: offer.network as `${string}:${string}`,
-      asset: offer.asset,
-      amount: offer.amount,
-      payTo: offer.payTo,
-      maxTimeoutSeconds: offer.maxTimeoutSeconds ?? 300,
-      extra: {
-        ...(offer.extra as Record<string, unknown> | undefined ?? {}),
-        ...(supportedKind.extra ?? {}),
-      },
+    setBadgeError(tabId);
+
+    // Send error to content script
+    try {
+      await chrome.tabs.sendMessage(tabId, {
+        type: 'PAYMENT_COMPLETE',
+        requestId: message['requestId'] as string,
+        success: false,
+        error: errorMessage,
+      });
+    } catch (err2) {
+      // Tab may have been closed, ignore error
+      console.warn('Failed to notify content script of error:', err2);
+    }
+
+    return { success: false, error: errorMessage };
+  } finally {
+    // Don't clear guard if optimistic path returned — settleInBackground handles cleanup
+    if (!optimisticReturned) {
+      paymentsInProgress.delete(tabId);
+    }
+  }
+}
+
+// ── Network Priority List Builder ─────────────────────────────────
+
+function buildViableNetworkList(
+  accepts: ReadonlyArray<AcceptEntry>,
+  balances: ReadonlyMap<string, { raw: string }>,
+  requiredAmount: string,
+  defaultPayTo: string,
+): ResolvedPaymentOption[] {
+  const remaining = [...accepts];
+  const result: ResolvedPaymentOption[] = [];
+
+  while (remaining.length > 0) {
+    const selected = selectNetwork(remaining, balances, requiredAmount, defaultPayTo);
+    if (!selected) break;
+    result.push(selected);
+    // Remove the selected network from remaining accepts
+    const idx = remaining.findIndex((e) => e.network === selected.network);
+    if (idx !== -1) {
+      remaining.splice(idx, 1);
+    }
+  }
+
+  return result;
+}
+
+// ── Single-Network Payment Attempt ────────────────────────────────
+
+async function attemptPaymentOnNetwork(
+  tabId: number,
+  pageState: ActivePageState,
+  wallet: WalletData,
+  privateKey: string,
+  resolved: ResolvedPaymentOption,
+  requestId: string,
+  message: Record<string, unknown>,
+  _optimisticAlreadyReturned: boolean,
+): Promise<{ success: boolean; response: MessageResponse; optimisticReturned?: boolean }> {
+  // Find the matching signal offer for maxTimeoutSeconds and extra fields
+  const signalOffer = pageState.signal.accepts.find((a) => a.network === resolved.network);
+  const offer = {
+    scheme: signalOffer?.scheme ?? 'exact',
+    network: resolved.network,
+    amount: signalOffer?.amount ?? pageState.price,
+    asset: resolved.asset,
+    payTo: resolved.payTo,
+    maxTimeoutSeconds: signalOffer?.maxTimeoutSeconds,
+    extra: signalOffer?.extra,
+  };
+
+  // Get /supported from facilitator and find matching network
+  const supported: SupportedResponse = await getSupported(
+    pageState.facilitatorUrl,
+    pageState.siteKey,
+  );
+
+  const supportedKind = supported.kinds.find(
+    (kind) => kind.network === offer.network,
+  );
+
+  if (!supportedKind) {
+    return {
+      success: false,
+      response: { success: false, error: `Network ${offer.network} is not supported by facilitator` },
     };
+  }
 
-    // 6. Create signed payment payload via x402 library (EIP-3009)
-    const paymentPayload = await createSignedPayload(
-      { url: pageState.url, description: '', mimeType: '' },
+  // Validate asset matches network
+  const expectedAsset = getExpectedAsset(offer.network);
+  if (!expectedAsset) {
+    return {
+      success: false,
+      response: { success: false, error: `Unsupported network ${offer.network}` },
+    };
+  }
+  if (expectedAsset.toLowerCase() !== offer.asset.toLowerCase()) {
+    return {
+      success: false,
+      response: { success: false, error: `Unsupported asset ${offer.asset} for network ${offer.network}` },
+    };
+  }
+
+  // Initialize x402 payment client with wildcard EVM support
+  initializePaymentClient(privateKey);
+
+  const paymentRequirements: PaymentRequirements = {
+    scheme: 'exact',
+    network: offer.network as `${string}:${string}`,
+    asset: offer.asset,
+    amount: offer.amount,
+    payTo: offer.payTo,
+    maxTimeoutSeconds: offer.maxTimeoutSeconds ?? 300,
+    extra: {
+      ...(offer.extra as Record<string, unknown> | undefined ?? {}),
+      ...(supportedKind.extra ?? {}),
+    },
+  };
+
+  // Create signed payment payload via x402 library (EIP-3009)
+  const paymentPayload = await createSignedPayload(
+    { url: pageState.url, description: '', mimeType: '' },
+    paymentRequirements,
+  );
+
+  // Verify before settling (unless skip-verify setting is enabled)
+  const settingsData = await chrome.storage.local.get('settings');
+  const settings = (settingsData['settings'] as Record<string, unknown> | undefined) ?? {};
+  const skipVerify = settings['skipVerify'] === true;
+
+  if (!skipVerify) {
+    const verifyResult = await verify(
+      pageState.facilitatorUrl,
+      pageState.siteKey,
+      paymentPayload,
       paymentRequirements,
     );
 
-    // 7. Verify before settling (unless skip-verify setting is enabled)
-    const settingsData = await chrome.storage.local.get('settings');
-    const settings = (settingsData['settings'] as Record<string, unknown> | undefined) ?? {};
-    const skipVerify = settings['skipVerify'] === true;
-
-    if (!skipVerify) {
-      const verifyResult = await verify(
-        pageState.facilitatorUrl,
-        pageState.siteKey,
-        paymentPayload,
-        paymentRequirements,
-      );
-
-      if (!verifyResult.isValid) {
-        setBadgeError(tabId);
-        return { success: false, error: `Payment verification failed: ${verifyResult.invalidReason ?? 'unknown'}` };
-      }
-    }
-
-    const requestId = (message['requestId'] as string) ?? crypto.randomUUID();
-
-    if (pageState.optimistic) {
-      // -- Optimistic flow: notify immediately, settle in background --
-      console.log(`[paperwall ${ts()}] Optimistic flow: unlocking content immediately, settling in background`);
-
-      // 8a. Send PAYMENT_OPTIMISTIC to content script
-      try {
-        await chrome.tabs.sendMessage(tabId, {
-          type: 'PAYMENT_OPTIMISTIC',
-          requestId,
-          amount: offer.amount,
-          url: pageState.url,
-        });
-      } catch { /* tab may be closed */ }
-
-      // 8b. Set badge to pending
-      chrome.action.setBadgeText({ tabId, text: '⏳' });
-      chrome.action.setBadgeBackgroundColor({ tabId, color: BADGE_COLORS.detected });
-
-      // 8c. Write pending history record
-      await addPayment({
-        requestId,
-        origin: pageState.origin,
-        url: pageState.url,
-        amount: offer.amount,
-        formattedAmount: formatUsdcFromString(offer.amount),
-        network: offer.network,
-        asset: offer.asset,
-        from: wallet.address,
-        to: offer.payTo,
-        txHash: '',
-        status: 'pending',
-        timestamp: Date.now(),
-      });
-
-      // 8d. Persist in-flight state for SW restart recovery
-      const sessionData2 = await chrome.storage.session.get('pendingPayments');
-      const pending = (sessionData2['pendingPayments'] as Record<string, unknown> | undefined) ?? {};
-      pending[requestId] = {
-        requestId,
-        tabId,
-        url: pageState.url,
-        facilitatorUrl: pageState.facilitatorUrl,
-        siteKey: pageState.siteKey,
-        signedAt: Date.now(),
+    if (!verifyResult.isValid) {
+      return {
+        success: false,
+        response: { success: false, error: `Payment verification failed: ${verifyResult.invalidReason ?? 'unknown'}` },
       };
-      await chrome.storage.session.set({ pendingPayments: pending });
-
-      // 8e. Settle in background (don't await before returning)
-      // settleInBackground handles paymentsInProgress cleanup in its finally block
-      optimisticReturned = true;
-      settleInBackground(
-        tabId, requestId, wallet.address, offer,
-        pageState.facilitatorUrl, pageState.siteKey,
-        paymentPayload, paymentRequirements,
-      );
-
-      return { success: true, optimistic: true, requestId };
     }
+  }
 
-    // -- Non-optimistic flow (existing behavior) --
-    console.log(`[paperwall ${ts()}] Non-optimistic flow: waiting for settlement before unlocking`);
+  if (pageState.optimistic) {
+    // -- Optimistic flow: notify immediately, settle in background --
+    console.log(`[paperwall ${ts()}] Optimistic flow: unlocking content immediately, settling in background`);
 
-    // 8. Settle via facilitator
+    // Send PAYMENT_OPTIMISTIC to content script
+    try {
+      await chrome.tabs.sendMessage(tabId, {
+        type: 'PAYMENT_OPTIMISTIC',
+        requestId,
+        amount: offer.amount,
+        url: pageState.url,
+      });
+    } catch { /* tab may be closed */ }
+
+    // Set badge to pending
+    setBadge(tabId, '\u23F3', BADGE_COLORS.detected);
+
+    // Write pending history record
+    await addPayment({
+      requestId,
+      origin: pageState.origin,
+      url: pageState.url,
+      amount: offer.amount,
+      formattedAmount: formatUsdcFromString(offer.amount),
+      network: offer.network,
+      asset: offer.asset,
+      from: wallet.address,
+      to: offer.payTo,
+      txHash: '',
+      status: 'pending',
+      timestamp: Date.now(),
+    });
+
+    // Persist in-flight state for SW restart recovery
+    const sessionData2 = await chrome.storage.session.get('pendingPayments');
+    const pending = (sessionData2['pendingPayments'] as Record<string, unknown> | undefined) ?? {};
+    pending[requestId] = {
+      requestId,
+      tabId,
+      url: pageState.url,
+      facilitatorUrl: pageState.facilitatorUrl,
+      siteKey: pageState.siteKey,
+      signedAt: Date.now(),
+    };
+    await chrome.storage.session.set({ pendingPayments: pending });
+
+    // Settle in background (don't await before returning)
+    settleInBackground(
+      tabId, requestId, wallet.address, offer,
+      pageState.facilitatorUrl, pageState.siteKey,
+      paymentPayload, paymentRequirements,
+    );
+
+    return {
+      success: true,
+      optimisticReturned: true,
+      response: { success: true, optimistic: true, requestId },
+    };
+  }
+
+  // -- Non-optimistic flow --
+  console.log(`[paperwall ${ts()}] Non-optimistic flow: waiting for settlement before unlocking`);
+
+  try {
     const settleResult = await settle(
       pageState.facilitatorUrl,
       pageState.siteKey,
@@ -520,7 +843,7 @@ async function handleSignAndPay(
 
     console.log(`[paperwall ${ts()}] Settlement confirmed:`, { requestId, txHash: settleResult.transaction });
 
-    // 9. Save payment record
+    // Save payment record
     await addPayment({
       requestId,
       origin: pageState.origin,
@@ -536,9 +859,8 @@ async function handleSignAndPay(
       timestamp: Date.now(),
     });
 
-    // 10. Update badge to green
-    chrome.action.setBadgeText({ tabId, text: '\u2713' });
-    chrome.action.setBadgeBackgroundColor({ tabId, color: BADGE_COLORS.success });
+    // Update badge to green
+    setBadge(tabId, '\u2713', BADGE_COLORS.success);
 
     const result = {
       success: true,
@@ -568,33 +890,11 @@ async function handleSignAndPay(
       console.warn('Failed to notify content script:', err);
     }
 
-    return result;
-  } catch (err) {
-    const errorMessage =
-      err instanceof Error ? err.message : 'Unknown payment error';
-    console.error(`[paperwall ${ts()}] Payment failed:`, { error: errorMessage });
-
-    setBadgeError(tabId);
-
-    // Send error to content script
-    try {
-      await chrome.tabs.sendMessage(tabId, {
-        type: 'PAYMENT_COMPLETE',
-        requestId: message['requestId'] as string,
-        success: false,
-        error: errorMessage,
-      });
-    } catch (err2) {
-      // Tab may have been closed, ignore error
-      console.warn('Failed to notify content script of error:', err2);
-    }
-
-    return { success: false, error: errorMessage };
-  } finally {
-    // Don't clear guard if optimistic path returned — settleInBackground handles cleanup
-    if (!optimisticReturned) {
-      paymentsInProgress.delete(tabId);
-    }
+    return { success: true, response: result };
+  } catch (settleErr) {
+    // Settlement failed on this network — allow retry on next
+    const errorMessage = settleErr instanceof Error ? settleErr.message : 'Settlement failed';
+    return { success: false, response: { success: false, error: errorMessage } };
   }
 }
 
@@ -639,8 +939,7 @@ async function settleInBackground(
     } catch { /* tab may be closed */ }
 
     // Badge: success
-    chrome.action.setBadgeText({ tabId, text: '\u2713' });
-    chrome.action.setBadgeBackgroundColor({ tabId, color: BADGE_COLORS.success });
+    setBadge(tabId, '\u2713', BADGE_COLORS.success);
   } catch (err) {
     const errorMessage = err instanceof Error ? err.message : 'Settlement failed';
     console.error(`[paperwall ${ts()}] Settlement failed:`, { requestId, error: errorMessage });
@@ -723,46 +1022,69 @@ async function handleGetHistory(
 
 // ── Helpers ─────────────────────────────────────────────────────────
 
+function setBadge(tabId: number, text: string, color: string): void {
+  try {
+    chrome.action.setBadgeText({ tabId, text });
+  } catch (err) {
+    console.warn('Badge API unavailable (text):', err);
+  }
+  try {
+    chrome.action.setBadgeBackgroundColor({ tabId, color });
+  } catch (err) {
+    console.warn('Badge API unavailable (color):', err);
+  }
+}
+
 function setBadgeError(tabId: number): void {
-  chrome.action.setBadgeText({ tabId, text: '!' });
-  chrome.action.setBadgeBackgroundColor({ tabId, color: BADGE_COLORS.error });
+  setBadge(tabId, '!', BADGE_COLORS.error);
 }
 
 // Formatting functions moved to shared/format.ts
 
 async function handleExportPrivateKey(password: string): Promise<MessageResponse> {
-  // Share brute-force lockout with unlock handler
-  if (Date.now() < lockedUntil) {
-    const remaining = Math.ceil((lockedUntil - Date.now()) / 1000);
-    return { success: false, error: `Too many attempts. Try again in ${remaining}s` };
+  if (unlockInProgress) {
+    return { success: false, error: 'Another unlock attempt is in progress. Please wait.' };
   }
-
-  const data = await chrome.storage.local.get('wallet');
-  const wallet = data['wallet'] as WalletData | undefined;
-
-  if (!wallet) {
-    return { success: false, error: 'No wallet found' };
-  }
-
+  unlockInProgress = true;
   try {
-    const privateKey = await decryptKey(
-      password,
-      wallet.encryptedKey,
-      wallet.keySalt,
-      wallet.keyIv,
-    );
-    unlockAttempts = 0;
-    lockedUntil = 0;
-    return { success: true, privateKey };
-  } catch {
-    unlockAttempts++;
-    if (unlockAttempts >= MAX_UNLOCK_ATTEMPTS) {
-      lockedUntil = Date.now() + LOCKOUT_DURATION_MS;
-      unlockAttempts = 0;
-      return { success: false, error: 'Too many incorrect attempts. Wallet locked for 5 minutes.' };
+    // Share brute-force lockout with unlock handler
+    const bfState = await getBruteForceState();
+    if (Date.now() < bfState.lockedUntil) {
+      const remaining = Math.ceil((bfState.lockedUntil - Date.now()) / 1000);
+      return { success: false, error: `Too many attempts. Try again in ${remaining}s` };
     }
-    const attemptsLeft = MAX_UNLOCK_ATTEMPTS - unlockAttempts;
-    return { success: false, error: `Wrong password. ${attemptsLeft} attempt${attemptsLeft === 1 ? '' : 's'} remaining.` };
+
+    const data = await chrome.storage.local.get('wallet');
+    const wallet = data['wallet'] as WalletData | undefined;
+
+    if (!wallet) {
+      return { success: false, error: 'No wallet found' };
+    }
+
+    try {
+      const privateKey = await decryptKey(
+        password,
+        wallet.encryptedKey,
+        wallet.keySalt,
+        wallet.keyIv,
+      );
+      await setBruteForceState({ unlockAttempts: 0, lockedUntil: 0 });
+      return { success: true, privateKey };
+    } catch {
+      const newAttempts = bfState.unlockAttempts + 1;
+      if (newAttempts >= MAX_UNLOCK_ATTEMPTS) {
+        await setBruteForceState({
+          lockedUntil: Date.now() + LOCKOUT_DURATION_MS,
+          unlockAttempts: 0,
+        });
+        return { success: false, error: 'Too many incorrect attempts. Wallet locked for 5 minutes.' };
+      }
+      await setBruteForceState({ unlockAttempts: newAttempts, lockedUntil: bfState.lockedUntil });
+      const attemptsLeft = MAX_UNLOCK_ATTEMPTS - newAttempts;
+      return { success: false, error: `Wrong password. ${attemptsLeft} attempt${attemptsLeft === 1 ? '' : 's'} remaining.` };
+    }
+  } finally {
+    unlockInProgress = false;
   }
 }
 
@@ -813,11 +1135,27 @@ export function handleMessage(
 ): boolean {
   const type = message['type'] as string | undefined;
 
-  // Sensitive operations: only allow from extension pages (popup, options)
-  const sensitiveTypes = ['CREATE_WALLET', 'UNLOCK_WALLET', 'SIGN_AND_PAY', 'GET_BALANCE', 'GET_HISTORY', 'EXPORT_PRIVATE_KEY', 'IMPORT_PRIVATE_KEY'];
+  // Sensitive operations: only allow from extension pages (popup, options).
+  // PAGE_HAS_PAPERWALL is intentionally excluded from this list: it is sent by
+  // the content script running on publisher pages, not the popup. The x402 Tier 1
+  // trust model intentionally accepts publisher-reported payment parameters
+  // (price, facilitatorUrl, network) as part of the protocol design — restriction
+  // of PAGE_HAS_PAPERWALL to extension origins would break the payment detection
+  // flow entirely. This is by design, not an oversight.
+  const sensitiveTypes = [
+    'CREATE_WALLET', 'UNLOCK_WALLET', 'SIGN_AND_PAY', 'GET_BALANCE',
+    'GET_BALANCES_ALL_NETWORKS', 'GET_HISTORY', 'EXPORT_PRIVATE_KEY', 'IMPORT_PRIVATE_KEY',
+    'GET_AUTO_PAY_RULES', 'AUTO_PAY_TRUST_SITE', 'AUTO_PAY_REMOVE_SITE',
+    'AUTO_PAY_UPDATE_SITE', 'AUTO_PAY_UPDATE_GLOBALS', 'AUTO_PAY_TOGGLE_PAUSE',
+    'AUTO_PAY_ADD_DENYLIST', 'AUTO_PAY_REMOVE_DENYLIST', 'AUTO_PAY_INIT_DEFAULTS',
+    'DISMISS_EXPLAINER',
+  ];
   if (sensitiveTypes.includes(type ?? '')) {
-    // sender.url starts with chrome-extension:// for extension pages
-    if (!sender.url?.startsWith(`chrome-extension://${chrome.runtime.id}/`)) {
+    // sender.url starts with the extension scheme (chrome-extension:// on Chrome/Edge,
+    // moz-extension:// on Firefox) — getURL('') returns the correct scheme at runtime.
+    // Guard: fail-closed if getURL returns '' — startsWith('') would vacuously match any URL.
+    const extensionOrigin = chrome.runtime.getURL('');
+    if (!extensionOrigin || !sender.url?.startsWith(extensionOrigin)) {
       sendResponse({ success: false, error: 'Unauthorized sender' });
       return true;
     }
@@ -843,6 +1181,8 @@ export function handleMessage(
       }
       case 'GET_BALANCE':
         return handleGetBalance();
+      case 'GET_BALANCES_ALL_NETWORKS':
+        return handleGetBalancesAllNetworks();
       case 'PAGE_HAS_PAPERWALL':
         return handlePageHasPaperwall(message, sender);
       case 'GET_PAGE_STATE':
@@ -871,6 +1211,86 @@ export function handleMessage(
         }
         return handleImportPrivateKey(privateKey, password);
       }
+      case 'GET_AUTO_PAY_RULES': {
+        const rules = await getAutoPayRules();
+        return { success: true, rules };
+      }
+      case 'AUTO_PAY_TRUST_SITE': {
+        const siteOrigin = message['origin'];
+        const maxAmountRaw = message['maxAmountRaw'];
+        if (typeof siteOrigin !== 'string' || typeof maxAmountRaw !== 'string') {
+          return { success: false, error: 'Invalid parameters: origin and maxAmountRaw required' };
+        }
+        const monthlyBudgetRaw = message['monthlyBudgetRaw'] as string | undefined;
+        await trustSite(siteOrigin, maxAmountRaw, monthlyBudgetRaw);
+        return { success: true };
+      }
+      case 'AUTO_PAY_REMOVE_SITE': {
+        const siteOrigin = message['origin'];
+        if (typeof siteOrigin !== 'string') {
+          return { success: false, error: 'Invalid parameters: origin required' };
+        }
+        await removeSite(siteOrigin);
+        return { success: true };
+      }
+      case 'AUTO_PAY_UPDATE_SITE': {
+        const siteOrigin = message['origin'];
+        if (typeof siteOrigin !== 'string') {
+          return { success: false, error: 'Invalid parameters: origin required' };
+        }
+        const changes: { maxAmountRaw?: string; monthlyBudgetRaw?: string } = {};
+        if (typeof message['maxAmountRaw'] === 'string') changes.maxAmountRaw = message['maxAmountRaw'];
+        if (typeof message['monthlyBudgetRaw'] === 'string') changes.monthlyBudgetRaw = message['monthlyBudgetRaw'];
+        await updateSite(siteOrigin, changes);
+        return { success: true };
+      }
+      case 'AUTO_PAY_UPDATE_GLOBALS': {
+        const globalsChanges: { dailyLimitRaw?: string; monthlyLimitRaw?: string; defaultSiteBudgetRaw?: string; defaultMaxAmountRaw?: string } = {};
+        if (typeof message['dailyLimitRaw'] === 'string') globalsChanges.dailyLimitRaw = message['dailyLimitRaw'];
+        if (typeof message['monthlyLimitRaw'] === 'string') globalsChanges.monthlyLimitRaw = message['monthlyLimitRaw'];
+        if (typeof message['defaultSiteBudgetRaw'] === 'string') globalsChanges.defaultSiteBudgetRaw = message['defaultSiteBudgetRaw'];
+        if (typeof message['defaultMaxAmountRaw'] === 'string') globalsChanges.defaultMaxAmountRaw = message['defaultMaxAmountRaw'];
+        await updateGlobals(globalsChanges);
+        return { success: true };
+      }
+      case 'AUTO_PAY_TOGGLE_PAUSE': {
+        const enabled = message['enabled'];
+        if (typeof enabled !== 'boolean') {
+          return { success: false, error: 'Invalid parameters: enabled (boolean) required' };
+        }
+        await toggleEnabled(enabled);
+        return { success: true };
+      }
+      case 'AUTO_PAY_ADD_DENYLIST': {
+        const siteOrigin = message['origin'];
+        if (typeof siteOrigin !== 'string') {
+          return { success: false, error: 'Invalid parameters: origin required' };
+        }
+        await addToDenylist(siteOrigin);
+        return { success: true };
+      }
+      case 'AUTO_PAY_REMOVE_DENYLIST': {
+        const siteOrigin = message['origin'];
+        if (typeof siteOrigin !== 'string') {
+          return { success: false, error: 'Invalid parameters: origin required' };
+        }
+        await removeFromDenylist(siteOrigin);
+        return { success: true };
+      }
+      case 'AUTO_PAY_INIT_DEFAULTS': {
+        const dailyLimitRaw = message['dailyLimitRaw'];
+        const monthlyLimitRaw = message['monthlyLimitRaw'];
+        const defaultSiteBudgetRaw = message['defaultSiteBudgetRaw'];
+        if (typeof dailyLimitRaw !== 'string' || typeof monthlyLimitRaw !== 'string' || typeof defaultSiteBudgetRaw !== 'string') {
+          return { success: false, error: 'Invalid parameters: dailyLimitRaw, monthlyLimitRaw, defaultSiteBudgetRaw required' };
+        }
+        await initializeDefaults(dailyLimitRaw, monthlyLimitRaw, defaultSiteBudgetRaw);
+        return { success: true };
+      }
+      case 'DISMISS_EXPLAINER': {
+        await dismissExplainer();
+        return { success: true };
+      }
       case 'SIGN_ONLY':
         return { success: false, error: 'SIGN_ONLY not yet implemented (Tier 3)' };
       default:
@@ -888,6 +1308,19 @@ export function handleMessage(
 
   // Return true to indicate async response
   return true;
+}
+
+/** @internal Reset brute-force counter state. Use only in tests. */
+export async function _resetBruteForceStateForTest(): Promise<void> {
+  if (process.env.NODE_ENV !== 'test') return;
+  await setBruteForceState({ unlockAttempts: 0, lockedUntil: 0 });
+}
+
+/** @internal Reset per-tab module state. Use only in tests. */
+export function _resetPageStateForTest(): void {
+  if (process.env.NODE_ENV !== 'test') return;
+  activePages.clear();
+  paymentsInProgress.clear();
 }
 
 // ── Service Worker Registration ─────────────────────────────────────
