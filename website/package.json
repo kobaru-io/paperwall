@@ -11,7 +11,7 @@
   "dependencies": {
     "class-variance-authority": "^0.7.0",
     "clsx": "^2.1.0",
-    "motion": "^12.34.3",
+    "motion": "^14.13.0",
     "next": "^16.5.1",
     "next-intl": "^4.17.2",
     "react": "^19.0.0",
