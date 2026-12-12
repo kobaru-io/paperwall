@@ -687,7 +687,7 @@ When no access keys are configured, all endpoints are open. This is the default 
 
 ## Docker deployment
 
-The agent package includes a multi-stage Dockerfile based on `node:20-slim`.
+The agent package includes a multi-stage Dockerfile based on `node:24-slim`.
 
 **Build the image:**
 

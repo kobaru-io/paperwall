@@ -396,7 +396,7 @@ docker run -p 4000:4000 \
   paperwall serve
 ```
 
-Multi-stage build with `node:20-slim`. Data stored at `/app/.paperwall/` inside the container (mount a volume to persist receipts).
+Multi-stage build with `node:24-slim`. Data stored at `/app/.paperwall/` inside the container (mount a volume to persist receipts).
 
 ---
 
