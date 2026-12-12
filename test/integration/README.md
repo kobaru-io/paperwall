@@ -32,14 +32,14 @@ test/integration/
 npm run test:integration
 ```
 
-Run these from the repo root. They load `test/integration/vitest.config.ts` (one file at a time, timeouts, coverage paths); a plain `npx vitest run test/integration/...` from the root does not.
+Run the npm scripts from the repo root, or run Vitest from inside `test/integration`. Both load `test/integration/vitest.config.ts` (one file at a time, timeouts, coverage paths) and run with that directory as the working directory, which the tests use to find `.env.test` and the built `dist/` files. `npx vitest run test/integration/...` or `--root test/integration` from the repo root does not work.
 
 ### Specific Test Suite
 
 ```bash
 npm run test:integration -- 01-sdk-extension
 # or
-npx vitest run --root test/integration 01-sdk-extension
+cd test/integration && npx vitest run 01-sdk-extension
 ```
 
 ### Watch Mode
@@ -199,12 +199,12 @@ npm run build --workspaces
 Integration tests have a 60s test timeout (`testTimeout` in `vitest.config.ts`). Increase it if needed:
 
 ```bash
-npx vitest run --root test/integration --testTimeout=120000
+npm run test:integration -- -- --testTimeout=120000
 ```
 
 ### Facilitator unavailable
 
-Only `05-end-to-end` talks to the facilitator, and it is skipped unless `.env.test` at the repo root provides testnet credentials (see `.env.test.example`). `03-a2a-server` returns early (reported as passing) when no A2A server listens on `localhost:4000`, and `04-extension-payment-flow` mocks `fetch`. To run 05 against a local facilitator:
+Only `05-end-to-end` talks to the facilitator, and it is skipped unless `.env.test` at the repo root or the environment provides testnet credentials (see `.env.test.example`). `03-a2a-server` returns early (reported as passing) when no A2A server listens on `localhost:4000`, and `04-extension-payment-flow` mocks `fetch`. To run 05 against a local facilitator:
 
 1. Start local facilitator
 2. Set `TEST_FACILITATOR_URL=http://localhost:3000`

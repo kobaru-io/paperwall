@@ -18,7 +18,7 @@ Thank you for your interest in contributing to Paperwall. This document explains
    npm test
    ```
 
-   All tests should pass. If they don't, check that you're running Node.js 22 (22.22.2 or newer) or Node.js 24 (24.15 or newer) (`node --version`). Node 25 and 26 are not supported.
+   All tests should pass. If they don't, check that you're running Node.js 22 (22.22.2 or newer) or Node.js 24 (24.15 or newer) (`node --version`). Node 25 and newer are not supported.
 
 3. **Load the extension** for manual testing: see the [development setup instructions](docs/developer-guide.md#loading-the-extension-for-development).
 
@@ -339,7 +339,7 @@ These are the minimum versions needed to build and run Paperwall:
 
 | Component | Minimum Version | Why |
 |-----------|-----------------|-----|
-| Node.js | 22.22.2+ (22.x) or 24.15+ (24.x) | Required by the dev toolchain (jsdom 31, tsup 9, Vitest 5); Node 25 and 26 are not supported. The published agent CLI has a lower runtime floor; see [`packages/agent/package.json`](packages/agent/package.json) `engines` |
+| Node.js | 22.22.2+ (22.x) or 24.15+ (24.x) | Required by the dev toolchain (jsdom 31, tsup 9, Vitest 5 skip Node 25). Node 26 and newer are not supported either: Node 26's global `localStorage` breaks jsdom/Vitest. The published agent CLI has a lower runtime floor; see [`packages/agent/package.json`](packages/agent/package.json) `engines` |
 | npm | 9+ | Included with Node.js 22 and 24 |
 | Chrome | 120+ | Stable Manifest V3, ESM service workers |
 | TypeScript | 5.0+ | Required by viem 2 |
@@ -347,7 +347,7 @@ These are the minimum versions needed to build and run Paperwall:
 If you're having build issues, check your versions:
 
 ```bash
-node --version   # Should be v22.22.2+ on Node 22 or v24.15.0+ on Node 24 (not 25 or 26)
+node --version   # Should be v22.22.2+ on Node 22 or v24.15.0+ on Node 24 (not 25 or newer)
 npm --version    # Should be 9.0.0 or higher
 tsc --version    # Should be 5.0.0 or higher
 ```

@@ -148,7 +148,8 @@ packages/
 ### All Tests
 
 ```bash
-# Unit + Integration (each suite once; `npm test` does the same)
+# Unit + Integration (each suite once). Stops after the unit suites if one fails;
+# `npm test` runs the same suites but continues past a failing workspace
 npm run test:all
 
 # Unit tests of packages/* only (sdk, extension, agent)
@@ -176,14 +177,14 @@ npm test --workspace=@paperwall/integration-tests
 
 ### Specific Test Files
 
-Pass a file name filter. Integration commands must load `test/integration/vitest.config.ts` (one file at a time, timeouts, coverage paths), so run them through the npm script or with `--root test/integration`, not as `npx vitest run test/integration/...` from the repo root:
+Pass a file name filter. Integration commands must load `test/integration/vitest.config.ts` (one file at a time, timeouts, coverage paths), so run them through the npm script or from inside `test/integration` (the tests also resolve `.env.test` and the built `dist/` files relative to that directory). `npx vitest run test/integration/...` or `--root test/integration` from the repo root does not work:
 
 ```bash
 # SDK ↔ Extension integration
 npm run test:integration -- 01-sdk-extension
 
 # End-to-end flow (equivalent form)
-npx vitest run --root test/integration 05-end-to-end
+cd test/integration && npx vitest run 05-end-to-end
 
 # Realistic user scenarios
 npm run test:integration -- 06-realistic-user-flow
@@ -199,7 +200,7 @@ npm run test:watch --workspace=@kobaru/paperwall-sdk
 npm run test:watch --workspace=@paperwall/integration-tests
 
 # Watch specific integration file
-npx vitest --root test/integration 01-sdk-extension
+cd test/integration && npx vitest 01-sdk-extension
 ```
 
 ### Coverage
@@ -410,12 +411,12 @@ E2E tests require real testnet credentials in `.env.test` at the project root. *
 | Extension | Mock Chrome APIs | Full Chrome API mocks |
 | Agent CLI | Real file I/O, real crypto | Mock blockchain RPC |
 | A2A Server | Real Express server | Mock wallet operations |
-| Facilitator | Real HTTP (05 only, with `.env.test`) | 05 skipped without credentials |
-| Demo | Real HTTP server | Python SimpleHTTPServer |
+| Facilitator | Real HTTP (05 only, with `.env.test`) | 05 skipped without credentials (`.env.test` or environment) |
+| Demo | Real HTTP server | Node server (`node demo/server.js`) |
 
 ## Running the full suite
 
-There is no CI workflow in this repository (`.github/` only holds the Dependabot config), so run the checks locally before opening a pull request. Use Node.js 22 (22.22.2+) or 24 (24.15+), which the dev toolchain (jsdom 31, tsup 9, Vitest 5) requires; Node 25 and 26 are not supported:
+There is no CI workflow in this repository (`.github/` only holds the Dependabot config), so run the checks locally before opening a pull request. Use Node.js 22 (22.22.2+) or 24 (24.15+), which the dev toolchain (jsdom 31, tsup 9, Vitest 5) requires; Node 25 and newer are not supported:
 
 ```bash
 npm ci
@@ -426,7 +427,7 @@ npm test               # unit tests of every workspace, then the integration tes
 
 `npm test` runs each workspace's `test` script, and `test/integration` is one of the workspaces, so it includes the integration suite. Without extra setup, some integration tests do not exercise live services:
 
-- `05-end-to-end.test.ts` is skipped (`describe.skipIf(!hasE2ECredentials())`) unless `.env.test` at the repo root provides testnet credentials (see `.env.test.example`). With them, it starts a demo server and an A2A server and settles through the facilitator at `TEST_FACILITATOR_URL`.
+- `05-end-to-end.test.ts` is skipped (`describe.skipIf(!hasE2ECredentials())`) unless `.env.test` at the repo root or the environment provides testnet credentials (see `.env.test.example`). With them, it starts a demo server and an A2A server and settles through the facilitator at `TEST_FACILITATOR_URL`.
 - `03-a2a-server.test.ts` checks for an A2A server on `localhost:4000`; if none is running, each test returns early and is reported as passing.
 - `04-extension-payment-flow.test.ts` mocks `fetch`, so it never contacts the facilitator.
 
@@ -436,7 +437,7 @@ npm test               # unit tests of every workspace, then the integration tes
 |-------|--------|---------|
 | Unit Tests | 80%+ | Run `npm run test:unit -- -- --coverage` |
 | Integration Tests | 90% critical paths | Run `npm run test:coverage --workspace=@paperwall/integration-tests` |
-| E2E Tests | 100% happy paths | Run `npm run test:integration -- 05-end-to-end` (needs `.env.test`) |
+| E2E Tests | 100% happy paths | Run `npm run test:integration -- 05-end-to-end` (needs credentials in `.env.test` or the environment) |
 
 ## Adding New Tests
 

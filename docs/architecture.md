@@ -839,4 +839,4 @@ Integration tests (`test/integration/`) validate cross-package interactions -- e
 
 **Build requirement:** Most integration tests use built artifacts (the agent CLI at `packages/agent/dist/cli.js`, the SDK bundle at `packages/sdk/dist/index.iife.js`); `07-optimistic-settlement` and `08-multi-network` also import modules from `packages/*/src` directly. Always run `npm run build` before `npm run test:integration`.
 
-**Graceful skip:** `05-end-to-end`, the only file that settles on-chain through the facilitator at `TEST_FACILITATOR_URL`, is skipped unless `.env.test` provides testnet credentials. `03-a2a-server` returns early when no A2A server listens on port 4000, and `04-extension-payment-flow` mocks `fetch`. The suite therefore runs offline.
+**Graceful skip:** `05-end-to-end`, the only file that settles on-chain through the facilitator at `TEST_FACILITATOR_URL`, is skipped unless `.env.test` or the environment provides testnet credentials. `03-a2a-server` returns early when no A2A server listens on port 4000, and `04-extension-payment-flow` mocks `fetch`. The suite therefore runs offline.
