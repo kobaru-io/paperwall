@@ -387,7 +387,7 @@ All data stored at `~/.paperwall/` with `0o600` permissions:
 
 ```bash
 # Build
-docker build -t paperwall packages/agent/
+docker build -f packages/agent/Dockerfile -t paperwall .
 
 # Run server
 docker run -p 4000:4000 \

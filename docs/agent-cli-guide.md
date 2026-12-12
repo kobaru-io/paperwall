@@ -96,7 +96,7 @@ paperwall --help
 ### With Docker
 
 ```bash
-docker build -t paperwall packages/agent/
+docker build -f packages/agent/Dockerfile -t paperwall .
 docker run paperwall --help
 ```
 

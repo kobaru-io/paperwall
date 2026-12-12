@@ -1,8 +1,9 @@
 services:
   a2a-server:
     build:
-      context: .
-      dockerfile: Dockerfile
+      # The agent is an npm workspace: build from the repository root
+      context: ../..
+      dockerfile: packages/agent/Dockerfile
     ports:
       - "${PAPERWALL_PORT:-4000}:4000"
     environment:
