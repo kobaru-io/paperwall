@@ -694,7 +694,9 @@ When using `--keychain`, the private key is stored in the operating system's nat
 - **Linux:** GNOME Keyring or KWallet (via Secret Service D-Bus API)
 - **Windows:** Windows Credential Manager
 
-On Linux, Paperwall only uses a running Secret Service. It never falls back to the kernel keyring, which is cleared on reboot, so without Secret Service the keychain is reported as unavailable and setup offers an encrypted file instead. Keys that earlier versions stored in the kernel keyring are still read: Paperwall moves them to Secret Service when it is running, and otherwise prints a warning to save the key with `paperwall wallet migrate to-file` before the next reboot.
+On Linux, Paperwall only uses a running Secret Service. It never falls back to the kernel keyring, which is cleared on reboot, so without Secret Service the keychain is reported as unavailable and setup offers an encrypted file instead. Keys that earlier versions stored in the kernel keyring are still read: Paperwall moves them to Secret Service when it is running and holds no key yet, and otherwise prints a warning to save the key with `paperwall wallet migrate to-file` before the next reboot. A key already in Secret Service always wins over a kernel keyring copy, and storing a new key removes any kernel keyring copy.
+
+If the keychain is locked or cannot be read (for example, you dismissed the unlock prompt), Paperwall reports `OS keychain is locked or inaccessible. Unlock it and retry.` instead of a missing key; unlock it and run the command again rather than re-importing. Before using or migrating a key read from the keychain, Paperwall also checks that it belongs to the wallet address in `wallet.json`. If it does not, the command stops without changing anything.
 
 The OS keychain provides its own access control (user login, biometrics, etc.), so no additional encryption mode is applied. The `wallet.json` file still exists but only contains metadata (address, network, `keyStorage: "keychain"`) -- the private key itself is not in the file.
 
@@ -708,7 +710,7 @@ The OS keychain provides its own access control (user login, biometrics, etc.), 
 - CI/CD environments (use `PAPERWALL_PRIVATE_KEY` env var instead)
 - Shared machines (other users with the same login could access the keychain)
 
-**Availability:** The `@napi-rs/keyring` package is an optional dependency. If the native keychain is unavailable (e.g., no D-Bus on Linux, running in Docker), keychain commands will fail with a descriptive error.
+**Availability:** The `@napi-rs/keyring` package is an optional dependency. If the native keychain is unavailable (e.g., no D-Bus on Linux, running in Docker), commands that store a new key in the keychain (`--keychain`, `wallet migrate to-keychain`) fail with a descriptive error. A key that is already stored can still be read and moved out with `paperwall wallet migrate to-file` as long as its store can be read, for example a key left in the Linux kernel keyring.
 
 ### Security practices
 
