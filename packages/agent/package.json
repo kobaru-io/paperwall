@@ -47,7 +47,7 @@
     "@a2a-js/sdk": "^0.3.14",
     "@inquirer/confirm": "^6.4.2",
     "@inquirer/input": "^5.2.2",
-    "@inquirer/password": "^4.0.23",
+    "@inquirer/password": "^5.3.2",
     "@inquirer/select": "^5.3.2",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@x402/evm": "^2.34.0",
@@ -60,14 +60,14 @@
   "devDependencies": {
     "@types/express": "^5.0.6",
     "@types/node": "^25.9.13",
-    "@vitest/coverage-v8": "^4.1.12",
-    "tsup": "^8.4.0",
+    "@vitest/coverage-v8": "^5.1.2",
+    "tsup": "^9.0.0",
     "tsx": "^4.23.15",
     "typescript": "^5.9.3",
-    "vitest": "^4.1.12"
+    "vitest": "^5.1.2"
   },
   "optionalDependencies": {
-    "@napi-rs/keyring": "^1.3.0"
+    "@napi-rs/keyring": "^2.1.2"
   },
   "engines": {
     "node": ">=18.0.0"
