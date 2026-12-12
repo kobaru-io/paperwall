@@ -8,7 +8,7 @@
   "scripts": {
     "build": "npm run build --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
-    "test:unit": "npm run test --workspaces --if-present",
+    "test:unit": "npm run test --workspace=packages",
     "test:integration": "npm run test --workspace=@paperwall/integration-tests",
     "test:all": "npm run test:unit && npm run test:integration",
     "lint": "tsc --noEmit --project packages/sdk/tsconfig.json && tsc --noEmit --project packages/extension/tsconfig.json && tsc --noEmit --project packages/agent/tsconfig.json",
@@ -16,7 +16,7 @@
     "demo": "node demo/server.js"
   },
   "engines": {
-    "node": "^22.22.2 || >=24.15.0"
+    "node": "^22.22.2 || ^24.15.0"
   },
   "license": "GPL-3.0",
   "dependencies": {
