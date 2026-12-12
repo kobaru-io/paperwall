@@ -70,6 +70,7 @@ describe('setup', () => {
     process.env['HOME'] = originalHome;
     fs.rmSync(tmpDir, { recursive: true, force: true });
     vi.restoreAllMocks();
+    vi.clearAllMocks();
   });
 
   describe('runSetup', () => {

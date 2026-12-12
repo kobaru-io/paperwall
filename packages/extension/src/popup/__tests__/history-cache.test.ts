@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 describe('history-cache', () => {
   beforeEach(() => {
     vi.resetModules();
-    (global as any).chrome = {
+    (globalThis as any).chrome = {
       runtime: { sendMessage: vi.fn(), id: 'test-extension-id' },
       storage: { local: { get: vi.fn(), set: vi.fn() }, session: { get: vi.fn(), set: vi.fn() } },
       tabs: { sendMessage: vi.fn() },

@@ -5,6 +5,7 @@ import { x402Client } from '@x402/fetch';
 import { registerExactEvmScheme } from '@x402/evm/exact/client';
 import { privateKeyToAccount } from 'viem/accounts';
 import type { PaymentPayload, PaymentRequirements } from '@x402/core/types';
+import { getAllowedPaymentAssets } from '../shared/constants.js';
 
 let client: x402Client | null = null;
 let registeredAddress: string | null = null;
@@ -19,7 +20,7 @@ export function initializePaymentClient(privateKey: string, network: string): vo
 
   // Create new client if needed
   if (!client) {
-    client = new x402Client();
+    client = new x402Client().setSpendControls({ allowedAssets: getAllowedPaymentAssets() });
   }
 
   // Re-register if the address or network changed

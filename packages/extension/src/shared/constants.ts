@@ -52,3 +52,16 @@ export function getExpectedAsset(caip2: string): string | null {
   const config = KNOWN_NETWORKS.get(caip2);
   return config ? config.usdcAddress : null;
 }
+
+/**
+ * USDC contracts the x402 client may pay with, one per known network.
+ *
+ * x402 only allows its built-in default assets unless a client lists others in
+ * `spendControls.allowedAssets`, and SKALE USDC is not a default asset.
+ */
+export function getAllowedPaymentAssets(): Array<{ network: `${string}:${string}`; asset: string }> {
+  return [...KNOWN_NETWORKS].map(([network, config]) => ({
+    network: network as `${string}:${string}`,
+    asset: config.usdcAddress,
+  }));
+}
