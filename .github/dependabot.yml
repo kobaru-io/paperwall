@@ -68,6 +68,11 @@ updates:
       prefix: chore
       prefix-development: chore
       include: scope
+    ignore:
+      # @types/node tracks the Node.js runtime (node:24-alpine in the website
+      # Dockerfile); bump its major together with that image, not on its own.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
     groups:
       nextjs-react:
         patterns:
