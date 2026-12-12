@@ -694,6 +694,8 @@ When using `--keychain`, the private key is stored in the operating system's nat
 - **Linux:** GNOME Keyring or KWallet (via Secret Service D-Bus API)
 - **Windows:** Windows Credential Manager
 
+On Linux, Paperwall only uses a running Secret Service. It never falls back to the kernel keyring, which is cleared on reboot, so without Secret Service the keychain is reported as unavailable and setup offers an encrypted file instead. Keys that earlier versions stored in the kernel keyring are still read: Paperwall moves them to Secret Service when it is running, and otherwise prints a warning to save the key with `paperwall wallet migrate to-file` before the next reboot.
+
 The OS keychain provides its own access control (user login, biometrics, etc.), so no additional encryption mode is applied. The `wallet.json` file still exists but only contains metadata (address, network, `keyStorage: "keychain"`) -- the private key itself is not in the file.
 
 **When to use keychain:**

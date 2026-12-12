@@ -427,19 +427,18 @@ async function resolvePrivateKeyUncached(modeInput?: string): Promise<`0x${strin
   if (storage === 'keychain') {
     const { detectKeychainAvailability, loadKeychainAdapter, KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT } =
       await import('./keychain.js');
-    const availability = await detectKeychainAvailability();
-    if (!availability.available) {
-      throw new Error(
-        `Wallet is configured to use OS keychain, but keychain is unavailable: ${availability.reason}. ` +
-        'Use PAPERWALL_PRIVATE_KEY env var as a workaround, or migrate with: paperwall wallet migrate to-file',
-      );
-    }
+    // Read first: a key left in a store that can no longer be written to
+    // (the Linux kernel keyring) must stay readable so it can be migrated.
     const adapter = await loadKeychainAdapter();
-    if (!adapter) {
-      throw new Error('Keychain adapter failed to load after availability check passed.');
-    }
-    const secret = await adapter.retrieve(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT);
+    const secret = adapter ? await adapter.retrieve(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT) : null;
     if (!secret) {
+      const availability = await detectKeychainAvailability();
+      if (!availability.available) {
+        throw new Error(
+          `Wallet is configured to use OS keychain, but keychain is unavailable: ${availability.reason}. ` +
+          'Use PAPERWALL_PRIVATE_KEY env var as a workaround, or migrate with: paperwall wallet migrate to-file',
+        );
+      }
       throw new Error(
         'Wallet is configured to use OS keychain, but no key found in keychain. ' +
         'Re-import your key with: paperwall wallet import --key 0x... --keychain',
@@ -601,20 +600,21 @@ export async function migrateToFile(
     KEYCHAIN_ACCOUNT,
   } = await import('./keychain.js');
 
-  const availability = await detectKeychainAvailability();
-  if (!availability.available) {
-    throw new Error(
-      `OS keychain is not available: ${availability.reason}. Cannot retrieve key for migration.`,
-    );
-  }
-
+  // Read first, without requiring a writable keychain: this is the way out
+  // for a key left in the Linux kernel keyring, which is cleared on reboot.
   const adapter = await loadKeychainAdapter();
   if (!adapter) {
-    throw new Error('Keychain adapter failed to load');
+    throw new Error('OS keychain is not available: Native keychain addon not installed. Cannot retrieve key for migration.');
   }
 
   const rawKey = await adapter.retrieve(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT);
   if (!rawKey) {
+    const availability = await detectKeychainAvailability();
+    if (!availability.available) {
+      throw new Error(
+        `OS keychain is not available: ${availability.reason}. Cannot retrieve key for migration.`,
+      );
+    }
     throw new Error('No key found in keychain. Cannot migrate.');
   }
 

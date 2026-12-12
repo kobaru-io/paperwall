@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // -- Error Type Tests ---
 
@@ -339,5 +339,179 @@ describe('reset functions', () => {
     expect(second.available).toBe(false);
     // They should be different object references since cache was cleared
     expect(first).not.toBe(second);
+  });
+});
+
+// -- Linux store pinning ---
+
+/**
+ * Fake @napi-rs/keyring with the two Linux stores kept apart. Without a store
+ * option the real library picks Secret Service and silently falls back to
+ * the kernel keyring (keyutils), which is cleared on reboot.
+ */
+function fakeKeyring(options: { readonly secretService: boolean }) {
+  const stores = {
+    'secret-service': new Map<string, string>(),
+    keyutils: new Map<string, string>(),
+  };
+  const constructed: Array<string | undefined> = [];
+
+  class Entry {
+    private readonly store: 'secret-service' | 'keyutils';
+    private readonly key: string;
+
+    constructor(
+      service: string,
+      account: string,
+      entryOptions?: { linux?: { store?: 'secret-service' | 'keyutils' } },
+    ) {
+      const requested = entryOptions?.linux?.store;
+      constructed.push(requested);
+      this.store = requested ?? (options.secretService ? 'secret-service' : 'keyutils');
+      this.key = `${service}/${account}`;
+    }
+
+    private map(): Map<string, string> {
+      if (this.store === 'secret-service' && !options.secretService) {
+        throw new Error('Secret Service is not available');
+      }
+      return stores[this.store];
+    }
+
+    setPassword(password: string): void {
+      this.map().set(this.key, password);
+    }
+
+    getPassword(): string | null {
+      return this.map().get(this.key) ?? null;
+    }
+
+    deletePassword(): boolean {
+      return this.map().delete(this.key);
+    }
+  }
+
+  return { module: { Entry }, stores, constructed };
+}
+
+describe('Linux store pinning', () => {
+  const originalPlatform = process.platform;
+  const originalDbus = process.env['DBUS_SESSION_BUS_ADDRESS'];
+
+  beforeEach(() => {
+    vi.resetModules();
+    Object.defineProperty(process, 'platform', { value: 'linux', configurable: true });
+    process.env['DBUS_SESSION_BUS_ADDRESS'] = 'unix:path=/run/user/1000/bus';
+    vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+  });
+
+  afterEach(() => {
+    Object.defineProperty(process, 'platform', { value: originalPlatform, configurable: true });
+    if (originalDbus === undefined) {
+      delete process.env['DBUS_SESSION_BUS_ADDRESS'];
+    } else {
+      process.env['DBUS_SESSION_BUS_ADDRESS'] = originalDbus;
+    }
+    vi.restoreAllMocks();
+  });
+
+  async function load(fake: ReturnType<typeof fakeKeyring>) {
+    vi.doMock('@napi-rs/keyring', () => fake.module);
+    const keychain = await import('./keychain.js');
+    keychain.resetKeychainAdapterCache();
+    keychain.resetKeychainAvailabilityCache();
+    const adapter = await keychain.loadKeychainAdapter();
+    if (!adapter) throw new Error('adapter expected');
+    return { keychain, adapter };
+  }
+
+  function stderrOutput(): string {
+    return vi.mocked(process.stderr.write).mock.calls.map((call) => String(call[0])).join('');
+  }
+
+  it('stores in Secret Service', async () => {
+    const fake = fakeKeyring({ secretService: true });
+    const { adapter } = await load(fake);
+
+    await adapter.store('paperwall', 'wallet-private-key', 'secret');
+
+    expect(fake.stores['secret-service'].get('paperwall/wallet-private-key')).toBe('secret');
+    expect(fake.stores.keyutils.size).toBe(0);
+    expect(fake.constructed).toEqual(['secret-service']);
+  });
+
+  it('refuses to store when only the kernel keyring is available', async () => {
+    const fake = fakeKeyring({ secretService: false });
+    const { keychain, adapter } = await load(fake);
+
+    await expect(adapter.store('paperwall', 'wallet-private-key', 'secret')).rejects.toBeInstanceOf(
+      keychain.KeychainAccessError,
+    );
+    expect(fake.stores.keyutils.size).toBe(0);
+  });
+
+  it('reports the keychain unavailable when only the kernel keyring is available', async () => {
+    const fake = fakeKeyring({ secretService: false });
+    const { keychain } = await load(fake);
+
+    const availability = await keychain.detectKeychainAvailability();
+
+    expect(availability.available).toBe(false);
+    expect(fake.stores.keyutils.size).toBe(0);
+  });
+
+  it('moves a key left in the kernel keyring to Secret Service', async () => {
+    const fake = fakeKeyring({ secretService: true });
+    fake.stores.keyutils.set('paperwall/wallet-private-key', 'legacy');
+    const { adapter } = await load(fake);
+
+    const secret = await adapter.retrieve('paperwall', 'wallet-private-key');
+
+    expect(secret).toBe('legacy');
+    expect(fake.stores['secret-service'].get('paperwall/wallet-private-key')).toBe('legacy');
+    expect(fake.stores.keyutils.has('paperwall/wallet-private-key')).toBe(false);
+    expect(stderrOutput()).toContain('Moved the wallet key');
+  });
+
+  it('returns a key left in the kernel keyring with a warning when Secret Service is missing', async () => {
+    const fake = fakeKeyring({ secretService: false });
+    fake.stores.keyutils.set('paperwall/wallet-private-key', 'legacy');
+    const { adapter } = await load(fake);
+
+    const secret = await adapter.retrieve('paperwall', 'wallet-private-key');
+
+    expect(secret).toBe('legacy');
+    expect(fake.stores.keyutils.get('paperwall/wallet-private-key')).toBe('legacy');
+    expect(stderrOutput()).toContain('paperwall wallet migrate to-file');
+  });
+
+  it('returns null without warnings when the key is in neither store', async () => {
+    const fake = fakeKeyring({ secretService: true });
+    const { adapter } = await load(fake);
+
+    await expect(adapter.retrieve('paperwall', 'wallet-private-key')).resolves.toBeNull();
+    expect(stderrOutput()).toBe('');
+  });
+
+  it('deletes the key from both stores', async () => {
+    const fake = fakeKeyring({ secretService: true });
+    fake.stores['secret-service'].set('paperwall/wallet-private-key', 'secret');
+    fake.stores.keyutils.set('paperwall/wallet-private-key', 'legacy');
+    const { adapter } = await load(fake);
+
+    await expect(adapter.delete('paperwall', 'wallet-private-key')).resolves.toBe(true);
+    expect(fake.stores['secret-service'].size).toBe(0);
+    expect(fake.stores.keyutils.size).toBe(0);
+  });
+
+  it('does not pass a store option on other platforms', async () => {
+    Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true });
+    const fake = fakeKeyring({ secretService: true });
+    const { adapter } = await load(fake);
+
+    await adapter.store('paperwall', 'wallet-private-key', 'secret');
+    await adapter.retrieve('paperwall', 'wallet-private-key');
+
+    expect(fake.constructed).toEqual([undefined, undefined]);
   });
 });

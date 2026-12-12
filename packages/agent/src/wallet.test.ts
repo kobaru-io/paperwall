@@ -760,8 +760,23 @@ describe('wallet', () => {
 
       const key = await resolvePrivateKey();
       expect(key).toBe(`0x${rawKey}`);
-      expect(mockDetect()).toHaveBeenCalledOnce();
+      // No write probe on a successful read
+      expect(mockDetect()).not.toHaveBeenCalled();
       expect(mockLoadAdapter()).toHaveBeenCalledOnce();
+    });
+
+    it('should resolve a stored key even when the keychain cannot store new keys', async () => {
+      // e.g. a key left in the Linux kernel keyring with no Secret Service running
+      writeKeychainWallet();
+      const rawKey = 'b'.repeat(64);
+      mockDetect().mockResolvedValue({ available: false, reason: 'Keychain probe failed' });
+      mockLoadAdapter().mockResolvedValue({
+        store: vi.fn(),
+        retrieve: vi.fn().mockResolvedValue(rawKey),
+        delete: vi.fn(),
+      });
+
+      await expect(resolvePrivateKey()).resolves.toBe(`0x${rawKey}`);
     });
 
     it('should throw when keychain configured but unavailable', async () => {
@@ -1014,6 +1029,49 @@ describe('wallet', () => {
         clearKeyCache();
 
         await expect(migrateToFile()).rejects.toThrow('already uses file');
+      });
+
+      it('should migrate a stored key even when the keychain cannot store new keys', async () => {
+        // The way out for a key left in the Linux kernel keyring
+        const testKey = 'd'.repeat(64);
+        writeJsonFile('wallet.json', {
+          address: '0x' + 'a'.repeat(40),
+          encryptedKey: '',
+          keySalt: '',
+          keyIv: '',
+          networkId: 'eip155:324705682',
+          keyStorage: 'keychain',
+        } satisfies WalletFile);
+        mockDetect().mockResolvedValue({ available: false, reason: 'Keychain probe failed' });
+        mockLoadAdapter().mockResolvedValue({
+          store: vi.fn(),
+          retrieve: vi.fn().mockResolvedValue(testKey),
+          delete: vi.fn().mockResolvedValue(true),
+        });
+
+        const result = await migrateToFile();
+
+        expect(result.to).toBe('file');
+        expect(readJsonFile<WalletFile>('wallet.json')?.keyStorage).toBe('file');
+      });
+
+      it('should explain why when no key is found and the keychain is unavailable', async () => {
+        writeJsonFile('wallet.json', {
+          address: '0x' + 'a'.repeat(40),
+          encryptedKey: '',
+          keySalt: '',
+          keyIv: '',
+          networkId: 'eip155:324705682',
+          keyStorage: 'keychain',
+        } satisfies WalletFile);
+        mockDetect().mockResolvedValue({ available: false, reason: 'D-Bus not found' });
+        mockLoadAdapter().mockResolvedValue({
+          store: vi.fn(),
+          retrieve: vi.fn().mockResolvedValue(null),
+          delete: vi.fn(),
+        });
+
+        await expect(migrateToFile()).rejects.toThrow('OS keychain is not available: D-Bus not found');
       });
     });
   });
