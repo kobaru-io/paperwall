@@ -5,7 +5,7 @@ description: >-
   micropayments. Use when encountering paywalled articles, HTTP 402 responses,
   x402-payment-required meta tags, or when the user wants to access paid content.
   Also runs an A2A (Agent-to-Agent) server for multi-agent payment workflows.
-compatibility: Requires Node.js 20+, npm, and internet access for SKALE RPC.
+compatibility: Requires Node.js 20.17+ or 22.13+, npm, and internet access for SKALE RPC.
 metadata:
   author: kobaru
   version: "1.0"

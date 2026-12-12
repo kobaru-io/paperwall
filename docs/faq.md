@@ -299,10 +299,10 @@ We welcome:
 ### What's the tech stack?
 
 - **Language:** TypeScript 5.9.3
-- **EVM Library:** viem 2.43.5
-- **Build (SDK):** tsup 8.4.0 (ESM + CJS + IIFE)
-- **Build (Extension):** esbuild 0.25.4
-- **Testing:** Vitest 3.x
+- **EVM Library:** viem 2.x
+- **Build (SDK, agent):** tsup 9 (ESM + CJS + IIFE)
+- **Build (Extension):** esbuild 0.28
+- **Testing:** Vitest 5
 
 See [Developer Guide](developer-guide.md) for full details.
 

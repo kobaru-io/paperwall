@@ -18,7 +18,7 @@ Thank you for your interest in contributing to Paperwall. This document explains
    npm test
    ```
 
-   All tests should pass. If they don't, check that you're running Node.js 18+ (`node --version`).
+   All tests should pass. If they don't, check that you're running Node.js 22.22.2+ or 24.15+ (`node --version`).
 
 3. **Load the extension** for manual testing: see the [development setup instructions](docs/developer-guide.md#loading-the-extension-for-development).
 
@@ -202,7 +202,7 @@ Understanding why we chose specific technologies helps you make consistent decis
 
 **Why 5.9.3:**
 - Matches Kobaru gateway version for consistency
-- Required by tsup 8.x and viem 2.x
+- Works with tsup 9.x and viem 2.x
 
 ### viem 2.43.5
 
@@ -217,7 +217,7 @@ Understanding why we chose specific technologies helps you make consistent decis
 - Latest stable at project start
 - Matches Kobaru gateway dependency
 
-### tsup 8.4.0 (SDK bundler)
+### tsup 9.0 (SDK and agent bundler)
 
 **Why tsup:**
 - Zero-config TypeScript bundler
@@ -231,7 +231,7 @@ Understanding why we chose specific technologies helps you make consistent decis
 - More configuration needed
 - Slower builds
 
-### esbuild 0.25.4 (Extension bundler)
+### esbuild 0.28 (Extension bundler)
 
 **Why esbuild:**
 - **Fast** - 10-100x faster than Webpack
@@ -244,7 +244,7 @@ Understanding why we chose specific technologies helps you make consistent decis
 - More complex configuration
 - Not needed for vanilla TypeScript
 
-### Vitest 3.x
+### Vitest 5.x
 
 **Why Vitest:**
 - **Fast** - native ESM support, parallel execution
@@ -340,15 +340,15 @@ These are the minimum versions needed to build and run Paperwall:
 
 | Component | Minimum Version | Why |
 |-----------|-----------------|-----|
-| Node.js | 18+ | Required for build tools (tsup 8, esbuild 0.25) |
-| npm | 9+ | Included with Node.js 18+ |
+| Node.js | 22.22.2+ or 24.15+ | Required by the dev toolchain (jsdom 31, tsup 9, Vitest 5). The published agent CLI has a lower runtime floor; see [`packages/agent/package.json`](packages/agent/package.json) `engines` |
+| npm | 9+ | Included with Node.js 22 and 24 |
 | Chrome | 120+ | Stable Manifest V3, ESM service workers |
-| TypeScript | 5.0+ | Required by tsup 8, viem 2 |
+| TypeScript | 5.0+ | Required by viem 2 |
 
 If you're having build issues, check your versions:
 
 ```bash
-node --version   # Should be v18.0.0 or higher
+node --version   # Should be v22.22.2+ (Node 22) or v24.15.0+
 npm --version    # Should be 9.0.0 or higher
 tsc --version    # Should be 5.0.0 or higher
 ```

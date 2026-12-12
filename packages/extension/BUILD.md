@@ -4,8 +4,8 @@ This document provides reproducible build instructions for AMO (addons.mozilla.o
 
 ## Requirements
 
-- Node.js: v22.22.0
-- npm: 10.9.4
+- Node.js: v24.22.3 (any release matching `^22.22.2 || >=24.15.0` works; older releases are outside the range the build and test toolchain supports)
+- npm: 11.19.1
 - Operating system: Linux, macOS, or Windows (WSL)
 
 ## Steps

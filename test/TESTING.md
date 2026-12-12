@@ -407,21 +407,18 @@ E2E tests require real testnet credentials in `.env.test` at the project root. *
 | Facilitator | Real HTTP (if available) | Skip tests if unavailable |
 | Demo | Real HTTP server | Python SimpleHTTPServer |
 
-## CI/CD Integration
+## Running the full suite
 
-### GitHub Actions Workflow
+There is no CI workflow in this repository (`.github/` only holds the Dependabot config), so run the checks locally before opening a pull request. Use Node.js 22.22.2+ or 24.15+, which the dev toolchain (jsdom 31, tsup 9, Vitest 5) requires:
 
-`.github/workflows/integration-tests.yml` runs:
+```bash
+npm ci
+npm run build          # integration tests use the built packages
+npm run lint           # tsc --noEmit for sdk, extension, agent
+npm test               # unit tests of every workspace, then the integration tests
+```
 
-1. **Build** all packages
-2. **Unit tests** across all workspaces
-3. **Integration tests** with test facilitator
-4. **E2E tests** with demo server running
-5. **Coverage upload** to Codecov
-
-**Matrix testing:**
-- Node.js 18.x and 20.x
-- Ubuntu latest
+`npm test` runs each workspace's `test` script, and `test/integration` is one of the workspaces, so it includes the integration suite. Facilitator-dependent tests skip themselves when `TEST_FACILITATOR_URL` is unreachable.
 
 ## Coverage Goals
 
