@@ -10,7 +10,9 @@ export default defineConfig({
     teardownTimeout: 10000,
     isolate: true,
     pool: 'forks',
-    // Run one test file at a time: the files bind fixed ports (8080 demo, 4000 A2A)
+    // Run one test file at a time: 05 starts servers on ports probed upward from
+    // 8080 (demo) and 4000 (A2A), and 02/03 probe those fixed ports, so files
+    // must not overlap.
     fileParallelism: false,
     coverage: {
       provider: 'v8',
@@ -23,6 +25,7 @@ export default defineConfig({
         '../../packages/*/src/**/*.test.ts',
         '../../packages/*/src/**/__tests__/**',
         '../../packages/*/dist/**',
+        '**/*.d.ts',
         '**/node_modules/**',
       ],
     },
