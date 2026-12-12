@@ -833,10 +833,10 @@ Integration tests (`test/integration/`) validate cross-package interactions -- e
 - **Unit tests** (300+) -- each package tested in isolation with mocked dependencies
 - **Integration tests** (numbered sequence) -- cross-package flows with real module interactions
 
-**Numbered sequence:** Tests are named with numeric prefixes (`01-sdk-config.test.ts`, `02-extension-flow.test.ts`, etc.) to enforce execution order. Each test may depend on state or build artifacts from earlier tests.
+**Numbered sequence:** Test files have numeric prefixes (`01-sdk-extension.test.ts`, `02-agent-cli-demo.test.ts`, etc.) that group them by area. The prefix does not set execution order: Vitest schedules files from its results cache (previously failed and slower files first), so each file sets up its own state and does not depend on another file having run.
 
-**Sequential execution:** Integration tests run with `singleFork: true` in the Vitest config. This prevents port conflicts (the demo server uses port 8080, the A2A server uses port 4000) and ensures numbered tests run in order.
+**Sequential execution:** The integration Vitest config sets `fileParallelism: false`, so only one test file runs at a time. `05-end-to-end` starts a demo server and an A2A server on the first free ports from 8080 and 4000, while `02-agent-cli-demo` and `03-a2a-server` probe those fixed ports, so overlapping files could reach each other's servers.
 
-**Build requirement:** Integration tests import from built `dist/` directories, not source. Always run `npm run build` before `npm run test:integration`.
+**Build requirement:** Most integration tests use built artifacts (the agent CLI at `packages/agent/dist/cli.js`, the SDK bundle at `packages/sdk/dist/index.iife.js`); `07-optimistic-settlement` and `08-multi-network` also import modules from `packages/*/src` directly. Always run `npm run build` before `npm run test:integration`.
 
-**Graceful skip:** If the facilitator service at `TEST_FACILITATOR_URL` is unreachable, tests that require on-chain settlement skip gracefully rather than failing. This allows the test suite to run in offline/CI environments.
+**Graceful skip:** `05-end-to-end`, the only file that settles on-chain through the facilitator at `TEST_FACILITATOR_URL`, is skipped unless `.env.test` or the environment provides testnet credentials (use a testnet-only key: `PAPERWALL_PRIVATE_KEY` is also the agent's real key variable, so an exported funded key would be used). `03-a2a-server` returns early when no A2A server listens on port 4000, and `04-extension-payment-flow` mocks `fetch`. The suite therefore runs offline.

@@ -27,6 +27,7 @@ npm-debug.log*
 # -- Test artifacts --
 coverage/
 test_output*.txt
+.vitest/
 
 # -- OS & editor --
 .DS_Store

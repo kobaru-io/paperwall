@@ -32,22 +32,27 @@ test/integration/
 npm run test:integration
 ```
 
+Run the npm scripts from the repo root, or run Vitest from inside `test/integration`. Both load `test/integration/vitest.config.ts` (one file at a time, timeouts, coverage paths) and run with that directory as the working directory, which the tests use to find `.env.test` and the built `dist/` files. `npx vitest run test/integration/...` or `--root test/integration` from the repo root does not work.
+
 ### Specific Test Suite
 
 ```bash
-npx vitest run test/integration/01-sdk-extension.test.ts
+npm run test:integration -- 01-sdk-extension
+# or
+(cd test/integration && npx vitest run 01-sdk-extension)
 ```
 
 ### Watch Mode
 
 ```bash
-npx vitest test/integration/
+npm run test:watch --workspace=@paperwall/integration-tests
 ```
 
 ### With Coverage
 
 ```bash
-npx vitest run --coverage test/integration/
+npm run test:coverage --workspace=@paperwall/integration-tests
+# HTML report: test/integration/coverage/index.html
 ```
 
 ## Prerequisites
@@ -158,10 +163,10 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v3
-      - uses: actions/setup-node@v3
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
-          node-version: '18'
+          node-version: '24'
       - run: npm install
       - run: npm run build
       - run: npm run test:integration
@@ -173,7 +178,7 @@ jobs:
 
 ### Port conflicts
 
-Tests run sequentially (`singleFork: true`) to avoid port conflicts. If you still see errors:
+Test files run one at a time (`fileParallelism: false` in `vitest.config.ts`): `05-end-to-end` starts servers on the first free port from 8080 (demo) and 4000 (A2A), and `02-agent-cli-demo` and `03-a2a-server` probe those fixed ports, so overlapping files could reach each other's servers. If you still see errors, another process is probably holding a port:
 
 ```bash
 # Kill processes on test ports
@@ -191,15 +196,15 @@ npm run build --workspaces
 
 ### Timeout errors
 
-Integration tests have 30s timeout. Increase if needed:
+Integration tests have a 60s test timeout (`testTimeout` in `vitest.config.ts`). Increase it if needed:
 
 ```bash
-VITEST_TEST_TIMEOUT=60000 npx vitest run test/integration/
+npm run test:integration -- -- --testTimeout=120000
 ```
 
 ### Facilitator unavailable
 
-Tests will skip payment flows if facilitator is unreachable. To test offline:
+Only `05-end-to-end` talks to the facilitator, and it is skipped unless `.env.test` at the repo root or the environment provides testnet credentials (see `.env.test.example`). Use a testnet-only key: `PAPERWALL_PRIVATE_KEY` is also the agent's real key variable, so a funded key exported in your shell would be used by test 05. `03-a2a-server` returns early (reported as passing) when no A2A server listens on `localhost:4000`, and `04-extension-payment-flow` mocks `fetch`. To run 05 against a local facilitator:
 
 1. Start local facilitator
 2. Set `TEST_FACILITATOR_URL=http://localhost:3000`
@@ -234,4 +239,4 @@ describe('New Feature Integration', () => {
 - **Integration tests**: 90%+ critical paths
 - **E2E tests**: 100% happy paths + major error cases
 
-Current coverage: Run `npm run test:integration -- --coverage` to see.
+Current coverage: run `npm run test:coverage --workspace=@paperwall/integration-tests` to see. It is low by design: most code under test runs in CLI subprocesses or as the SDK IIFE bundle in JSDOM, which V8 coverage of the test process does not see.

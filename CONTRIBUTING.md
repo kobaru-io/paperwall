@@ -18,7 +18,7 @@ Thank you for your interest in contributing to Paperwall. This document explains
    npm test
    ```
 
-   All tests should pass. If they don't, check that you're running Node.js 18+ (`node --version`).
+   All tests should pass. If they don't, check that you're running Node.js 22 (22.22.2 or newer) or Node.js 24 (24.15 or newer) (`node --version`). Node 25 and newer are not supported.
 
 3. **Load the extension** for manual testing: see the [development setup instructions](docs/developer-guide.md#loading-the-extension-for-development).
 
@@ -202,9 +202,9 @@ Understanding why we chose specific technologies helps you make consistent decis
 
 **Why 5.9.3:**
 - Matches Kobaru gateway version for consistency
-- Required by tsup 8.x and viem 2.x
+- Works with tsup 9.x and viem 2.x
 
-### viem 2.43.5
+### viem 2.x
 
 **Why viem over ethers:**
 - **Tree-shakeable** - smaller bundles (20-40 KB vs 150 KB for ethers)
@@ -213,17 +213,17 @@ Understanding why we chose specific technologies helps you make consistent decis
 - **Modern** - uses native BigInt (no custom BigNumber class)
 - **Matches Kobaru** - consistency across the ecosystem
 
-**Why 2.43.5:**
-- Latest stable at project start
-- Matches Kobaru gateway dependency
+**Why 2.x:**
+- 2.43.5 was the latest stable release when the project started, and it matched the Kobaru gateway dependency
+- The project follows 2.x minor releases (grouped with `@x402/*` by Dependabot)
 
-### tsup 8.4.0 (SDK bundler)
+### tsup 9.0 (SDK and agent bundler)
 
 **Why tsup:**
 - Zero-config TypeScript bundler
-- Outputs ESM + CJS + IIFE in one command
+- SDK: outputs ESM + CJS + IIFE and generates type declarations
+- Agent: outputs a single ESM CLI bundle (`dts: false`)
 - Tree-shaking built-in
-- Type declarations generated automatically
 - Fast (esbuild under the hood)
 
 **Why not Rollup/Webpack:**
@@ -231,7 +231,7 @@ Understanding why we chose specific technologies helps you make consistent decis
 - More configuration needed
 - Slower builds
 
-### esbuild 0.25.4 (Extension bundler)
+### esbuild 0.28 (Extension bundler)
 
 **Why esbuild:**
 - **Fast** - 10-100x faster than Webpack
@@ -244,7 +244,7 @@ Understanding why we chose specific technologies helps you make consistent decis
 - More complex configuration
 - Not needed for vanilla TypeScript
 
-### Vitest 3.x
+### Vitest 5.x
 
 **Why Vitest:**
 - **Fast** - native ESM support, parallel execution
@@ -258,18 +258,17 @@ Understanding why we chose specific technologies helps you make consistent decis
 - No native ESM support (needs experimental flags)
 - More configuration overhead
 
-### Zod 3.x
+### Zod 4.x
 
 **Why Zod:**
 - **Runtime validation** - ensures data from postMessage/HTTP is correct shape
 - TypeScript integration - infer types from schemas
 - Clear error messages for debugging
-- Matches x402 ecosystem standard (3.x, not 4.x for compatibility)
 - Transitive dependency via `@x402/fetch` and related packages
 
-**Why 3.x not 4.x:**
-- x402 reference implementation uses Zod 3.x
-- 4.x has breaking changes, ecosystem hasn't upgraded yet
+**Why 4.x:**
+- The agent depends on `zod` ^4, the same major the `@x402/*` packages use
+- The project started on 3.x and moved to 4.x once the x402 ecosystem did
 
 ### Chrome Extension Manifest V3
 
@@ -340,15 +339,15 @@ These are the minimum versions needed to build and run Paperwall:
 
 | Component | Minimum Version | Why |
 |-----------|-----------------|-----|
-| Node.js | 18+ | Required for build tools (tsup 8, esbuild 0.25) |
-| npm | 9+ | Included with Node.js 18+ |
+| Node.js | 22.22.2+ (22.x) or 24.15+ (24.x) | Required by the dev toolchain (the engines of jsdom 31, tsup 9 and Vitest 5 exclude Node 25). Node 26 and newer are not supported either: Node 26's global `localStorage` breaks jsdom/Vitest. The published agent CLI has a lower runtime floor; see [`packages/agent/package.json`](packages/agent/package.json) `engines` |
+| npm | 9+ | Included with Node.js 22 and 24 |
 | Chrome | 120+ | Stable Manifest V3, ESM service workers |
-| TypeScript | 5.0+ | Required by tsup 8, viem 2 |
+| TypeScript | 5.0+ | Required by viem 2 |
 
 If you're having build issues, check your versions:
 
 ```bash
-node --version   # Should be v18.0.0 or higher
+node --version   # Should be v22.22.2+ on Node 22 or v24.15.0+ on Node 24 (not 25 or newer)
 npm --version    # Should be 9.0.0 or higher
 tsc --version    # Should be 5.0.0 or higher
 ```

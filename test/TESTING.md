@@ -148,10 +148,11 @@ packages/
 ### All Tests
 
 ```bash
-# Unit + Integration
+# Unit + Integration (each suite once). Stops after the unit suites if one fails;
+# `npm test` runs the same suites but continues past a failing workspace
 npm run test:all
 
-# Just unit tests
+# Unit tests of packages/* only (sdk, extension, agent)
 npm run test:unit
 
 # Just integration tests
@@ -162,7 +163,7 @@ npm run test:integration
 
 ```bash
 # SDK unit tests
-npm test --workspace=@paperwall/sdk
+npm test --workspace=@kobaru/paperwall-sdk
 
 # Extension unit tests
 npm test --workspace=@paperwall/extension
@@ -176,42 +177,48 @@ npm test --workspace=@paperwall/integration-tests
 
 ### Specific Test Files
 
+Pass a file name filter. Integration commands must load `test/integration/vitest.config.ts` (one file at a time, timeouts, coverage paths), so run them through the npm script or from inside `test/integration` (the tests also resolve `.env.test` and the built `dist/` files relative to that directory). `npx vitest run test/integration/...` or `--root test/integration` from the repo root does not work:
+
 ```bash
 # SDK ↔ Extension integration
-npx vitest run test/integration/01-sdk-extension.test.ts
+npm run test:integration -- 01-sdk-extension
 
-# End-to-end flow
-npx vitest run test/integration/05-end-to-end.test.ts
+# End-to-end flow (equivalent form)
+(cd test/integration && npx vitest run 05-end-to-end)
 
 # Realistic user scenarios
-npx vitest run test/integration/06-realistic-user-flow.test.ts
+npm run test:integration -- 06-realistic-user-flow
 ```
 
 ### Watch Mode
 
 ```bash
-# Watch all tests
-npm run test:watch
+# Watch one package (each workspace has a test:watch script)
+npm run test:watch --workspace=@kobaru/paperwall-sdk
 
 # Watch integration tests
-npm run test:integration -- --watch
+npm run test:watch --workspace=@paperwall/integration-tests
 
-# Watch specific file
-npx vitest test/integration/01-sdk-extension.test.ts
+# Watch specific integration file
+(cd test/integration && npx vitest 01-sdk-extension)
 ```
 
 ### Coverage
 
+Vitest flags need a second `--` when they go through the root scripts, because the root scripts call `npm run` again:
+
 ```bash
-# Generate coverage report
-npm run test:all -- --coverage
+# Unit coverage, one report per package (packages/*/coverage/)
+npm run test:unit -- -- --coverage
 
 # Integration tests coverage
-npm run test:integration -- --coverage
+npm run test:coverage --workspace=@paperwall/integration-tests
 
-# View HTML report
-open coverage/index.html
+# View the integration HTML report
+open test/integration/coverage/index.html
 ```
+
+Integration coverage is low (a few percent) by design: most of the code under test runs in CLI subprocesses (`packages/agent/dist/cli.js`) or as the SDK's IIFE bundle inside JSDOM, which V8 coverage of the test process does not see. Only the modules the tests import from `packages/*/src` directly are measured.
 
 ## Integration Test Scenarios
 
@@ -263,7 +270,7 @@ Tests complete extension payment lifecycle with mocked Chrome APIs.
 - SSRF protection
 - Concurrent payment prevention
 
-### 05: End-to-End (Optional, requires .env.test)
+### 05: End-to-End (Optional, requires credentials in .env.test or the environment)
 Tests all 5 components working together with real testnet credentials.
 
 **When to run:**
@@ -272,7 +279,7 @@ Tests all 5 components working together with real testnet credentials.
 - When validating against real facilitator
 
 **Prerequisites:**
-- `.env.test` with `PAPERWALL_PRIVATE_KEY` and `TEST_PAY_TO`
+- `PAPERWALL_PRIVATE_KEY` and `TEST_PAY_TO` in `.env.test` or the environment (testnet-only key)
 - Testnet USDC funded in reader wallet (minimum $0.01)
 - `npm run build` executed first
 
@@ -287,7 +294,7 @@ Tests all 5 components working together with real testnet credentials.
 - Error handling consistency
 
 **Automatic skip:**
-Tests skip automatically if `.env.test` credentials are missing or invalid — no failures, just skip with message "Skipping E2E: missing .env.test credentials".
+Tests skip automatically if the credentials are missing from both `.env.test` and the environment, or are placeholders — no failures; Vitest reports the file's tests as skipped.
 
 ### 06: Realistic User Flow
 Simulates actual user journeys from publisher integration to reader payment.
@@ -370,7 +377,7 @@ E2E tests require real testnet credentials in `.env.test` at the project root. *
    ```bash
    npm run test:integration
    ```
-   - Tests will skip automatically if `.env.test` is missing or has placeholder values
+   - Tests will skip automatically if the credentials are missing from both `.env.test` and the environment, or have placeholder values
    - No real USDC is spent unless tests actually trigger payments
 
 **Environment Variable Reference:**
@@ -404,32 +411,33 @@ E2E tests require real testnet credentials in `.env.test` at the project root. *
 | Extension | Mock Chrome APIs | Full Chrome API mocks |
 | Agent CLI | Real file I/O, real crypto | Mock blockchain RPC |
 | A2A Server | Real Express server | Mock wallet operations |
-| Facilitator | Real HTTP (if available) | Skip tests if unavailable |
-| Demo | Real HTTP server | Python SimpleHTTPServer |
+| Facilitator | Real HTTP (05 only, with credentials in `.env.test` or the environment) | 05 skipped without credentials (`.env.test` or environment) |
+| Demo | Real HTTP server | Node server (`node demo/server.js`) |
 
-## CI/CD Integration
+## Running the full suite
 
-### GitHub Actions Workflow
+There is no CI workflow in this repository (`.github/` only holds the Dependabot config), so run the checks locally before opening a pull request. Use Node.js 22 (22.22.2+) or 24 (24.15+), which the dev toolchain (jsdom 31, tsup 9, Vitest 5) requires; Node 25 and newer are not supported:
 
-`.github/workflows/integration-tests.yml` runs:
+```bash
+npm ci
+npm run build          # integration tests use the built packages
+npm run lint           # tsc --noEmit for sdk, extension, agent
+npm test               # unit tests of every workspace, then the integration tests
+```
 
-1. **Build** all packages
-2. **Unit tests** across all workspaces
-3. **Integration tests** with test facilitator
-4. **E2E tests** with demo server running
-5. **Coverage upload** to Codecov
+`npm test` runs each workspace's `test` script, and `test/integration` is one of the workspaces, so it includes the integration suite. Without extra setup, some integration tests do not exercise live services:
 
-**Matrix testing:**
-- Node.js 18.x and 20.x
-- Ubuntu latest
+- `05-end-to-end.test.ts` is skipped (`describe.skipIf(!hasE2ECredentials())`) unless `.env.test` at the repo root or the environment provides testnet credentials (see `.env.test.example`). Use a testnet-only key: `PAPERWALL_PRIVATE_KEY` is also the agent's real key variable, so a funded key exported in your shell would be used by test 05. With them, it starts a demo server and an A2A server and settles through the facilitator at `TEST_FACILITATOR_URL`.
+- `03-a2a-server.test.ts` checks for an A2A server on `localhost:4000`; if none is running, each test returns early and is reported as passing.
+- `04-extension-payment-flow.test.ts` mocks `fetch`, so it never contacts the facilitator.
 
 ## Coverage Goals
 
 | Layer | Target | Current |
 |-------|--------|---------|
-| Unit Tests | 80%+ | Run `npm run test:unit -- --coverage` |
-| Integration Tests | 90% critical paths | Run `npm run test:integration -- --coverage` |
-| E2E Tests | 100% happy paths | Run `npx vitest run test/integration/05-end-to-end.test.ts` |
+| Unit Tests | 80%+ | Run `npm run test:unit -- -- --coverage` |
+| Integration Tests | 90% critical paths | Run `npm run test:coverage --workspace=@paperwall/integration-tests` |
+| E2E Tests | 100% happy paths | Run `npm run test:integration -- 05-end-to-end` (needs credentials in `.env.test` or the environment) |
 
 ## Adding New Tests
 
@@ -524,7 +532,7 @@ beforeEach(() => {
 - **E2E tests**: ~10-20 seconds (6 tests)
 - **Total**: ~1-2 minutes for full suite
 
-Parallel execution disabled (`singleFork: true`) to avoid port conflicts.
+Integration test files run one at a time (`fileParallelism: false` in `test/integration/vitest.config.ts`). `05-end-to-end` starts servers on the first free port from 8080 (demo) and 4000 (A2A), while `02-agent-cli-demo` and `03-a2a-server` probe those fixed ports, so overlapping files could reach each other's servers. Vitest picks the file order itself (slowest and previously failed files first), not by the numeric prefix, so each file must set up its own state.
 
 ## Resources
 

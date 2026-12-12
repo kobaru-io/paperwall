@@ -16,7 +16,7 @@ If your client supports MCP, see the **[MCP server guide](mcp-server-guide.md)**
 
 ## Quick setup (skill-based)
 
-**Install globally:**
+**Install globally:** Requires Node.js 20.17+, 22.13+ or 23.5+ (see [prerequisites](agent-cli-guide.md#prerequisites)).
 
 ```bash
 npm install -g @kobaru/paperwall   # permission denied? use: sudo npm install -g @kobaru/paperwall

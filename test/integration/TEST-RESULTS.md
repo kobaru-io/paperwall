@@ -206,16 +206,16 @@ npm run test:integration
 
 ### Run Specific Suite
 ```bash
-npx vitest run test/integration/01-sdk-extension.test.ts
+npm run test:integration -- 01-sdk-extension
 ```
 
 ### Run with Coverage
 ```bash
-npm run test:integration -- --coverage
+npm run test:coverage --workspace=@paperwall/integration-tests
 ```
 
-### Run in CI
-See `.github/workflows/integration-tests.yml` for full CI configuration.
+### Run the full suite
+There is no CI workflow; see [Running the full suite](../TESTING.md#running-the-full-suite) in `test/TESTING.md`.
 
 ---
 
