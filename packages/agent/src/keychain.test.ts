@@ -86,12 +86,14 @@ describe('KeychainAdapter operations', () => {
   beforeEach(() => {
     vi.resetModules();
     // Single-store platform: the Linux kernel keyring fallback is covered in
-    // keychain-linux-store.test.ts and keychain-linux-retrieve.test.ts.
+    // keychain-linux-store.test.ts, keychain-linux-delete.test.ts and
+    // keychain-linux-retrieve.test.ts.
     Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true });
   });
 
   afterEach(() => {
     Object.defineProperty(process, 'platform', { value: originalPlatform, configurable: true });
+    vi.restoreAllMocks();
   });
 
   /** Fake @napi-rs/keyring 2.x Entry: null / false mean absent, throws mean failure. */
@@ -188,7 +190,6 @@ describe('KeychainAdapter operations', () => {
     const output = write.mock.calls.map((call) => String(call[0])).join('');
     expect(output).toContain('could not remove the key from the OS keychain');
     expect(output).not.toContain('secret');
-    write.mockRestore();
   });
 });
 

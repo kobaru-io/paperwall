@@ -49,7 +49,7 @@ function noteDifferentKey(store: LinuxStore): void {
 }
 
 function noteLeftover(what: string, options: DeleteOptions): false {
-  if (!options.quiet) {
+  if (options.quiet === undefined) {
     log(`Note: ${what}; a copy of the key may remain there. Remove it after unlocking it.`);
   }
   return false;
@@ -83,8 +83,12 @@ export function openEntry(
 }
 
 export interface DeleteOptions {
-  /** Do not report an entry that cannot be checked or removed (opportunistic cleanup). */
-  readonly quiet?: boolean;
+  /**
+   * Notes to skip: 'unreadable' skips the notes about an entry that cannot
+   * be checked or removed (opportunistic cleanup); 'all' skips every note
+   * (cleanup of an entry this process may never have written there).
+   */
+  readonly quiet?: 'unreadable' | 'all';
 }
 
 /**
@@ -97,7 +101,8 @@ export interface DeleteOptions {
  *   it is kept, with a stderr note.
  * - An entry that cannot be read, or whose deletion fails after a match, is
  *   left in place with a stderr note asking to remove it after unlocking the
- *   store (unless `options.quiet`).
+ *   store.
+ * - `options.quiet` skips these notes (see DeleteOptions).
  *
  * Notes name the store only, never the secret.
  */
@@ -124,7 +129,7 @@ export function deleteEntry(
   }
   if (current === null) return false;
   if (current !== expected) {
-    noteDifferentKey(store);
+    if (options.quiet !== 'all') noteDifferentKey(store);
     return false;
   }
   try {

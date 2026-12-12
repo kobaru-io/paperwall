@@ -106,6 +106,26 @@ describe('wallet migrations with the real keychain adapter on Linux', () => {
     expect(output).not.toContain(KEY_A);
   });
 
+  it('rollback after an unreadable verify prints only the Secret Service note', async () => {
+    await importWallet(`0x${KEY_A}`);
+    clearKeyCache();
+    vi.mocked(keychainMod.detectKeychainAvailability).mockResolvedValue({ available: true });
+    const fake = fakeKeyring({
+      secretService: true,
+      kernelReadFails: true,
+      beforeSecretServiceRead: () => { throw new Error('Unlock prompt dismissed'); },
+    });
+    await useRealAdapter(fake);
+
+    await expect(migrateToKeychain()).rejects.toThrow('could not read the stored key back');
+
+    const output = stderrOutput();
+    expect(output).toContain('could not check the Secret Service keyring');
+    expect(output).not.toContain('Linux kernel keyring');
+    expect(output).not.toContain(KEY_A);
+    expect(readJsonFile<WalletFile>('wallet.json')?.keyStorage).toBeUndefined();
+  });
+
   it('cleanup after a failed verify keeps a value another writer stored before the verify read', async () => {
     await importWallet(`0x${KEY_A}`);
     clearKeyCache();

@@ -991,7 +991,7 @@ describe('wallet', () => {
         });
 
         await expect(migrateToKeychain()).rejects.toThrow('verification failed');
-        expect(deleteFn).toHaveBeenCalledWith('paperwall', 'wallet-private-key', testKey);
+        expect(deleteFn).toHaveBeenCalledWith('paperwall', 'wallet-private-key', testKey, { quiet: 'kernel-keyring' });
       });
     });
 

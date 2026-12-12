@@ -65,14 +65,14 @@ describe('Linux keychain delete', () => {
 
   it('keeps an expected-value entry it cannot read', async () => {
     const fake = fakeKeyring({ secretService: true, lockedSecretService: true });
-    fake.stores['secret-service'].set(KEY, 'secret');
+    fake.stores['secret-service'].set(KEY, 'migrated-key-value');
     const { adapter } = await loadKeychainWith(fake);
 
-    await expect(adapter.delete('paperwall', 'wallet-private-key', 'secret')).resolves.toBe(false);
-    expect(fake.stores['secret-service'].get(KEY)).toBe('secret');
+    await expect(adapter.delete('paperwall', 'wallet-private-key', 'migrated-key-value')).resolves.toBe(false);
+    expect(fake.stores['secret-service'].get(KEY)).toBe('migrated-key-value');
     expect(stderrOutput()).toContain('could not check the Secret Service keyring');
     expect(stderrOutput()).toContain('Remove it after unlocking it.');
-    expect(stderrOutput()).not.toContain('secret');
+    expect(stderrOutput()).not.toContain('migrated-key-value');
     expect(stderrOutput()).not.toContain('different wallet key');
   });
 
@@ -100,6 +100,20 @@ describe('Linux keychain delete', () => {
     expect(fake.stores['secret-service'].get(KEY)).toBe('migrated-key-value');
     expect(fake.calls).not.toContain('delete:secret-service');
     expect(stderrOutput()).toContain('could not check the Secret Service keyring');
+    expect(stderrOutput()).not.toContain('migrated-key-value');
+  });
+
+  it('skips kernel keyring notes on request but keeps the Secret Service note', async () => {
+    const fake = fakeKeyring({ secretService: true, lockedSecretService: true, kernelReadFails: true });
+    fake.stores['secret-service'].set(KEY, 'migrated-key-value');
+    fake.stores.keyutils.set(KEY, 'other-funded-key');
+    const { adapter } = await loadKeychainWith(fake);
+
+    await expect(
+      adapter.delete('paperwall', 'wallet-private-key', 'migrated-key-value', { quiet: 'kernel-keyring' }),
+    ).resolves.toBe(false);
+    expect(stderrOutput()).toContain('could not check the Secret Service keyring');
+    expect(stderrOutput()).not.toContain('Linux kernel keyring');
   });
 
   it('removes nothing and says nothing for an empty expected value', async () => {
@@ -122,6 +136,7 @@ describe('Linux keychain delete', () => {
     expect(fake.stores['secret-service'].has(probeKey)).toBe(false);
     expect(fake.calls).toContain('delete:secret-service');
     expect(fake.stores.keyutils.get(probeKey)).toBe('unrelated');
+    expect(stderrOutput()).toBe('');
   });
 
   it('returns false when neither store holds the key', async () => {

@@ -7,7 +7,7 @@ import {
   stderrOutput,
 } from './__tests__/helpers/fake-keyring.js';
 
-// -- Linux store pinning: store, delete, availability ---
+// -- Linux store pinning: store, availability, other platforms ---
 
 describe('Linux keychain store pinning', () => {
   let restorePlatform: () => void;
@@ -75,6 +75,7 @@ describe('Linux keychain store pinning', () => {
       const { adapter } = await loadKeychainWith(fake);
 
       await expect(adapter.store('paperwall', 'wallet-private-key', 'fresh')).resolves.toBeUndefined();
+      expect(fake.calls).toContain('get:keyutils');
       expect(stderrOutput()).toBe('');
     });
 
@@ -109,6 +110,20 @@ describe('Linux keychain store pinning', () => {
       expect(availability.available).toBe(false);
       expect(availability.reason).toContain('Keychain probe failed');
       expect(fake.stores.keyutils.size).toBe(0);
+    });
+
+    it('prints nothing when the probe cannot read back the kernel keyring or Secret Service', async () => {
+      const fake = fakeKeyring({
+        secretService: true,
+        kernelReadFails: true,
+        beforeSecretServiceRead: () => { throw new Error('D-Bus timeout'); },
+      });
+      const { keychain } = await loadKeychainWith(fake);
+
+      await expect(keychain.detectKeychainAvailability()).resolves.toEqual({ available: true });
+      expect(fake.calls).toContain('get:keyutils');
+      expect(fake.calls).toContain('get:secret-service');
+      expect(stderrOutput()).toBe('');
     });
 
     it('leaves both stores empty after a successful probe', async () => {

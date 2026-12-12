@@ -5,7 +5,7 @@ import {
   openEntry,
   present,
 } from './keychain-entry.js';
-import type { KeyringEntry, KeyringModule } from './keychain-entry.js';
+import type { DeleteOptions, KeyringEntry, KeyringModule } from './keychain-entry.js';
 import {
   deleteKernelKeyringCopy,
   moveToSecretService,
@@ -30,12 +30,31 @@ import {
  *   removed; it never throws. An entry holding a different key is kept with
  *   a stderr note. An entry that cannot be read, or whose deletion fails, is
  *   left in place with a stderr note asking to remove it after unlocking.
- *   Notes never include the secret.
+ *   Notes never include the secret; `options.quiet` skips them per store.
  */
 export interface KeychainAdapter {
-  store(service: string, account: string, secret: string): Promise<void>;
+  store(service: string, account: string, secret: string, options?: KeychainStoreOptions): Promise<void>;
   retrieve(service: string, account: string): Promise<string | null>;
-  delete(service: string, account: string, expected: string): Promise<boolean>;
+  delete(
+    service: string,
+    account: string,
+    expected: string,
+    options?: KeychainDeleteOptions,
+  ): Promise<boolean>;
+}
+
+export interface KeychainStoreOptions {
+  /** Skip stderr notes about other copies left in the kernel keyring (availability probe). */
+  readonly quiet?: boolean;
+}
+
+export interface KeychainDeleteOptions {
+  /**
+   * Skip stderr notes for stores this call never wrote to: 'kernel-keyring'
+   * for the Linux kernel keyring only (rollback of our own Secret Service
+   * write), 'all' for every store (availability probe).
+   */
+  readonly quiet?: 'kernel-keyring' | 'all';
 }
 
 export interface KeychainAvailability {
@@ -120,7 +139,12 @@ function retrieveSecret(keyring: KeyringModule, service: string, account: string
 
 function createAdapter(keyring: KeyringModule): KeychainAdapter {
   return {
-    async store(service: string, account: string, secret: string): Promise<void> {
+    async store(
+      service: string,
+      account: string,
+      secret: string,
+      options: KeychainStoreOptions = {},
+    ): Promise<void> {
       try {
         openEntry(keyring, service, account).setPassword(secret);
       } catch (error: unknown) {
@@ -131,7 +155,9 @@ function createAdapter(keyring: KeyringModule): KeychainAdapter {
         // may be the only copy of another key: it is kept (Secret Service
         // wins on read). Nothing is known to be there, so stay quiet if the
         // kernel keyring cannot be read.
-        deleteKernelKeyringCopy(keyring, service, account, secret, { quiet: true });
+        deleteKernelKeyringCopy(keyring, service, account, secret, {
+          quiet: options.quiet === true ? 'all' : 'unreadable',
+        });
       }
     },
 
@@ -139,9 +165,16 @@ function createAdapter(keyring: KeyringModule): KeychainAdapter {
       return retrieveSecret(keyring, service, account);
     },
 
-    async delete(service: string, account: string, expected: string): Promise<boolean> {
-      let deleted = deleteEntry(keyring, service, account, PERSISTENT_LINUX_STORE, expected);
-      if (isLinux() && deleteKernelKeyringCopy(keyring, service, account, expected)) {
+    async delete(
+      service: string,
+      account: string,
+      expected: string,
+      options: KeychainDeleteOptions = {},
+    ): Promise<boolean> {
+      const persistentOptions: DeleteOptions = options.quiet === 'all' ? { quiet: 'all' } : {};
+      const kernelOptions: DeleteOptions = options.quiet === undefined ? {} : { quiet: 'all' };
+      let deleted = deleteEntry(keyring, service, account, PERSISTENT_LINUX_STORE, expected, persistentOptions);
+      if (isLinux() && deleteKernelKeyringCopy(keyring, service, account, expected, kernelOptions)) {
         deleted = true;
       }
       return deleted;
@@ -225,8 +258,9 @@ export async function detectKeychainAvailability(): Promise<KeychainAvailability
   const probeAccount = 'availability-test';
   const probeValue = 'probe';
   try {
-    await adapter.store(probeService, probeAccount, probeValue);
-    await adapter.delete(probeService, probeAccount, probeValue);
+    // Quiet: nothing worth reporting can be left by the probe.
+    await adapter.store(probeService, probeAccount, probeValue, { quiet: true });
+    await adapter.delete(probeService, probeAccount, probeValue, { quiet: 'all' });
   } catch (error: unknown) {
     cachedAvailability = {
       available: false,

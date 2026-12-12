@@ -226,7 +226,7 @@ describe('wallet keychain reads', () => {
       await expect(migrateToKeychain()).rejects.toThrow(
         'Keychain verification failed: could not read the stored key back',
       );
-      expect(adapter.delete).toHaveBeenCalledWith('paperwall', 'wallet-private-key', KEY_B);
+      expect(adapter.delete).toHaveBeenCalledWith('paperwall', 'wallet-private-key', KEY_B, { quiet: 'kernel-keyring' });
       expect(readJsonFile<WalletFile>('wallet.json')).toEqual(before);
       clearKeyCache();
       await expect(resolvePrivateKey()).resolves.toBe(`0x${KEY_B}`);

@@ -553,8 +553,9 @@ export async function migrateToKeychain(modeInput?: string): Promise<MigrateResu
   }
   if (readFailed || retrieved !== rawKey) {
     try {
-      // Only remove our own copy: a different value there is someone else's key.
-      await adapter.delete(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT, rawKey);
+      // Only remove our own copy: a different value there is someone else's
+      // key. Nothing was written to the kernel keyring, so no notes for it.
+      await adapter.delete(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT, rawKey, { quiet: 'kernel-keyring' });
     } catch {
       // Best effort: the wallet file still holds the key.
     }
