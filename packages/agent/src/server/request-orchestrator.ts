@@ -3,6 +3,7 @@ import { readStoredBudget, smallestToUsdc, isValidUsdcAmount } from '../budget.j
 import { getTodayTotal, getLifetimeTotal } from '../history.js';
 import { createReceipt, appendReceipt } from './receipt-manager.js';
 import { recordAgentRequest } from './agent-registry.js';
+import { isDeclineReason } from './types.js';
 import type { Receipt, AuthorizationContext, RiskSignals, DeclineContext, DeclineReason } from './types.js';
 import type { PaymentEvent } from './receipt-manager.js';
 
@@ -207,10 +208,6 @@ function buildAuthorizationContext(
  */
 function validLimitOrNull(value: string): string | null {
   return isValidUsdcAmount(value) ? value : null;
-}
-
-function isDeclineReason(error: string): error is DeclineReason {
-  return error === 'budget_exceeded' || error === 'max_price_exceeded' || error === 'invalid_budget';
 }
 
 function mapErrorToLimit(

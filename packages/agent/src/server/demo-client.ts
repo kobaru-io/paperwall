@@ -1,3 +1,5 @@
+import { isDeclineReason } from './types.js';
+
 // -- Types ---
 
 interface DemoAuthorization {
@@ -481,8 +483,7 @@ function extractDemoResult(
   // Failed (declined or error)
   const errorCode = String(data['error'] ?? status?.['state'] ?? 'unknown');
   const receipt = data['receipt'] as Record<string, unknown> | undefined;
-  const isDecline =
-    errorCode === 'budget_exceeded' || errorCode === 'max_price_exceeded';
+  const isDecline = isDeclineReason(errorCode);
 
   return {
     url,

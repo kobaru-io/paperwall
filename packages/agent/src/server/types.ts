@@ -32,7 +32,14 @@ export interface SettlementContext {
   readonly payee: string;
 }
 
-export type DeclineReason = 'budget_exceeded' | 'max_price_exceeded' | 'invalid_budget';
+const DECLINE_REASONS = ['budget_exceeded', 'max_price_exceeded', 'invalid_budget'] as const;
+
+export type DeclineReason = (typeof DECLINE_REASONS)[number];
+
+/** True for the error codes that mean the payment was refused rather than failed. */
+export function isDeclineReason(error: string): error is DeclineReason {
+  return (DECLINE_REASONS as readonly string[]).includes(error);
+}
 
 export interface DeclineContext {
   readonly reason: DeclineReason;

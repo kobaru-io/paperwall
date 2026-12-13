@@ -11,7 +11,7 @@ import { log } from '../logger.js';
 /**
  * Accepted USDC amount format, shown in tool and parameter descriptions.
  * Validation itself is done by isValidUsdcAmount (single source of truth) in
- * the handlers / payment engine, so failures come back as the documented JSON
+ * setBudget / the payment engine, so failures come back as the documented JSON
  * error codes instead of a generic schema-validation error.
  */
 const AMOUNT_FORMAT_DOC =
