@@ -32,6 +32,11 @@ updates:
       # the supported Node.js version, not on its own.
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
+      # TypeScript 7 (native compiler) ships no JS compiler API, and tsup 9
+      # calls it directly to build the SDK's index.d.ts/index.d.cts. Revisit
+      # when tsup (or a replacement such as tsdown) supports TypeScript 7.
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
     groups:
       # Payment stack: signing and settlement must move together.
       x402-viem:
