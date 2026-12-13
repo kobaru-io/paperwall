@@ -13,6 +13,7 @@ import { renderDashboard } from '../screens/dashboard.js';
 import { renderHistoryFull } from '../screens/history-full.js';
 import { renderStats } from '../screens/stats.js';
 import { renderSettings } from '../screens/settings.js';
+import { renderBudget } from '../screens/budget.js';
 
 function makeRecord(overrides: Partial<PaymentRecord> = {}): PaymentRecord {
   return {
@@ -93,7 +94,19 @@ describe('createTabContentRenderer', () => {
       expect(render).toHaveBeenLastCalledWith(content, []);
     });
 
-    it.each(['settings', 'dashboard'] as const)('does not redraw the open %s tab', (tab) => {
+    it('redraws the open Home tab so it fetches the history again', () => {
+      const renderTab = createTabContentRenderer(content, '0xABC', records, vi.fn());
+
+      renderTab('settings');
+      renderTab('dashboard');
+      expect(renderDashboard).toHaveBeenCalledTimes(1);
+      clearHistoryFromSettings();
+
+      expect(renderDashboard).toHaveBeenCalledTimes(2);
+      expect(renderDashboard).toHaveBeenLastCalledWith(content, '0xABC', expect.any(Function));
+    });
+
+    it.each(['settings', 'budget'] as const)('does not redraw the open %s tab', (tab) => {
       const renderTab = createTabContentRenderer(content, '0xABC', records, vi.fn());
 
       renderTab('settings');
@@ -107,6 +120,7 @@ describe('createTabContentRenderer', () => {
       expect(renderDashboard).not.toHaveBeenCalled();
       expect(renderHistoryFull).not.toHaveBeenCalled();
       expect(renderStats).not.toHaveBeenCalled();
+      expect(renderBudget).not.toHaveBeenCalled();
     });
   });
 
