@@ -611,10 +611,10 @@ Background tests (`packages/extension/src/background/__tests__/`):
 - `export-import.test.ts` -- EXPORT_PRIVATE_KEY and IMPORT_PRIVATE_KEY message handlers (17 tests). Covers sender origin validation, password validation, no-wallet errors, correct/wrong password, key format validation (hex chars, length), import with/without 0x prefix, session key cleared after import, overwriting existing wallet
 
 Popup tests (`packages/extension/src/popup/__tests__/`):
-- `history-cache.test.ts` -- Singleton history cache with pending-promise deduplication (7 tests). Covers first call sends GET_HISTORY, cached second call, failure returns empty array, re-fetch after clearHistoryCache(), concurrent callers share single in-flight request, sendMessage throws returns empty array
+- `history-cache.test.ts` -- Singleton history cache with pending-promise deduplication (6 tests). Covers first call sends GET_HISTORY, cached second call, failure returns empty array, re-fetch after clearHistoryCache(), concurrent callers share single in-flight request, sendMessage throws returns empty array
 - `settings.test.ts` -- DOM tests for the settings screen (9 tests). Covers address truncation, button rendering, export three-step flow (warning, password input, key reveal), import destructive gate (disabled button, checkbox enable, password mismatch error), about section version
 - `settings-history.test.ts` -- DOM tests for the Payment History section of Settings (28 tests). Covers section order and scope copy, switch state from `GET_HISTORY_SETTINGS` (loading, on, off, hidden on load failure), toggle success, failure and retry, clear confirmation, cancel, clear success with cache refresh, clear failure and retry, controls disabled while a request is in flight, unreachable service worker, responses without usable fields, and keyboard focus after each request
-- `tab-content.test.ts` -- Tab renderer tests (8 tests). Covers clearing the content area, passing records to the History and Stats tabs, emptying them after Settings clears the history, redrawing an open History or Stats tab (and no other tab) when the clear finishes, and the Home tab's "View all" link
+- `tab-content.test.ts` -- Tab renderer tests (9 tests). Covers clearing the content area, passing records to the History and Stats tabs, emptying them after Settings clears the history, redrawing an open History, Stats or Home tab (but not Settings or Budget) when the clear finishes, and the Home tab's "View all" link
 - `stats-aggregations.test.ts` -- Pure function tests for stats helpers (11 tests). Covers filterByDays, sumAmountFormatted, topSites, groupByMonth, groupByDay (bucket count, accumulation, window exclusion)
 - `history-full.test.ts` -- Full history screen rendering
 - `tab-bar.test.ts` -- Tab bar component behavior
@@ -881,8 +881,11 @@ The Settings tab uses three message types to control local payment history. All 
 // Request
 { type: 'GET_HISTORY_SETTINGS' }
 
-// Response
+// Response (success)
 { success: true, recordingEnabled: boolean }
+
+// Response (storage read failed)
+{ success: false, error: string }
 ```
 
 **`SET_HISTORY_RECORDING`** -- Turns recording of future payments on or off. Existing records are kept.
@@ -898,14 +901,17 @@ The Settings tab uses three message types to control local payment history. All 
 { success: false, error: 'Invalid parameters: enabled (boolean) required' }
 ```
 
-**`CLEAR_HISTORY`** -- Removes the `paymentHistory` key only. The wallet, auto-pay rules, budget counters, and the recording setting are kept. The write is queued behind any in-flight history write, and a status update for a record that no longer exists is skipped, so a settlement that finishes during the clear cannot bring records back.
+**`CLEAR_HISTORY`** -- Removes the `paymentHistory` key only. The wallet, auto-pay rules, budget counters, and the recording setting are kept. The write is queued behind any in-flight history write, and a status update for a record that no longer exists is skipped, so a settlement that finishes during the clear cannot bring cleared records back. A payment still in progress when you clear may add its own record once it finishes, if recording is on (the non-optimistic flow calls `addPayment` only after settlement).
 
 ```typescript
 // Request
 { type: 'CLEAR_HISTORY' }
 
-// Response
+// Response (success)
 { success: true }
+
+// Response (storage write failed)
+{ success: false, error: string }
 ```
 
 ### Popup tab shell architecture
@@ -914,7 +920,7 @@ The popup uses a tab-based shell rendered by `renderMainShell()` in `popup/index
 
 - **`renderMainShell(app, address, initialTab)`** -- Builds the tab bar and content area. Restores the last active tab from `chrome.storage.session` so tab state persists across popup open/close cycles.
 - **`switchTab(tab)`** -- Saves the active tab to session storage, redraws the tab bar, and renders the selected tab with the renderer from `tab-content.ts`.
-- **`createTabContentRenderer(content, address, records, onNavigate)`** (`tab-content.ts`) -- Returns the function that clears the content area and renders one tab. It holds the records passed to the History and Stats tabs and gives the Settings screen an `onHistoryCleared` callback (`SettingsOptions`). When a clear succeeds, the callback drops those records; if the reader moved to History or Stats while the clear was in flight, it redraws that tab. The Home tab fetches its recent payments with `GET_HISTORY` each time it renders, so it needs no reset.
+- **`createTabContentRenderer(content, address, records, onNavigate)`** (`tab-content.ts`) -- Returns the function that clears the content area and renders one tab. It holds the records passed to the History and Stats tabs and gives the Settings screen an `onHistoryCleared` callback (`SettingsOptions`). When a clear succeeds, the callback drops those records; if the reader moved to History, Stats or Home while the clear was in flight, it redraws that tab. Home needs no stored records because it fetches its recent payments with `GET_HISTORY` each time it renders, but that read is not queued behind history writes, so a Home opened while the clear was waiting could show deleted records. Redrawing Home after the clear fetches the history again.
 - **`history-cache.ts`** -- A singleton that loads payment history once and shares it between the History and Stats tabs. Call `loadHistoryCache()` to populate and `clearHistoryCache()` to invalidate (for example, after wallet creation or import, or after the reader clears payment history in Settings).
 - **Open in Tab** -- The tab bar includes an arrow button that calls `chrome.tabs.create()` with the popup URL and a `#tab=<name>` hash. The popup router reads this hash on init to restore the correct tab.
 

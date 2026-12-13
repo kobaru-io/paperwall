@@ -219,7 +219,7 @@ The Settings tab lets you manage your wallet. See [Wallet management](#wallet-ma
 The **Payment History** section controls the list of payments that Paperwall keeps on your device. The Home, History and Stats tabs are built from this list, and each record includes the URL of the page you paid for.
 
 - **Record new payments** -- Turn this switch off to stop saving new payments. Payments already in your history stay there until you clear them. You can turn recording back on at any time.
-- **Clear Payment History** -- Deletes every saved payment record after you confirm. The Home, History and Stats tabs start empty.
+- **Clear Payment History** -- Deletes every saved payment record after you confirm. The Home, History and Stats tabs start empty. A payment still in progress when you clear may add its own record once it finishes, if recording is on.
 
 These controls only change the list on your device. They do not change public blockchain records, records kept by the payment facilitator, or the temporary data Paperwall needs to finish a payment that is already in progress. Your wallet, trusted sites, budget limits, and spending counters are not affected, so clearing your history does not reset how much you have spent today or this month.
 
