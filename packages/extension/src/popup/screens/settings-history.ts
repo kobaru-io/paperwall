@@ -88,6 +88,7 @@ export function buildHistorySection(options: SettingsOptions): HTMLElement {
 
   toggleSwitch.addEventListener('click', async () => {
     const next = !recordingEnabled;
+    const hadFocus = document.activeElement === toggleSwitch;
     toggleSwitch.disabled = true;
     toggleError.textContent = '';
     try {
@@ -105,6 +106,8 @@ export function buildHistorySection(options: SettingsOptions): HTMLElement {
       toggleError.textContent = 'Could not update history settings.';
     } finally {
       toggleSwitch.disabled = false;
+      // Disabling the focused switch drops keyboard focus, so put it back
+      if (hadFocus) toggleSwitch.focus();
     }
   });
 
@@ -206,7 +209,10 @@ function renderClearHistoryDone(flowContainer: HTMLElement): void {
   const done = document.createElement('p');
   done.className = 'settings-history-status';
   done.setAttribute('role', 'status');
+  done.tabIndex = -1;
   done.textContent = 'Payment history cleared.';
 
   flowContainer.appendChild(done);
+  // The confirmation panel that held focus is gone, so focus the result
+  done.focus();
 }

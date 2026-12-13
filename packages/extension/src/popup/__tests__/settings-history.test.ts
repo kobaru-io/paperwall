@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderSettings } from '../screens/settings.js';
 import { clearHistoryCache, loadHistoryCache } from '../history-cache.js';
 
@@ -91,6 +91,10 @@ describe('renderSettings payment history section', () => {
       action: { setBadgeText: vi.fn(), setBadgeBackgroundColor: vi.fn() },
     });
     clearHistoryCache();
+  });
+
+  afterEach(() => {
+    container.remove();
   });
 
   it('renders the Payment History section with the scope of the controls', () => {
@@ -396,6 +400,54 @@ describe('renderSettings payment history section', () => {
       await flush();
 
       expect(clearError()).toBe('Could not clear payment history.');
+    });
+  });
+
+  describe('keyboard focus', () => {
+    it('gives focus back to the switch after the update answers', async () => {
+      const update = deferred<unknown>();
+      handlers['SET_HISTORY_RECORDING'] = () => update.promise;
+      document.body.appendChild(container);
+      renderSettings(container, '0xABC');
+      await flush();
+
+      historySwitch().focus();
+      historySwitch().click();
+      await flush();
+      // Chrome drops focus from a focused button when it becomes disabled
+      historySwitch().blur();
+
+      update.resolve({ success: false, error: 'Unauthorized sender' });
+      await flush();
+
+      expect(document.activeElement).toBe(historySwitch());
+    });
+
+    it('does not move focus to the switch when it did not have it', async () => {
+      document.body.appendChild(container);
+      renderSettings(container, '0xABC');
+      await flush();
+
+      historySwitch().click();
+      await flush();
+
+      expect(historySwitch().disabled).toBe(false);
+      expect(document.activeElement).toBe(document.body);
+    });
+
+    it('moves focus to the cleared message after a successful clear', async () => {
+      document.body.appendChild(container);
+      renderSettings(container, '0xABC');
+
+      clickButton('Clear Payment History');
+      confirmButton().focus();
+      confirmButton().click();
+      await flush();
+
+      const done = document.activeElement;
+      expect(done?.textContent).toBe('Payment history cleared.');
+      expect(done?.getAttribute('tabindex')).toBe('-1');
+      expect(container.contains(done)).toBe(true);
     });
   });
 });
