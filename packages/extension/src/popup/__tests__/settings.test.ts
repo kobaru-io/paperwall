@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderSettings } from '../screens/settings.js';
-import { clearHistoryCache } from '../history-cache.js';
+import { clearHistoryCache, loadHistoryCache } from '../history-cache.js';
 
 describe('renderSettings', () => {
   let container: HTMLElement;
@@ -285,5 +285,37 @@ describe('renderSettings payment history section', () => {
 
     expect(container.querySelector('.settings-history-section .warning-panel')).toBeNull();
     expect(sentOfType('CLEAR_HISTORY')).toHaveLength(0);
+  });
+
+  it('clears history, refreshes the popup cache and notifies the caller on confirm', async () => {
+    await loadHistoryCache();
+    const onHistoryCleared = vi.fn();
+    renderSettings(container, '0xABC', { onHistoryCleared });
+
+    clickButton('Clear Payment History');
+    clickButton('Clear History');
+    await flush();
+
+    expect(sentOfType('CLEAR_HISTORY')).toEqual([{ type: 'CLEAR_HISTORY' }]);
+    expect(onHistoryCleared).toHaveBeenCalledTimes(1);
+    expect(container.textContent).toContain('Payment history cleared.');
+
+    await loadHistoryCache();
+    expect(sentOfType('GET_HISTORY')).toHaveLength(2);
+  });
+
+  it('shows the error and keeps the confirmation when clearing fails', async () => {
+    handlers['CLEAR_HISTORY'] = () => ({ success: false, error: 'Unauthorized sender' });
+    const onHistoryCleared = vi.fn();
+    renderSettings(container, '0xABC', { onHistoryCleared });
+
+    clickButton('Clear Payment History');
+    clickButton('Clear History');
+    await flush();
+
+    const confirmBtn = container.querySelector<HTMLButtonElement>('.settings-history-confirm-btn');
+    expect(confirmBtn?.disabled).toBe(false);
+    expect(container.querySelector('.settings-history-section .warning-panel')?.textContent).toContain('Unauthorized sender');
+    expect(onHistoryCleared).not.toHaveBeenCalled();
   });
 });

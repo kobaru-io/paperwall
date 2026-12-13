@@ -1,9 +1,21 @@
 import { renderUnlock } from './unlock.js';
 import { renderSetup } from './setup.js';
+import { clearHistoryCache } from '../history-cache.js';
+
+// ── Types ─────────────────────────────────────────────────────────
+
+export interface SettingsOptions {
+  /** Called after the service worker confirms the payment history was cleared. */
+  readonly onHistoryCleared?: () => void;
+}
 
 // ── Public API ────────────────────────────────────────────────────
 
-export function renderSettings(container: HTMLElement, address: string): void {
+export function renderSettings(
+  container: HTMLElement,
+  address: string,
+  options: SettingsOptions = {},
+): void {
   container.innerHTML = '';
 
   const heading = document.createElement('h2');
@@ -34,13 +46,13 @@ export function renderSettings(container: HTMLElement, address: string): void {
   });
 
   const importBtn = buildActionButton('Import Private Key', 'btn-secondary', () => {
-    renderDestructiveGate(flowContainer, () => renderImportForm(flowContainer, container));
+    renderDestructiveGate(flowContainer, () => renderImportForm(flowContainer, container, options));
   });
 
   const createNewBtn = buildActionButton('Create New Wallet', 'btn-danger', () => {
     renderDestructiveGate(flowContainer, () => {
       renderSetup(container, (newAddress: string) => {
-        renderSettings(container, newAddress);
+        renderSettings(container, newAddress, options);
       });
     });
   });
@@ -48,7 +60,7 @@ export function renderSettings(container: HTMLElement, address: string): void {
   actionsSection.append(exportBtn, importBtn, createNewBtn, flowContainer);
 
   // Payment history section
-  const historySection = buildHistorySection();
+  const historySection = buildHistorySection(options);
 
   // About section
   const aboutSection = buildAboutSection();
@@ -278,7 +290,11 @@ function renderDestructiveGate(flowContainer: HTMLElement, onProceed: () => void
 
 // ── Import Flow ───────────────────────────────────────────────────
 
-function renderImportForm(flowContainer: HTMLElement, pageContainer: HTMLElement): void {
+function renderImportForm(
+  flowContainer: HTMLElement,
+  pageContainer: HTMLElement,
+  options: SettingsOptions,
+): void {
   flowContainer.innerHTML = '';
 
   const form = document.createElement('form');
@@ -323,7 +339,7 @@ function renderImportForm(flowContainer: HTMLElement, pageContainer: HTMLElement
       // Re-lock: route to unlock screen
       renderUnlock(pageContainer, async () => {
         const updated = await chrome.runtime.sendMessage({ type: 'GET_WALLET_STATE' });
-        renderSettings(pageContainer, updated.address as string);
+        renderSettings(pageContainer, updated.address as string, options);
       });
     } else {
       errorEl.textContent = (response.error as string) ?? 'Import failed.';
@@ -335,7 +351,7 @@ function renderImportForm(flowContainer: HTMLElement, pageContainer: HTMLElement
 
 // ── Payment History Section ───────────────────────────────────────
 
-function buildHistorySection(): HTMLElement {
+function buildHistorySection(options: SettingsOptions): HTMLElement {
   const section = document.createElement('section');
   section.className = 'settings-history-section';
 
@@ -434,7 +450,7 @@ function buildHistorySection(): HTMLElement {
   clearFlow.className = 'settings-flow-container';
 
   const clearBtn = buildActionButton('Clear Payment History', 'btn-danger', () => {
-    renderClearHistoryConfirm(clearFlow);
+    renderClearHistoryConfirm(clearFlow, options);
   });
 
   section.append(heading, intro, scope, toggleWrap, toggleStatus, toggleError, clearBtn, clearFlow);
@@ -444,7 +460,7 @@ function buildHistorySection(): HTMLElement {
   return section;
 }
 
-function renderClearHistoryConfirm(flowContainer: HTMLElement): void {
+function renderClearHistoryConfirm(flowContainer: HTMLElement, options: SettingsOptions): void {
   flowContainer.innerHTML = '';
 
   const panel = document.createElement('div');
@@ -482,8 +498,43 @@ function renderClearHistoryConfirm(flowContainer: HTMLElement): void {
   cancelBtn.textContent = 'Cancel';
   cancelBtn.addEventListener('click', () => { flowContainer.innerHTML = ''; });
 
+  confirmBtn.addEventListener('click', async () => {
+    confirmBtn.disabled = true;
+    confirmBtn.textContent = 'Clearing…';
+    errorEl.textContent = '';
+
+    let error = 'Could not clear payment history.';
+    try {
+      const response = await chrome.runtime.sendMessage({ type: 'CLEAR_HISTORY' });
+      if (response?.success === true) {
+        clearHistoryCache();
+        options.onHistoryCleared?.();
+        renderClearHistoryDone(flowContainer);
+        return;
+      }
+      if (typeof response?.error === 'string') error = response.error;
+    } catch {
+      // Keep the generic error message
+    }
+
+    errorEl.textContent = error;
+    confirmBtn.disabled = false;
+    confirmBtn.textContent = 'Clear History';
+  });
+
   panel.append(icon, title, text, errorEl, confirmBtn, cancelBtn);
   flowContainer.appendChild(panel);
+}
+
+function renderClearHistoryDone(flowContainer: HTMLElement): void {
+  flowContainer.innerHTML = '';
+
+  const done = document.createElement('p');
+  done.className = 'settings-history-status';
+  done.setAttribute('role', 'status');
+  done.textContent = 'Payment history cleared.';
+
+  flowContainer.appendChild(done);
 }
 
 // ── About Section ─────────────────────────────────────────────────
