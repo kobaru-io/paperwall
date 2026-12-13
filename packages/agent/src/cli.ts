@@ -332,7 +332,16 @@ export function buildProgram(): Command {
           return;
         }
         if (error instanceof InvalidStoredBudgetError) {
-          outputError('invalid_budget', error.message, getExitCode('invalid_budget'));
+          // Name the CLI flags that replace the malformed limits (the shared message names JSON keys)
+          const flags = error.invalidKeys.flatMap((key) =>
+            Object.hasOwn(BUDGET_SET_FLAGS, key) ? [BUDGET_SET_FLAGS[key as BudgetLimitKey]] : [],
+          );
+          const message = flags.length > 0
+            ? `${error.message} Pass ${flags.join(', ')} to do so.`
+            : error.message;
+          outputJson({ ok: false, error: 'invalid_budget', message, invalidKeys: error.invalidKeys });
+          process.stderr.write(`[paperwall] Error: ${message}\n`);
+          process.exit(getExitCode('invalid_budget'));
           return;
         }
         handleError(error, 'budget_set_failed', 1);

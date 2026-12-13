@@ -417,9 +417,11 @@ describe('CLI', () => {
       await program.parseAsync(['node', 'test', 'budget', 'set', '--per-request', '0.20']);
 
       expect(logs).toHaveLength(1);
-      const output = JSON.parse(logs[0] as string) as { ok: boolean; error: string; message: string };
+      const output = JSON.parse(logs[0] as string) as { ok: boolean; error: string; message: string; invalidKeys: string[] };
       expect(output.error).toBe('invalid_budget');
       expect(output.message).toContain('dailyMax="0x10"');
+      expect(output.message).toContain('--daily');
+      expect(output.invalidKeys).toEqual(['dailyMax']);
       expect(exitCodes).toEqual([2]);
       expect(JSON.parse(fs.readFileSync(budgetFile(), 'utf-8'))).toEqual({ perRequestMax: '0.10', dailyMax: '0x10' });
     });
@@ -433,9 +435,10 @@ describe('CLI', () => {
       await program.parseAsync(['node', 'test', 'budget', 'set', '--per-request', '0.10', '--daily', '5', '--total', '50']);
 
       expect(logs).toHaveLength(1);
-      const output = JSON.parse(logs[0] as string) as { ok: boolean; error: string; message: string };
+      const output = JSON.parse(logs[0] as string) as { ok: boolean; error: string; message: string; invalidKeys: string[] };
       expect(output.error).toBe('invalid_budget');
       expect(output.message).toContain('budget.json');
+      expect(output.invalidKeys).toEqual(['budget.json']);
       expect(exitCodes).toEqual([2]);
       expect(fs.readFileSync(budgetFile(), 'utf-8')).toBe('{bad');
     });
