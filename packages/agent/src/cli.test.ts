@@ -561,7 +561,8 @@ describe('CLI', () => {
   });
 
   describe('fetch --timeout validation', () => {
-    it.each(['abc', '0', '-1', '1.5', '', '1e3', ' 100', '0x10'])(
+    // Above 2^31 - 1 ms, setTimeout fires immediately (Node clamps it to 1 ms)
+    it.each(['abc', '0', '-1', '1.5', '', '1e3', ' 100', '0x10', '2147483648', '99999999999999999999'])(
       'rejects --timeout %j with invalid_args, exit 1 and no request',
       async (value) => {
         const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('network disabled in tests'));
@@ -579,6 +580,21 @@ describe('CLI', () => {
         expect(fetchSpy).not.toHaveBeenCalled();
       },
     );
+
+    it('accepts the largest setTimeout delay (2147483647 ms)', async () => {
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+        new Response('<html><body>free</body></html>', { status: 200, headers: { 'Content-Type': 'text/html' } }),
+      );
+      const { logs, exitCodes } = captureExit();
+
+      const program = buildProgram();
+      await program.parseAsync(['node', 'test', 'fetch', 'https://example.com/article', '--timeout', '2147483647']);
+
+      const output = JSON.parse(logs[0] as string) as { ok: boolean };
+      expect(output.ok).toBe(true);
+      expect(exitCodes).toEqual([]);
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe('history', () => {

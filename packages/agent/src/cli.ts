@@ -13,6 +13,11 @@ import { VERSION } from './version.js';
 
 import type { WalletFile } from './wallet.js';
 
+// -- Constants ---
+
+/** Largest delay setTimeout honours; above it Node fires the timer after 1 ms. */
+const MAX_TIMEOUT_MS = 2_147_483_647;
+
 // -- Internal Helpers ---
 
 function handleError(
@@ -463,8 +468,8 @@ export function buildProgram(): Command {
         const optimisticFromFlag = command.getOptionValueSource('optimistic') === 'cli'
           ? options.optimistic
           : undefined;
-        if (!/^\d+$/.test(options.timeout) || Number(options.timeout) <= 0) {
-          outputError('invalid_args', `Invalid --timeout "${options.timeout}": expected a positive integer number of milliseconds`, 1);
+        if (!/^\d+$/.test(options.timeout) || Number(options.timeout) <= 0 || Number(options.timeout) > MAX_TIMEOUT_MS) {
+          outputError('invalid_args', `Invalid --timeout "${options.timeout}": expected a positive integer number of milliseconds (at most ${MAX_TIMEOUT_MS})`, 1);
           return;
         }
         const result = await fetchWithPayment(url, {
