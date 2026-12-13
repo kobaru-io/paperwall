@@ -1,9 +1,22 @@
 import { renderUnlock } from './unlock.js';
 import { renderSetup } from './setup.js';
+import { buildActionButton } from '../components/action-button.js';
+import { buildHistorySection } from './settings-history.js';
+
+// ── Types ─────────────────────────────────────────────────────────
+
+export interface SettingsOptions {
+  /** Called after the service worker confirms the payment history was cleared. */
+  readonly onHistoryCleared?: () => void;
+}
 
 // ── Public API ────────────────────────────────────────────────────
 
-export function renderSettings(container: HTMLElement, address: string): void {
+export function renderSettings(
+  container: HTMLElement,
+  address: string,
+  options: SettingsOptions = {},
+): void {
   container.innerHTML = '';
 
   const heading = document.createElement('h2');
@@ -34,23 +47,26 @@ export function renderSettings(container: HTMLElement, address: string): void {
   });
 
   const importBtn = buildActionButton('Import Private Key', 'btn-secondary', () => {
-    renderDestructiveGate(flowContainer, () => renderImportForm(flowContainer, container));
+    renderDestructiveGate(flowContainer, () => renderImportForm(flowContainer, container, options));
   });
 
   const createNewBtn = buildActionButton('Create New Wallet', 'btn-danger', () => {
     renderDestructiveGate(flowContainer, () => {
       renderSetup(container, (newAddress: string) => {
-        renderSettings(container, newAddress);
+        renderSettings(container, newAddress, options);
       });
     });
   });
 
   actionsSection.append(exportBtn, importBtn, createNewBtn, flowContainer);
 
+  // Payment history section
+  const historySection = buildHistorySection(options.onHistoryCleared);
+
   // About section
   const aboutSection = buildAboutSection();
 
-  container.append(heading, addrSection, actionsSection, aboutSection);
+  container.append(heading, addrSection, actionsSection, historySection, aboutSection);
 }
 
 // ── Export Flow ───────────────────────────────────────────────────
@@ -275,7 +291,11 @@ function renderDestructiveGate(flowContainer: HTMLElement, onProceed: () => void
 
 // ── Import Flow ───────────────────────────────────────────────────
 
-function renderImportForm(flowContainer: HTMLElement, pageContainer: HTMLElement): void {
+function renderImportForm(
+  flowContainer: HTMLElement,
+  pageContainer: HTMLElement,
+  options: SettingsOptions,
+): void {
   flowContainer.innerHTML = '';
 
   const form = document.createElement('form');
@@ -320,7 +340,7 @@ function renderImportForm(flowContainer: HTMLElement, pageContainer: HTMLElement
       // Re-lock: route to unlock screen
       renderUnlock(pageContainer, async () => {
         const updated = await chrome.runtime.sendMessage({ type: 'GET_WALLET_STATE' });
-        renderSettings(pageContainer, updated.address as string);
+        renderSettings(pageContainer, updated.address as string, options);
       });
     } else {
       errorEl.textContent = (response.error as string) ?? 'Import failed.';
@@ -389,19 +409,6 @@ function buildAboutSection(): HTMLElement {
 }
 
 // ── Internal Helpers ──────────────────────────────────────────────
-
-function buildActionButton(
-  label: string,
-  variant: string,
-  onClick: () => void,
-): HTMLButtonElement {
-  const btn = document.createElement('button');
-  btn.type = 'button';
-  btn.className = `btn ${variant} settings-action-btn`;
-  btn.textContent = label;
-  btn.addEventListener('click', onClick);
-  return btn;
-}
 
 function buildField(
   form: HTMLFormElement,

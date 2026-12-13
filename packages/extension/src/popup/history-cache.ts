@@ -42,7 +42,8 @@ export async function loadHistoryCache(): Promise<readonly PaymentRecord[]> {
 }
 
 /**
- * Clears the in-memory cache. Used in tests and after wallet import.
+ * Drops the cached records so the next load fetches them again.
+ * Call it whenever stored history may have changed.
  */
 export function clearHistoryCache(): void {
   cache = null;

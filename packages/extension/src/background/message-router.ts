@@ -14,7 +14,14 @@ import {
   type PaymentPayload,
 } from './facilitator.js';
 import { initializePaymentClient, createSignedPayload } from './payment-client.js';
-import { addPayment, getHistory, updatePaymentStatus } from './history.js';
+import {
+  addPayment,
+  clearHistory,
+  getHistory,
+  isHistoryRecordingEnabled,
+  setHistoryRecordingEnabled,
+  updatePaymentStatus,
+} from './history.js';
 import { getAddress } from 'viem';
 import { formatUsdcFromString } from '../shared/format.js';
 import { getExpectedAsset, getAllNetworks } from '../shared/constants.js';
@@ -1020,6 +1027,21 @@ async function handleGetHistory(
   }
 }
 
+async function handleGetHistorySettings(): Promise<MessageResponse> {
+  const recordingEnabled = await isHistoryRecordingEnabled();
+  return { success: true, recordingEnabled };
+}
+
+async function handleSetHistoryRecording(enabled: boolean): Promise<MessageResponse> {
+  await setHistoryRecordingEnabled(enabled);
+  return { success: true, recordingEnabled: enabled };
+}
+
+async function handleClearHistory(): Promise<MessageResponse> {
+  await clearHistory();
+  return { success: true };
+}
+
 // ── Helpers ─────────────────────────────────────────────────────────
 
 function setBadge(tabId: number, text: string, color: string): void {
@@ -1148,7 +1170,7 @@ export function handleMessage(
     'GET_AUTO_PAY_RULES', 'AUTO_PAY_TRUST_SITE', 'AUTO_PAY_REMOVE_SITE',
     'AUTO_PAY_UPDATE_SITE', 'AUTO_PAY_UPDATE_GLOBALS', 'AUTO_PAY_TOGGLE_PAUSE',
     'AUTO_PAY_ADD_DENYLIST', 'AUTO_PAY_REMOVE_DENYLIST', 'AUTO_PAY_INIT_DEFAULTS',
-    'DISMISS_EXPLAINER',
+    'DISMISS_EXPLAINER', 'GET_HISTORY_SETTINGS', 'SET_HISTORY_RECORDING', 'CLEAR_HISTORY',
   ];
   if (sensitiveTypes.includes(type ?? '')) {
     // sender.url starts with the extension scheme (chrome-extension:// on Chrome/Edge,
@@ -1196,6 +1218,17 @@ export function handleMessage(
       }
       case 'GET_HISTORY':
         return handleGetHistory(message);
+      case 'GET_HISTORY_SETTINGS':
+        return handleGetHistorySettings();
+      case 'SET_HISTORY_RECORDING': {
+        const enabled = message['enabled'];
+        if (typeof enabled !== 'boolean') {
+          return { success: false, error: 'Invalid parameters: enabled (boolean) required' };
+        }
+        return handleSetHistoryRecording(enabled);
+      }
+      case 'CLEAR_HISTORY':
+        return handleClearHistory();
       case 'EXPORT_PRIVATE_KEY': {
         const password = message['password'];
         if (typeof password !== 'string' || password.length === 0) {

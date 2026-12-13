@@ -213,7 +213,7 @@ A **TEST** badge appears in the payment history next to transactions that were s
 
 The only data stored:
 - Your wallet address and encrypted private key (locally, on your device)
-- Your payment history (locally, on your device)
+- Your payment history (locally, on your device; you can stop recording it or clear it in Settings)
 - Transaction records (on SKALE blockchain, public but pseudonymous)
 
 Publishers see your wallet address when you pay (like a credit card number), but it's not linked to your name or email.
