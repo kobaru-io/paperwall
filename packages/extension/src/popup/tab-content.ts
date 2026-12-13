@@ -11,7 +11,8 @@ import { renderBudget } from './screens/budget.js';
 /**
  * Returns a function that renders one tab into `content`.
  * It keeps the records shared by the History and Stats tabs and drops them
- * once Settings reports that the payment history was cleared.
+ * once Settings reports that the payment history was cleared. If the reader
+ * moved to History or Stats while the clear was in flight, that tab is redrawn.
  */
 export function createTabContentRenderer(
   content: HTMLElement,
@@ -20,8 +21,15 @@ export function createTabContentRenderer(
   onNavigate: (tab: TabName) => void,
 ): (tab: TabName) => void {
   let records = initialRecords;
+  let activeTab: TabName | undefined;
 
-  return (tab: TabName): void => {
+  function onHistoryCleared(): void {
+    records = [];
+    if (activeTab === 'history' || activeTab === 'stats') renderTab(activeTab);
+  }
+
+  function renderTab(tab: TabName): void {
+    activeTab = tab;
     content.innerHTML = '';
     switch (tab) {
       case 'dashboard':
@@ -37,10 +45,10 @@ export function createTabContentRenderer(
         renderStats(content, records);
         break;
       case 'settings':
-        renderSettings(content, address, {
-          onHistoryCleared: () => { records = []; },
-        });
+        renderSettings(content, address, { onHistoryCleared });
         break;
     }
-  };
+  }
+
+  return renderTab;
 }

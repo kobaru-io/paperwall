@@ -79,6 +79,37 @@ describe('createTabContentRenderer', () => {
     expect(renderStats).toHaveBeenLastCalledWith(content, []);
   });
 
+  describe('when the reader leaves Settings while the clear is in flight', () => {
+    it.each(['history', 'stats'] as const)('redraws the open %s tab without records', (tab) => {
+      const renderTab = createTabContentRenderer(content, '0xABC', records, vi.fn());
+      const render = tab === 'history' ? renderHistoryFull : renderStats;
+
+      renderTab('settings');
+      renderTab(tab);
+      expect(render).toHaveBeenLastCalledWith(content, records);
+      clearHistoryFromSettings();
+
+      expect(render).toHaveBeenCalledTimes(2);
+      expect(render).toHaveBeenLastCalledWith(content, []);
+    });
+
+    it.each(['settings', 'dashboard'] as const)('does not redraw the open %s tab', (tab) => {
+      const renderTab = createTabContentRenderer(content, '0xABC', records, vi.fn());
+
+      renderTab('settings');
+      const onHistoryCleared = vi.mocked(renderSettings).mock.calls.at(-1)?.[2]?.onHistoryCleared;
+      renderTab(tab);
+      vi.clearAllMocks();
+      onHistoryCleared?.();
+
+      expect(onHistoryCleared).toBeDefined();
+      expect(renderSettings).not.toHaveBeenCalled();
+      expect(renderDashboard).not.toHaveBeenCalled();
+      expect(renderHistoryFull).not.toHaveBeenCalled();
+      expect(renderStats).not.toHaveBeenCalled();
+    });
+  });
+
   it('opens the History tab when the dashboard asks to view all payments', () => {
     const onNavigate = vi.fn();
     const renderTab = createTabContentRenderer(content, '0xABC', records, onNavigate);
