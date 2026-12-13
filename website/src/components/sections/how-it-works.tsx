@@ -1,7 +1,7 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { motion, useReducedMotion } from 'motion/react';
+import { motion } from 'motion/react';
 
 const STEPS = [
   { num: 1, titleKey: 'step1Title', descKey: 'step1Desc' },
@@ -11,7 +11,6 @@ const STEPS = [
 
 export default function HowItWorks() {
   const t = useTranslations('howItWorks');
-  const prefersReduced = useReducedMotion();
 
   return (
     <section id="how-it-works" className="bg-[var(--muted)] px-4 py-12 sm:px-6 sm:py-20">
@@ -21,30 +20,23 @@ export default function HowItWorks() {
         </h2>
         <motion.div
           className="grid gap-8 md:grid-cols-3"
-          {...(prefersReduced
-            ? {}
-            : {
-                initial: 'hidden',
-                whileInView: 'visible',
-                viewport: { once: true, margin: '-50px' },
-                variants: {
-                  hidden: {},
-                  visible: { transition: { staggerChildren: 0.2 } },
-                },
-              })}
+          initial="hidden"
+          whileInView="visible"
+          viewport={{ once: true, margin: '-50px' }}
+          variants={{
+            hidden: {},
+            visible: { transition: { staggerChildren: 0.2 } },
+          }}
         >
           {STEPS.map(({ num, titleKey, descKey }, i) => (
             <motion.div
               key={num}
               className="relative flex flex-col items-center text-center"
-              {...(prefersReduced
-                ? {}
-                : {
-                    variants: {
-                      hidden: { opacity: 0, y: 30 },
-                      visible: { opacity: 1, y: 0, transition: { duration: 0.5 } },
-                    },
-                  })}
+              data-reveal=""
+              variants={{
+                hidden: { opacity: 0, y: 30 },
+                visible: { opacity: 1, y: 0, transition: { duration: 0.5 } },
+              }}
             >
               {/* Connector arrow (desktop only, not on last) */}
               {i < STEPS.length - 1 && (

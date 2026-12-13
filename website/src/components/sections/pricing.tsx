@@ -1,21 +1,18 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { motion, useReducedMotion } from 'motion/react';
+import { motion } from 'motion/react';
 
 export default function Pricing() {
   const t = useTranslations('pricing');
-  const prefersReduced = useReducedMotion();
 
-  const anim = (dir: 'left' | 'right') =>
-    prefersReduced
-      ? {}
-      : {
-          initial: { opacity: 0, x: dir === 'left' ? -20 : 20 },
-          whileInView: { opacity: 1, x: 0 },
-          transition: { duration: 0.5 },
-          viewport: { once: true },
-        };
+  const anim = (dir: 'left' | 'right') => ({
+    'data-reveal': '',
+    initial: { opacity: 0, x: dir === 'left' ? -20 : 20 },
+    whileInView: { opacity: 1, x: 0 },
+    transition: { duration: 0.5 },
+    viewport: { once: true },
+  });
 
   return (
     <section id="pricing" className="border-t-4 border-[var(--border)] bg-[var(--muted)] px-4 py-12 sm:px-6 sm:py-20">
@@ -59,12 +56,11 @@ export default function Pricing() {
         {/* Three clarifying notes */}
         <motion.div
           className="grid gap-0 border-2 border-[var(--border)] md:grid-cols-3"
-          {...(prefersReduced ? {} : {
-            initial: { opacity: 0, y: 16 },
-            whileInView: { opacity: 1, y: 0 },
-            transition: { duration: 0.4, delay: 0.2 },
-            viewport: { once: true },
-          })}
+          data-reveal=""
+          initial={{ opacity: 0, y: 16 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.4, delay: 0.2 }}
+          viewport={{ once: true }}
         >
           {[
             { icon: '⚙️', text: t('protocolNote') },

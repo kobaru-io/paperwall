@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { Archivo_Black, Space_Grotesk } from 'next/font/google';
 import { NextIntlClientProvider } from 'next-intl';
+import { MotionConfig } from 'motion/react';
 import { getMessages, getTranslations } from 'next-intl/server';
 import { notFound } from 'next/navigation';
 import { routing } from '@/i18n/routing';
@@ -95,7 +96,9 @@ export default async function LocaleLayout({
           </a>
           <Nav />
           <main id="main-content" className="pt-16 md:pt-24">
-            {children}
+            {/* Honour prefers-reduced-motion in every motion component: transforms
+                and size changes snap instead of animating. */}
+            <MotionConfig reducedMotion="user">{children}</MotionConfig>
           </main>
           <Footer />
         </NextIntlClientProvider>

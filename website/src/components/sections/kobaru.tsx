@@ -1,24 +1,20 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { motion, useReducedMotion } from 'motion/react';
+import { motion } from 'motion/react';
 
 export default function Kobaru() {
   const t = useTranslations('kobaru');
-  const prefersReduced = useReducedMotion();
 
   return (
     <section className="bg-[var(--muted)] px-4 py-12 sm:px-6 sm:py-20">
       <motion.div
         className="mx-auto max-w-3xl text-center"
-        {...(prefersReduced
-          ? {}
-          : {
-              initial: { opacity: 0, y: 20 },
-              whileInView: { opacity: 1, y: 0 },
-              transition: { duration: 0.5 },
-              viewport: { once: true },
-            })}
+        data-reveal=""
+        initial={{ opacity: 0, y: 20 }}
+        whileInView={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.5 }}
+        viewport={{ once: true }}
       >
         <h2 className="mb-6 font-[family-name:var(--font-head)] text-3xl md:text-4xl">
           {t('title')}

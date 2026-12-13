@@ -13,6 +13,17 @@
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+
+  /*
+   * Scroll-reveal sections render server-side with their hidden starting
+   * style (opacity 0, offset). The server can't know the preference, and
+   * motion's reducedMotion="user" only snaps transforms, so show them from
+   * the first paint here. !important beats the inline and animated styles.
+   */
+  [data-reveal] {
+    opacity: 1 !important;
+    transform: none !important;
+  }
 }
 
 html {

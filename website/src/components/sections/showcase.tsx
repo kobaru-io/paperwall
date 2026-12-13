@@ -1,7 +1,7 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { motion, useReducedMotion } from 'motion/react';
+import { motion } from 'motion/react';
 import featuredProjects from '@/data/featured-projects.json';
 
 interface FeaturedProject {
@@ -13,16 +13,14 @@ interface FeaturedProject {
 export default function Showcase() {
   const t = useTranslations('showcase');
   const projects = featuredProjects as readonly FeaturedProject[];
-  const prefersReduced = useReducedMotion();
 
-  const cardAnimation = prefersReduced
-    ? {}
-    : {
-        initial: { opacity: 0, y: 20 },
-        whileInView: { opacity: 1, y: 0 },
-        transition: { duration: 0.5 },
-        viewport: { once: true },
-      };
+  const cardAnimation = {
+    'data-reveal': '',
+    initial: { opacity: 0, y: 20 },
+    whileInView: { opacity: 1, y: 0 },
+    transition: { duration: 0.5 },
+    viewport: { once: true },
+  };
 
   return (
     <section id="showcase" className="px-4 py-12 sm:px-6 sm:py-20">
