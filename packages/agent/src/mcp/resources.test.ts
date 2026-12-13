@@ -9,14 +9,6 @@ vi.mock('../wallet.js', () => ({
   getBalance: vi.fn(),
 }));
 
-vi.mock('../budget.js', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../budget.js')>();
-  return {
-    ...actual,
-    getBudget: vi.fn(),
-  };
-});
-
 vi.mock('../history.js', () => ({
   getTodayTotal: vi.fn(),
   getLifetimeTotal: vi.fn(),
@@ -40,10 +32,21 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createMcpServer } from './index.js';
 import { getAddress, getBalance } from '../wallet.js';
-import { getBudget } from '../budget.js';
 import { getTodayTotal, getLifetimeTotal, getRecent } from '../history.js';
 import { readJsonFile } from '../storage.js';
 import type { HistoryEntry } from '../history.js';
+
+/**
+ * Serve budget.json through the mocked storage.readJsonFile: parsed content,
+ * or an Error to throw (as JSON.parse does for a corrupt file).
+ */
+function mockBudgetFile(content: unknown): void {
+  vi.mocked(readJsonFile).mockImplementation(((filename: string) => {
+    if (filename !== 'budget.json') return null;
+    if (content instanceof Error) throw content;
+    return content;
+  }) as typeof readJsonFile);
+}
 
 describe('wallet-info resource', () => {
   let tmpDir: string;
@@ -59,7 +62,6 @@ describe('wallet-info resource', () => {
     vi.mocked(getTodayTotal).mockReturnValue('0');
     vi.mocked(getLifetimeTotal).mockReturnValue('0');
     vi.mocked(getRecent).mockReturnValue([]);
-    vi.mocked(getBudget).mockReturnValue(null);
     vi.mocked(readJsonFile).mockReturnValue({
       address: '0xWallet',
       networkId: 'eip155:324705682',
@@ -116,7 +118,6 @@ describe('wallet-balance resource', () => {
     vi.mocked(getTodayTotal).mockReturnValue('0');
     vi.mocked(getLifetimeTotal).mockReturnValue('0');
     vi.mocked(getRecent).mockReturnValue([]);
-    vi.mocked(getBudget).mockReturnValue(null);
     vi.mocked(readJsonFile).mockReturnValue(null);
     vi.mocked(getAddress).mockResolvedValue('0xWallet');
 
@@ -198,7 +199,7 @@ describe('budget-status resource', () => {
   });
 
   it('returns configured: false when no budget', async () => {
-    vi.mocked(getBudget).mockReturnValue(null);
+    mockBudgetFile(null);
 
     const result = await client.readResource({ uri: 'paperwall://budget/status' });
     const parsed = JSON.parse(result.contents[0]!.text as string);
@@ -207,7 +208,7 @@ describe('budget-status resource', () => {
   });
 
   it('returns budget status with remaining amounts', async () => {
-    vi.mocked(getBudget).mockReturnValue({ perRequestMax: '0.10', dailyMax: '5.00', totalMax: '50.00' });
+    mockBudgetFile({ perRequestMax: '0.10', dailyMax: '5.00', totalMax: '50.00' });
     vi.mocked(getTodayTotal).mockReturnValue('2300000');
     vi.mocked(getLifetimeTotal).mockReturnValue('15750000');
 
@@ -223,7 +224,7 @@ describe('budget-status resource', () => {
   });
 
   it('returns null remaining when limits not configured', async () => {
-    vi.mocked(getBudget).mockReturnValue({ perRequestMax: '0.10' });
+    mockBudgetFile({ perRequestMax: '0.10' });
     vi.mocked(getTodayTotal).mockReturnValue('0');
     vi.mocked(getLifetimeTotal).mockReturnValue('0');
 
@@ -234,7 +235,7 @@ describe('budget-status resource', () => {
   });
 
   it('clamps remaining to 0.00 when spending exceeds limit', async () => {
-    vi.mocked(getBudget).mockReturnValue({ dailyMax: '5.00', totalMax: '50.00' });
+    mockBudgetFile({ dailyMax: '5.00', totalMax: '50.00' });
     vi.mocked(getTodayTotal).mockReturnValue('5500000'); // spent $5.50 vs $5.00 limit
     vi.mocked(getLifetimeTotal).mockReturnValue('50100000'); // spent $50.10 vs $50.00 limit
 
@@ -249,7 +250,7 @@ describe('budget-status resource', () => {
     [{ dailyMax: 0, totalMax: '+1' }, ['dailyMax', 'totalMax']],
     [{ totalMax: '' }, ['totalMax']],
   ])('reports a malformed stored budget %j as invalid_budget instead of throwing', async (budget, keys) => {
-    vi.mocked(getBudget).mockReturnValue(budget as never);
+    mockBudgetFile(budget);
     vi.mocked(getTodayTotal).mockReturnValue('0');
     vi.mocked(getLifetimeTotal).mockReturnValue('0');
 
@@ -260,6 +261,23 @@ describe('budget-status resource', () => {
     expect(parsed.error).toBe('invalid_budget');
     expect(parsed.invalidKeys).toEqual(keys);
     expect(parsed.remaining).toBeUndefined();
+  });
+
+  it.each([
+    ['unparseable JSON', new SyntaxError('Expected property name or \'}\' in JSON at position 1')],
+    ['0', 0],
+    ['false', false],
+    ['""', ''],
+  ])('reports budget.json containing %s as invalid_budget naming budget.json', async (_label, content) => {
+    mockBudgetFile(content);
+
+    const result = await client.readResource({ uri: 'paperwall://budget/status' });
+    const parsed = JSON.parse(result.contents[0]!.text as string);
+    expect(parsed.configured).toBe(true);
+    expect(parsed.valid).toBe(false);
+    expect(parsed.error).toBe('invalid_budget');
+    expect(parsed.invalidKeys).toEqual(['budget.json']);
+    expect(parsed.message).toContain('budget.json');
   });
 });
 
@@ -275,7 +293,6 @@ describe('payment-history resource', () => {
     fs.mkdirSync(path.join(tmpDir, '.paperwall'), { mode: 0o700 });
 
     vi.mocked(getAddress).mockResolvedValue('0xWallet');
-    vi.mocked(getBudget).mockReturnValue(null);
     vi.mocked(getTodayTotal).mockReturnValue('0');
     vi.mocked(getLifetimeTotal).mockReturnValue('0');
     vi.mocked(readJsonFile).mockReturnValue(null);

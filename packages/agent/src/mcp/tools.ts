@@ -112,7 +112,8 @@ Amounts are in USDC (1 USDC = $1 USD). Typical article costs: $0.01 - $0.10.`,
           };
         }
 
-        return toolError(result.error, result.message, { url });
+        // invalidKeys is only set for "invalid_budget" (JSON.stringify drops it otherwise)
+        return toolError(result.error, result.message, { url, invalidKeys: result.invalidKeys });
       } catch (error: unknown) {
         const message = error instanceof Error ? error.message : String(error);
         log(`fetch_url error: ${message}`);

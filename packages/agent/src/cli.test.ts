@@ -424,6 +424,22 @@ describe('CLI', () => {
       expect(JSON.parse(fs.readFileSync(budgetFile(), 'utf-8'))).toEqual({ perRequestMax: '0.10', dailyMax: '0x10' });
     });
 
+    it('rejects an update over an unparseable budget.json (invalid_budget, exit 2, file untouched)', async () => {
+      fs.mkdirSync(path.join(tmpDir, '.paperwall'), { recursive: true });
+      fs.writeFileSync(budgetFile(), '{bad');
+      const { logs, exitCodes } = captureExit();
+
+      const program = buildProgram();
+      await program.parseAsync(['node', 'test', 'budget', 'set', '--per-request', '0.10', '--daily', '5', '--total', '50']);
+
+      expect(logs).toHaveLength(1);
+      const output = JSON.parse(logs[0] as string) as { ok: boolean; error: string; message: string };
+      expect(output.error).toBe('invalid_budget');
+      expect(output.message).toContain('budget.json');
+      expect(exitCodes).toEqual([2]);
+      expect(fs.readFileSync(budgetFile(), 'utf-8')).toBe('{bad');
+    });
+
     it('replaces a malformed stored limit when the update includes it', async () => {
       writeRawBudget({ perRequestMax: '0.10', dailyMax: '0x10' });
       const { logs, exitCodes } = captureExit();
@@ -476,6 +492,29 @@ describe('CLI', () => {
       expect(output.invalidKeys).toEqual(keys);
       for (const key of keys) expect(output.message).toContain(`${key}=`);
       expect(output.budget).toEqual(budget);
+      expect(exitCodes).toEqual([]);
+      expect(process.exitCode).toBe(2);
+    });
+
+    it.each([
+      ['{bad'],
+      ['0'],
+      ['false'],
+      ['""'],
+    ])('reports budget.json containing %s as invalid_budget naming budget.json (exit 2)', async (content) => {
+      fs.mkdirSync(path.join(tmpDir, '.paperwall'), { recursive: true });
+      fs.writeFileSync(path.join(tmpDir, '.paperwall', 'budget.json'), content);
+      const { logs, exitCodes } = captureExit();
+
+      const program = buildProgram();
+      await program.parseAsync(['node', 'test', 'budget', 'status']);
+
+      expect(logs).toHaveLength(1);
+      const output = JSON.parse(logs[0] as string) as { ok: boolean; error: string; message: string; invalidKeys: string[] };
+      expect(output.ok).toBe(false);
+      expect(output.error).toBe('invalid_budget');
+      expect(output.invalidKeys).toEqual(['budget.json']);
+      expect(output.message).toContain('budget.json');
       expect(exitCodes).toEqual([]);
       expect(process.exitCode).toBe(2);
     });

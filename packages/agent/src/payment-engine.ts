@@ -16,7 +16,7 @@ import type { AcceptedPayment } from './meta-tag.js';
 import { getSupported, settle } from './facilitator.js';
 import { submitPayment } from './publisher-client.js';
 import { resolvePrivateKey, getBalance } from './wallet.js';
-import { checkBudget, smallestToUsdc, isValidUsdcAmount, USDC_AMOUNT_FORMAT_HINT, getBudget, findInvalidBudgetEntries, describeInvalidBudget } from './budget.js';
+import { checkBudget, smallestToUsdc, isValidUsdcAmount, USDC_AMOUNT_FORMAT_HINT, describeInvalidBudget } from './budget.js';
 import type { BudgetCheckResult } from './budget.js';
 import { appendPayment } from './history.js';
 import { acquireLock } from './storage.js';
@@ -483,16 +483,18 @@ function buildBudgetDeclined(
   let message: string;
 
   if (reason === 'invalid_budget') {
-    log(`Budget check: DECLINED (invalid_budget: ${(budgetCheck.invalidKeys ?? []).join(', ')})`);
+    const invalid = budgetCheck.invalid ?? [];
+    const invalidKeys = invalid.map((entry) => entry.key);
+    log(`Budget check: DECLINED (invalid_budget: ${invalidKeys.join(', ')})`);
     return {
       ok: false,
       error: 'invalid_budget',
-      message: describeStoredBudgetProblem(budgetCheck.invalidKeys ?? []),
+      message: describeInvalidBudget(invalid),
       url,
       requestedAmount: amount,
       requestedAmountFormatted: smallestToUsdc(amount),
       budgetReason: 'invalid_budget',
-      invalidKeys: budgetCheck.invalidKeys ?? [],
+      invalidKeys,
     };
   }
 
@@ -521,20 +523,6 @@ function buildBudgetDeclined(
     requestedAmountFormatted: smallestToUsdc(amount),
     budgetReason: budgetCheck.reason,
   };
-}
-
-/**
- * Describe the stored budget problem behind an "invalid_budget" decline,
- * re-reading budget.json so the message can show the offending values.
- */
-function describeStoredBudgetProblem(invalidKeys: readonly string[]): string {
-  try {
-    const entries = findInvalidBudgetEntries(getBudget());
-    if (entries.length > 0) return describeInvalidBudget(entries);
-  } catch {
-    // Unreadable file: fall through to the key-only description
-  }
-  return describeInvalidBudget(invalidKeys.map((key) => ({ key, value: undefined })));
 }
 
 /**

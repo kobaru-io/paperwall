@@ -13,7 +13,6 @@ vi.mock('../budget.js', async (importOriginal) => {
   return {
     ...actual,
     setBudget: vi.fn(),
-    getBudget: vi.fn(),
     getTodayTotal: vi.fn().mockReturnValue('0'),
     getLifetimeTotal: vi.fn().mockReturnValue('0'),
   };

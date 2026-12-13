@@ -5,7 +5,7 @@ import * as os from 'node:os';
 
 import {
   setBudget,
-  getBudget,
+  readStoredBudget,
   checkBudget,
   usdcToSmallest,
   smallestToUsdc,
@@ -143,7 +143,7 @@ describe('budget', () => {
     ])('rejects invalid limits %j without writing budget.json', (partial) => {
       setBudget({ dailyMax: '5.00' });
       expect(() => setBudget(partial)).toThrow(/Invalid \w+Max/);
-      expect(getBudget()).toEqual({ dailyMax: '5.00' });
+      expect(readStoredBudget().raw).toEqual({ dailyMax: '5.00' });
     });
 
     it('throws InvalidBudgetAmountError naming the first invalid key in limit order', () => {
@@ -171,7 +171,7 @@ describe('budget', () => {
       expect((thrown as InvalidStoredBudgetError).invalidKeys).toEqual(['dailyMax']);
       expect((thrown as Error).message).toContain('dailyMax="0x10"');
       // Nothing written
-      expect(getBudget()).toEqual({ perRequestMax: '0.10', dailyMax: '0x10' });
+      expect(readStoredBudget().raw).toEqual({ perRequestMax: '0.10', dailyMax: '0x10' });
     });
 
     it('replaces a malformed stored limit when the update includes it', () => {
@@ -184,9 +184,18 @@ describe('budget', () => {
       expect(() => setBudget({ dailyMax: '5.00' })).toThrow(InvalidStoredBudgetError);
     });
 
-    it('reports an unparseable budget.json clearly', () => {
+    it('rejects an update over an unparseable budget.json as invalid_budget, leaving the file alone', () => {
       writeRawBudget('{ not json');
-      expect(() => setBudget({ dailyMax: '5.00' })).toThrow(/Cannot read budget\.json/);
+      let thrown: unknown;
+      try {
+        setBudget({ perRequestMax: '0.10', dailyMax: '5.00', totalMax: '50.00' });
+      } catch (error: unknown) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(InvalidStoredBudgetError);
+      expect((thrown as InvalidStoredBudgetError).invalidKeys).toEqual(['budget.json']);
+      expect((thrown as Error).message).toContain('budget.json');
+      expect(fs.readFileSync(path.join(tmpDir, '.paperwall', 'budget.json'), 'utf-8')).toBe('{ not json');
     });
 
     it('accepts 0 as a limit', () => {
@@ -212,7 +221,7 @@ describe('budget', () => {
 
     it('should persist to disk', () => {
       setBudget({ perRequestMax: '1.00', dailyMax: '5.00', totalMax: '50.00' });
-      const stored = getBudget();
+      const stored = readStoredBudget().raw;
       expect(stored).toEqual({
         perRequestMax: '1.00',
         dailyMax: '5.00',
@@ -221,19 +230,38 @@ describe('budget', () => {
     });
   });
 
-  describe('getBudget', () => {
-    it('should return null when no budget configured', () => {
-      expect(getBudget()).toBeNull();
+  describe('readStoredBudget', () => {
+    it('returns no budget and no invalid entries when budget.json is absent', () => {
+      expect(readStoredBudget()).toEqual({ raw: null, budget: null, invalid: [] });
     });
 
-    it('should return budget config after set', () => {
+    it('returns the validated budget after set', () => {
       setBudget({ perRequestMax: '1.00', dailyMax: '5.00', totalMax: '50.00' });
-      const budget = getBudget();
-      expect(budget).toEqual({
-        perRequestMax: '1.00',
-        dailyMax: '5.00',
-        totalMax: '50.00',
+      const expected = { perRequestMax: '1.00', dailyMax: '5.00', totalMax: '50.00' };
+      expect(readStoredBudget()).toEqual({ raw: expected, budget: expected, invalid: [] });
+    });
+
+    it('reports malformed limits and withholds the budget', () => {
+      writeRawBudget({ perRequestMax: '1.00', dailyMax: 0 });
+      expect(readStoredBudget()).toEqual({
+        raw: { perRequestMax: '1.00', dailyMax: 0 },
+        budget: null,
+        invalid: [{ key: 'dailyMax', value: 0 }],
       });
+    });
+
+    it('reports an unparseable budget.json as the budget.json entry instead of throwing', () => {
+      writeRawBudget('{bad');
+      const stored = readStoredBudget();
+      expect(stored.budget).toBeNull();
+      expect(stored.invalid.map((entry) => entry.key)).toEqual(['budget.json']);
+    });
+
+    it.each([[0], [false], ['']])('reports a falsy non-object budget.json %j as the budget.json entry', (content) => {
+      writeRawBudget(JSON.stringify(content));
+      const stored = readStoredBudget();
+      expect(stored.budget).toBeNull();
+      expect(stored.invalid).toEqual([{ key: 'budget.json', value: content }]);
     });
   });
 
@@ -461,29 +489,31 @@ describe('budget', () => {
     ])('%s=%j declines with invalid_budget naming the key', (key, value) => {
       writeRawBudget({ [key]: value });
       const result = checkBudget('1'); // 0.000001 USDC: below any sane limit
-      expect(result).toEqual({ allowed: false, reason: 'invalid_budget', invalidKeys: [key] });
+      expect(result).toEqual({ allowed: false, reason: 'invalid_budget', invalid: [{ key, value }] });
     });
 
     it('declines even when a valid maxPrice is given', () => {
       writeRawBudget({ perRequestMax: '1.00', dailyMax: '0x10' });
       const result = checkBudget('1', '0.05');
       expect(result.reason).toBe('invalid_budget');
-      expect(result.invalidKeys).toEqual(['dailyMax']);
+      expect(result.invalid).toEqual([{ key: 'dailyMax', value: '0x10' }]);
     });
 
     it('lists every malformed key', () => {
       writeRawBudget({ perRequestMax: '0x10', dailyMax: '5.00', totalMax: 0 });
-      expect(checkBudget('1').invalidKeys).toEqual(['perRequestMax', 'totalMax']);
+      expect(checkBudget('1').invalid?.map((entry) => entry.key)).toEqual(['perRequestMax', 'totalMax']);
     });
 
     it('declines when budget.json is not an object', () => {
       writeRawBudget([1, 2]);
-      expect(checkBudget('1')).toEqual({ allowed: false, reason: 'invalid_budget', invalidKeys: ['budget.json'] });
+      expect(checkBudget('1')).toEqual({ allowed: false, reason: 'invalid_budget', invalid: [{ key: 'budget.json', value: [1, 2] }] });
     });
 
     it('declines when budget.json is not valid JSON', () => {
       writeRawBudget('{ "dailyMax": ');
-      expect(checkBudget('1')).toEqual({ allowed: false, reason: 'invalid_budget', invalidKeys: ['budget.json'] });
+      const result = checkBudget('1');
+      expect(result.reason).toBe('invalid_budget');
+      expect(result.invalid?.map((entry) => entry.key)).toEqual(['budget.json']);
     });
 
     it('still enforces a valid stored "0" limit', () => {

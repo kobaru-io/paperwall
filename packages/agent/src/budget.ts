@@ -19,7 +19,7 @@ export interface BudgetCheckResult {
   readonly limit?: string;
   readonly spent?: string;
   /** Stored limits that are present but malformed (only with reason "invalid_budget"). */
-  readonly invalidKeys?: readonly string[];
+  readonly invalid?: readonly InvalidBudgetEntry[];
 }
 
 /** A stored budget limit that is present but not a valid USDC amount string. */
@@ -34,6 +34,22 @@ export const BUDGET_LIMIT_KEYS: readonly BudgetLimitKey[] = ['perRequestMax', 'd
 
 /** Pseudo-key used when budget.json as a whole is unusable (unparseable or not an object). */
 export const BUDGET_FILE_KEY = BUDGET_FILENAME;
+
+/** budget.json as read from disk, with its malformed entries. */
+export interface StoredBudget {
+  /**
+   * Parsed content as stored (unvalidated): null when the file is absent or
+   * cannot be read/parsed. For display only; use `budget` for amounts.
+   */
+  readonly raw: unknown;
+  /** The stored limits, only when budget.json exists and is fully valid; otherwise null. */
+  readonly budget: BudgetConfig | null;
+  /**
+   * Present-but-malformed limits. A single BUDGET_FILE_KEY entry when the file
+   * cannot be read/parsed or is not a JSON object. Empty when there is no file.
+   */
+  readonly invalid: readonly InvalidBudgetEntry[];
+}
 
 /** A limit key budget.json may contain. */
 export type BudgetLimitKey = keyof BudgetConfig;
@@ -187,15 +203,9 @@ export function setBudget(partial: Partial<BudgetConfig>): BudgetConfig {
     }
   }
 
-  let existing: unknown;
-  try {
-    existing = readJsonFile<unknown>(BUDGET_FILENAME);
-  } catch (error: unknown) {
-    const reason = error instanceof Error ? error.message : String(error);
-    throw new Error(`Cannot read ${BUDGET_FILENAME} (${reason}); fix or delete it, then set the budget again.`);
-  }
+  const stored = readStoredBudget();
   const updates = filterUndefined(partial);
-  const keptInvalid = findInvalidBudgetEntries(existing).filter(
+  const keptInvalid = stored.invalid.filter(
     (entry) => !Object.hasOwn(updates, entry.key),
   );
   if (keptInvalid.length > 0) {
@@ -208,8 +218,9 @@ export function setBudget(partial: Partial<BudgetConfig>): BudgetConfig {
     );
   }
 
+  // Only invalid limits that this update replaces remain, so the stored object is safe to merge
   const merged: BudgetConfig = {
-    ...((existing as BudgetConfig | null) ?? {}),
+    ...((stored.raw as BudgetConfig | null) ?? {}),
     ...updates,
   };
 
@@ -218,12 +229,21 @@ export function setBudget(partial: Partial<BudgetConfig>): BudgetConfig {
 }
 
 /**
- * Get the stored budget config, or null if not configured.
- * The values are returned as stored (unvalidated): check them with
- * findInvalidBudgetEntries before converting them to amounts.
+ * Read budget.json without throwing: a file that cannot be read or parsed is
+ * reported as a BUDGET_FILE_KEY invalid entry (same as a non-object budget),
+ * so every caller fails closed with "invalid_budget" instead of crashing.
  */
-export function getBudget(): BudgetConfig | null {
-  return readJsonFile<BudgetConfig>(BUDGET_FILENAME);
+export function readStoredBudget(): StoredBudget {
+  let raw: unknown;
+  try {
+    raw = readJsonFile<unknown>(BUDGET_FILENAME) ?? null;
+  } catch {
+    return { raw: null, budget: null, invalid: [{ key: BUDGET_FILE_KEY, value: undefined }] };
+  }
+  const invalid = findInvalidBudgetEntries(raw);
+  // Validated: no invalid entries means raw is null or an object whose present limits are valid amounts
+  const budget = invalid.length === 0 ? (raw as BudgetConfig | null) : null;
+  return { raw, budget, invalid };
 }
 
 /**
@@ -235,18 +255,10 @@ export function getBudget(): BudgetConfig | null {
  * given), because the configured limits cannot be enforced.
  */
 export function checkBudget(amountSmallest: string, maxPrice?: string): BudgetCheckResult {
-  let stored: unknown;
-  try {
-    stored = readJsonFile<unknown>(BUDGET_FILENAME);
-  } catch {
-    return { allowed: false, reason: 'invalid_budget', invalidKeys: [BUDGET_FILE_KEY] };
-  }
-  const invalid = findInvalidBudgetEntries(stored);
+  const { budget, invalid } = readStoredBudget();
   if (invalid.length > 0) {
-    return { allowed: false, reason: 'invalid_budget', invalidKeys: invalid.map((entry) => entry.key) };
+    return { allowed: false, reason: 'invalid_budget', invalid };
   }
-  // Validated above: every present limit is a valid amount string
-  const budget = stored as BudgetConfig | null;
   const amount = BigInt(amountSmallest);
 
   // If no budget configured: require maxPrice as a fallback

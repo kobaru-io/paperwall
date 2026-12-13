@@ -2,7 +2,7 @@ import { Command } from 'commander';
 import { createWallet, importWallet, getAddress, getBalance, getKeyStorage, migrateToKeychain, migrateToFile } from './wallet.js';
 import { EncryptionModeDetector } from './modes.js';
 import type { EncryptionModeName } from './modes.js';
-import { setBudget, getBudget, smallestToUsdc, usdcToSmallest, USDC_AMOUNT_FORMAT_HINT, findInvalidBudgetEntries, describeInvalidBudget, InvalidStoredBudgetError, InvalidBudgetAmountError } from './budget.js';
+import { setBudget, readStoredBudget, smallestToUsdc, usdcToSmallest, USDC_AMOUNT_FORMAT_HINT, describeInvalidBudget, InvalidStoredBudgetError, InvalidBudgetAmountError } from './budget.js';
 import type { BudgetConfig, BudgetLimitKey } from './budget.js';
 import { getRecent, getSpendingTotals } from './history.js';
 import { readJsonFile } from './storage.js';
@@ -344,9 +344,9 @@ export function buildProgram(): Command {
     .description('Show budget status and spending summary')
     .action(() => {
       try {
-        const budgetConfig = getBudget();
+        const { raw, budget: budgetConfig, invalid } = readStoredBudget();
 
-        if (!budgetConfig) {
+        if (budgetConfig === null && invalid.length === 0) {
           outputJson({
             ok: false,
             error: 'no_budget',
@@ -360,16 +360,16 @@ export function buildProgram(): Command {
         const todayUsdc = smallestToUsdc(totals.today);
         const totalUsdc = smallestToUsdc(totals.lifetime);
 
-        // A malformed stored limit blocks every payment (fail closed): report it
-        // instead of computing "remaining" from a value that cannot be trusted.
-        const invalid = findInvalidBudgetEntries(budgetConfig);
-        if (invalid.length > 0) {
+        // budget.json exists but is unreadable, not an object (0, false, "", [] ...)
+        // or has a malformed limit: every payment is blocked (fail closed), so
+        // report it instead of computing "remaining" from it.
+        if (budgetConfig === null) {
           outputJson({
             ok: false,
             error: 'invalid_budget',
             message: describeInvalidBudget(invalid),
             invalidKeys: invalid.map((entry) => entry.key),
-            budget: budgetConfig,
+            budget: raw,
             spent: {
               today: todayUsdc,
               total: totalUsdc,

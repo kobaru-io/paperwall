@@ -1,6 +1,6 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { getAddress, getBalance } from '../wallet.js';
-import { getBudget, smallestToUsdc, usdcToSmallest, findInvalidBudgetEntries, describeInvalidBudget } from '../budget.js';
+import { readStoredBudget, smallestToUsdc, usdcToSmallest, describeInvalidBudget } from '../budget.js';
 import { getTodayTotal, getLifetimeTotal, getRecent } from '../history.js';
 import { getNetwork } from '../networks.js';
 import { readJsonFile } from '../storage.js';
@@ -126,9 +126,9 @@ function registerBudgetStatus(server: McpServer): void {
       mimeType: 'application/json',
     },
     async () => {
-      const budget = getBudget();
+      const { budget, invalid } = readStoredBudget();
 
-      if (!budget) {
+      if (budget === null && invalid.length === 0) {
         return {
           contents: [{
             uri: 'paperwall://budget/status',
@@ -146,9 +146,9 @@ function registerBudgetStatus(server: McpServer): void {
       const todayUsdc = smallestToUsdc(todaySmallest);
       const lifetimeUsdc = smallestToUsdc(lifetimeSmallest);
 
-      // A malformed stored limit blocks every payment: report it, don't compute "remaining"
-      const invalid = findInvalidBudgetEntries(budget);
-      if (invalid.length > 0) {
+      // budget.json exists but is unreadable, not an object or has a malformed
+      // limit: every payment is blocked, so report it, don't compute "remaining"
+      if (budget === null) {
         return {
           contents: [{
             uri: 'paperwall://budget/status',

@@ -1,5 +1,5 @@
 import { fetchWithPayment } from '../payment-engine.js';
-import { getBudget, smallestToUsdc, isValidUsdcAmount } from '../budget.js';
+import { readStoredBudget, smallestToUsdc, isValidUsdcAmount } from '../budget.js';
 import { getTodayTotal, getLifetimeTotal } from '../history.js';
 import { createReceipt, appendReceipt } from './receipt-manager.js';
 import { recordAgentRequest } from './agent-registry.js';
@@ -35,6 +35,8 @@ interface OrchestrateFailure {
   readonly ok: false;
   readonly error: string;
   readonly message: string;
+  /** Malformed stored budget entries (only with error "invalid_budget"). */
+  readonly invalidKeys?: readonly string[];
   readonly receipt: Receipt;
 }
 
@@ -163,6 +165,7 @@ export async function orchestrateFetch(
     ok: false,
     error: result.error,
     message: result.message,
+    invalidKeys: 'invalidKeys' in result ? result.invalidKeys : undefined,
     receipt,
   };
 }
@@ -172,7 +175,10 @@ function buildAuthorizationContext(
   authorizedAt: string,
   authTtl: number,
 ): Omit<AuthorizationContext, 'requestedAmount'> {
-  const budget = getBudget();
+  // An unreadable or malformed budget.json yields no usable limits (budget is
+  // null); fetchWithPayment then refuses any payment with "invalid_budget",
+  // while free content still loads.
+  const { budget } = readStoredBudget();
   const dailySpent = smallestToUsdc(getTodayTotal());
   const totalSpent = smallestToUsdc(getLifetimeTotal());
 
@@ -186,13 +192,13 @@ function buildAuthorizationContext(
   // is rejected by fetchWithPayment, so no per-request limit was authorized.
   const perRequestLimit =
     maxPrice === undefined || maxPrice === ''
-      ? validLimitOrNull(budget?.perRequestMax)
+      ? budget?.perRequestMax ?? null
       : validLimitOrNull(maxPrice);
 
   return {
     perRequestLimit,
-    dailyLimit: validLimitOrNull(budget?.dailyMax),
-    totalLimit: validLimitOrNull(budget?.totalMax),
+    dailyLimit: budget?.dailyMax ?? null,
+    totalLimit: budget?.totalMax ?? null,
     dailySpent,
     totalSpent,
     authorizedAt,
@@ -201,11 +207,10 @@ function buildAuthorizationContext(
 }
 
 /**
- * Return the value if it is a valid USDC amount string, otherwise null
- * (budget.json values are unvalidated and may be malformed or non-strings).
+ * Return the maxPrice if it is a valid USDC amount string, otherwise null.
  */
-function validLimitOrNull(value: unknown): string | null {
-  return typeof value === 'string' && isValidUsdcAmount(value) ? value : null;
+function validLimitOrNull(value: string): string | null {
+  return isValidUsdcAmount(value) ? value : null;
 }
 
 function mapErrorToLimit(

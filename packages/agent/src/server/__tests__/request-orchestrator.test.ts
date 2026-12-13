@@ -7,11 +7,10 @@ vi.mock('../../payment-engine.js', () => ({
 
 vi.mock('../../budget.js', async (importOriginal) => ({
   isValidUsdcAmount: (await importOriginal<typeof import('../../budget.js')>()).isValidUsdcAmount,
-  getBudget: vi.fn(() => ({
-    perRequestMax: '0.10',
-    dailyMax: '5.00',
-    totalMax: '50.00',
-  })),
+  readStoredBudget: vi.fn(() => {
+    const budget = { perRequestMax: '0.10', dailyMax: '5.00', totalMax: '50.00' };
+    return { raw: budget, budget, invalid: [] };
+  }),
   smallestToUsdc: vi.fn((v: string) => {
     const n = BigInt(v);
     const whole = n / 1000000n;
@@ -46,7 +45,7 @@ vi.mock('../receipt-manager.js', () => ({
 import { orchestrateFetch } from '../request-orchestrator.js';
 import { fetchWithPayment } from '../../payment-engine.js';
 import { appendReceipt, createReceipt } from '../receipt-manager.js';
-import { getBudget } from '../../budget.js';
+import { readStoredBudget } from '../../budget.js';
 
 const mockFetch = vi.mocked(fetchWithPayment);
 
@@ -236,8 +235,13 @@ describe('orchestrateFetch', () => {
       expect(recordedAuthorization()['perRequestLimit']).toBe('0.05');
     });
 
-    it('records malformed stored limits as null', async () => {
-      vi.mocked(getBudget).mockReturnValueOnce({ perRequestMax: '0x10', dailyMax: 0, totalMax: '' } as never);
+    it('records no stored limits when the stored budget is invalid', async () => {
+      const raw = { perRequestMax: '0.10', dailyMax: 0, totalMax: '' };
+      vi.mocked(readStoredBudget).mockReturnValueOnce({
+        raw,
+        budget: null,
+        invalid: [{ key: 'dailyMax', value: 0 }, { key: 'totalMax', value: '' }],
+      });
       mockFetch.mockResolvedValueOnce({
         ok: true, url: 'https://example.com/free', content: 'ok', contentType: 'text/plain', payment: null,
       } as never);
