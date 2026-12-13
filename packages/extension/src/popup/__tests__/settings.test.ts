@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderSettings } from '../screens/settings.js';
+import { clearHistoryCache } from '../history-cache.js';
 
 describe('renderSettings', () => {
   let container: HTMLElement;
@@ -128,5 +129,115 @@ describe('renderSettings', () => {
     form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
 
     expect(container.textContent).toContain('Passwords do not match.');
+  });
+});
+
+describe('renderSettings payment history section', () => {
+  type Handler = (message: Record<string, unknown>) => unknown;
+
+  let container: HTMLElement;
+  let sent: Array<Record<string, unknown>>;
+  let handlers: Record<string, Handler>;
+
+  function flush(): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, 0));
+  }
+
+  function sentOfType(type: string): Array<Record<string, unknown>> {
+    return sent.filter((message) => message['type'] === type);
+  }
+
+  function historySwitch(): HTMLButtonElement {
+    const el = container.querySelector<HTMLButtonElement>('.settings-history-switch');
+    if (!el) throw new Error('history switch not rendered');
+    return el;
+  }
+
+  function clickButton(label: string): void {
+    const button = Array.from(container.querySelectorAll('button')).find(
+      (b) => b.textContent === label,
+    );
+    if (!button) throw new Error(`button "${label}" not rendered`);
+    button.click();
+  }
+
+  beforeEach(() => {
+    container = document.createElement('div');
+    sent = [];
+    handlers = {
+      GET_HISTORY_SETTINGS: () => ({ success: true, recordingEnabled: true }),
+      SET_HISTORY_RECORDING: (message) => ({ success: true, recordingEnabled: message['enabled'] }),
+      CLEAR_HISTORY: () => ({ success: true }),
+      GET_HISTORY: () => ({ success: true, records: [] }),
+    };
+    vi.stubGlobal('chrome', {
+      runtime: {
+        sendMessage: vi.fn(async (message: Record<string, unknown>) => {
+          sent.push(message);
+          const handler = handlers[message['type'] as string];
+          return handler ? handler(message) : { success: false, error: 'unexpected message' };
+        }),
+        id: 'test-id',
+        getManifest: vi.fn(() => ({ version: '0.1.0', name: 'Paperwall' })),
+        getURL: vi.fn((p: string) => `chrome-extension://test-id/${p}`),
+      },
+      storage: { local: { get: vi.fn(), set: vi.fn() }, session: { get: vi.fn(), set: vi.fn() } },
+      tabs: { sendMessage: vi.fn(), create: vi.fn() },
+      action: { setBadgeText: vi.fn(), setBadgeBackgroundColor: vi.fn() },
+    });
+    clearHistoryCache();
+  });
+
+  it('renders the Payment History section with the scope of the controls', () => {
+    renderSettings(container, '0xABC');
+
+    const section = container.querySelector('.settings-history-section');
+    expect(section?.querySelector('.settings-section-heading')?.textContent).toBe('Payment History');
+    const text = section?.textContent ?? '';
+    expect(text).toContain('public blockchain records');
+    expect(text).toContain('payment facilitator');
+    expect(text).toContain('spending counters');
+    expect(text).toContain('already in progress');
+  });
+
+  it('places the history section between the wallet actions and About', () => {
+    renderSettings(container, '0xABC');
+
+    const sections = Array.from(container.querySelectorAll('section')).map((s) => s.className);
+    expect(sections).toEqual([
+      'settings-address-section',
+      'settings-actions-section',
+      'settings-history-section',
+      'settings-about-section',
+    ]);
+  });
+
+  it('shows the switch on when recording is enabled', async () => {
+    renderSettings(container, '0xABC');
+    await flush();
+
+    expect(sentOfType('GET_HISTORY_SETTINGS')).toHaveLength(1);
+    expect(historySwitch().getAttribute('aria-checked')).toBe('true');
+    expect(historySwitch().disabled).toBe(false);
+  });
+
+  it('shows the switch off when recording is disabled', async () => {
+    handlers['GET_HISTORY_SETTINGS'] = () => ({ success: true, recordingEnabled: false });
+
+    renderSettings(container, '0xABC');
+    await flush();
+
+    expect(historySwitch().getAttribute('aria-checked')).toBe('false');
+    expect(container.textContent).toContain('Recording is off');
+  });
+
+  it('keeps the switch disabled when the setting cannot be loaded', async () => {
+    handlers['GET_HISTORY_SETTINGS'] = () => ({ success: false, error: 'Unauthorized sender' });
+
+    renderSettings(container, '0xABC');
+    await flush();
+
+    expect(historySwitch().disabled).toBe(true);
+    expect(container.textContent).toContain('Could not load history settings.');
   });
 });

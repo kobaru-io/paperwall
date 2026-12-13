@@ -47,10 +47,13 @@ export function renderSettings(container: HTMLElement, address: string): void {
 
   actionsSection.append(exportBtn, importBtn, createNewBtn, flowContainer);
 
+  // Payment history section
+  const historySection = buildHistorySection();
+
   // About section
   const aboutSection = buildAboutSection();
 
-  container.append(heading, addrSection, actionsSection, aboutSection);
+  container.append(heading, addrSection, actionsSection, historySection, aboutSection);
 }
 
 // ── Export Flow ───────────────────────────────────────────────────
@@ -328,6 +331,85 @@ function renderImportForm(flowContainer: HTMLElement, pageContainer: HTMLElement
       submitBtn.textContent = 'Import Wallet';
     }
   });
+}
+
+// ── Payment History Section ───────────────────────────────────────
+
+function buildHistorySection(): HTMLElement {
+  const section = document.createElement('section');
+  section.className = 'settings-history-section';
+
+  const heading = document.createElement('h3');
+  heading.className = 'settings-section-heading';
+  heading.textContent = 'Payment History';
+
+  const intro = document.createElement('p');
+  intro.className = 'settings-history-text';
+  intro.textContent =
+    'Paperwall saves a list of your payments, including the page URLs, on this device. ' +
+    'The History and Stats tabs are built from it.';
+
+  const scope = document.createElement('p');
+  scope.className = 'settings-history-text';
+  scope.textContent =
+    'These controls only change that local list and the spending charts built from it. ' +
+    'They do not change public blockchain records, records kept by the payment facilitator, ' +
+    'your wallet, trusted sites, budget limits or spending counters, ' +
+    'or the temporary data needed to finish a payment that is already in progress.';
+
+  const toggleWrap = document.createElement('div');
+  toggleWrap.className = 'budget-toggle-wrap settings-history-toggle';
+
+  const toggleLabel = document.createElement('span');
+  toggleLabel.className = 'budget-toggle-label';
+  toggleLabel.textContent = 'Record new payments';
+
+  const toggleSwitch = document.createElement('button');
+  toggleSwitch.type = 'button';
+  toggleSwitch.className = 'budget-toggle-switch settings-history-switch';
+  toggleSwitch.setAttribute('role', 'switch');
+  toggleSwitch.setAttribute('aria-checked', 'true');
+  toggleSwitch.setAttribute('aria-label', 'Record new payments in history');
+  toggleSwitch.disabled = true;
+
+  toggleWrap.append(toggleLabel, toggleSwitch);
+
+  const toggleStatus = document.createElement('p');
+  toggleStatus.className = 'settings-history-status';
+  toggleStatus.setAttribute('role', 'status');
+  toggleStatus.setAttribute('aria-live', 'polite');
+
+  const toggleError = document.createElement('p');
+  toggleError.className = 'field-error settings-history-error';
+  toggleError.setAttribute('role', 'alert');
+  toggleError.setAttribute('aria-live', 'polite');
+
+  function applyRecordingState(enabled: boolean): void {
+    toggleSwitch.setAttribute('aria-checked', String(enabled));
+    toggleStatus.textContent = enabled
+      ? 'New payments are saved to your history.'
+      : 'Recording is off. New payments are not saved to your history.';
+  }
+
+  async function loadRecordingState(): Promise<void> {
+    try {
+      const response = await chrome.runtime.sendMessage({ type: 'GET_HISTORY_SETTINGS' });
+      if (response?.success === true && typeof response.recordingEnabled === 'boolean') {
+        applyRecordingState(response.recordingEnabled);
+        toggleSwitch.disabled = false;
+        return;
+      }
+    } catch {
+      // Fall through to the error message below
+    }
+    toggleError.textContent = 'Could not load history settings.';
+  }
+
+  section.append(heading, intro, scope, toggleWrap, toggleStatus, toggleError);
+
+  void loadRecordingState();
+
+  return section;
 }
 
 // ── About Section ─────────────────────────────────────────────────
