@@ -5,6 +5,7 @@
 // read-modify-write cycles cannot overwrite each other.
 
 const STORAGE_KEY = 'paymentHistory';
+const RECORDING_KEY = 'historyRecordingEnabled';
 const MAX_RECORDS = 1000;
 
 // ── Types ────────────────────────────────────────────────────────
@@ -44,10 +45,13 @@ function enqueueWrite<T>(task: () => Promise<T>): Promise<T> {
 /**
  * Adds a payment record to the beginning of the history.
  * Caps total records at 1000 (oldest dropped).
+ * Does nothing when the reader has turned history recording off.
  */
 export function addPayment(record: PaymentRecord): Promise<void> {
   return enqueueWrite(async () => {
-    const data = await chrome.storage.local.get(STORAGE_KEY);
+    const data = await chrome.storage.local.get([STORAGE_KEY, RECORDING_KEY]);
+    if (data[RECORDING_KEY] === false) return;
+
     const existing = (data[STORAGE_KEY] as PaymentRecord[] | undefined) ?? [];
     const updated = [record, ...existing].slice(0, MAX_RECORDS);
 
@@ -86,6 +90,21 @@ export function updatePaymentStatus(
  */
 export function clearHistory(): Promise<void> {
   return enqueueWrite(() => chrome.storage.local.remove(STORAGE_KEY));
+}
+
+/**
+ * Returns whether new payments are recorded. Defaults to true when unset.
+ */
+export async function isHistoryRecordingEnabled(): Promise<boolean> {
+  const data = await chrome.storage.local.get(RECORDING_KEY);
+  return data[RECORDING_KEY] !== false;
+}
+
+/**
+ * Turns recording of future payments on or off. Existing records are kept.
+ */
+export function setHistoryRecordingEnabled(enabled: boolean): Promise<void> {
+  return enqueueWrite(() => chrome.storage.local.set({ [RECORDING_KEY]: enabled }));
 }
 
 /**

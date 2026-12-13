@@ -15,6 +15,8 @@ import {
   addPayment,
   clearHistory,
   getHistory,
+  isHistoryRecordingEnabled,
+  setHistoryRecordingEnabled,
   updatePaymentStatus,
   type PaymentRecord,
 } from '../src/background/history.js';
@@ -304,6 +306,51 @@ describe('history', () => {
 
       expect('paymentHistory' in localStorageMock._getStore()).toBe(false);
       expect(localStorageMock.set).not.toHaveBeenCalledWith({ paymentHistory: [] });
+    });
+  });
+
+  describe('history recording setting', () => {
+    it('is enabled by default', async () => {
+      expect(await isHistoryRecordingEnabled()).toBe(true);
+    });
+
+    it('skips new records while recording is off', async () => {
+      await setHistoryRecordingEnabled(false);
+
+      await addPayment(makeRecord({ requestId: 'not-saved' }));
+
+      expect(await isHistoryRecordingEnabled()).toBe(false);
+      expect(await getHistory()).toEqual([]);
+      expect('paymentHistory' in localStorageMock._getStore()).toBe(false);
+    });
+
+    it('keeps existing records when recording is turned off', async () => {
+      await addPayment(makeRecord({ requestId: 'kept' }));
+
+      await setHistoryRecordingEnabled(false);
+
+      const history = await getHistory();
+      expect(history.map((r) => r.requestId)).toEqual(['kept']);
+    });
+
+    it('records again after recording is turned back on', async () => {
+      await setHistoryRecordingEnabled(false);
+      await addPayment(makeRecord({ requestId: 'skipped' }));
+      await setHistoryRecordingEnabled(true);
+      await addPayment(makeRecord({ requestId: 'saved' }));
+
+      const history = await getHistory();
+      expect(history.map((r) => r.requestId)).toEqual(['saved']);
+    });
+
+    it('still updates a record that was saved before recording was turned off', async () => {
+      await addPayment(makeRecord({ requestId: 'in-flight', status: 'pending', txHash: '' }));
+      await setHistoryRecordingEnabled(false);
+
+      await updatePaymentStatus('in-flight', 'confirmed', { txHash: '0xabc' });
+
+      const history = await getHistory();
+      expect(history[0]!.status).toBe('confirmed');
     });
   });
 });
