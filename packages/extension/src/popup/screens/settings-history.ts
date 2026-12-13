@@ -109,7 +109,7 @@ export function buildHistorySection(options: SettingsOptions): HTMLElement {
   clearFlow.className = 'settings-flow-container';
 
   const clearBtn = buildActionButton('Clear Payment History', 'btn-danger', () => {
-    renderClearHistoryConfirm(clearFlow, options);
+    renderClearHistoryConfirm(clearFlow, clearBtn, options);
   });
 
   section.append(heading, intro, scope, toggleWrap, toggleStatus, toggleError, clearBtn, clearFlow);
@@ -121,7 +121,11 @@ export function buildHistorySection(options: SettingsOptions): HTMLElement {
 
 // ── Clear History Flow ────────────────────────────────────────────
 
-function renderClearHistoryConfirm(flowContainer: HTMLElement, options: SettingsOptions): void {
+function renderClearHistoryConfirm(
+  flowContainer: HTMLElement,
+  clearBtn: HTMLButtonElement,
+  options: SettingsOptions,
+): void {
   flowContainer.innerHTML = '';
 
   const panel = document.createElement('div');
@@ -159,9 +163,15 @@ function renderClearHistoryConfirm(flowContainer: HTMLElement, options: Settings
   cancelBtn.textContent = 'Cancel';
   cancelBtn.addEventListener('click', () => { flowContainer.innerHTML = ''; });
 
+  function setBusy(busy: boolean): void {
+    confirmBtn.disabled = busy;
+    cancelBtn.disabled = busy;
+    clearBtn.disabled = busy;
+    confirmBtn.textContent = busy ? 'Clearing…' : 'Clear History';
+  }
+
   confirmBtn.addEventListener('click', async () => {
-    confirmBtn.disabled = true;
-    confirmBtn.textContent = 'Clearing…';
+    setBusy(true);
     errorEl.textContent = '';
 
     let error = 'Could not clear payment history.';
@@ -170,6 +180,7 @@ function renderClearHistoryConfirm(flowContainer: HTMLElement, options: Settings
       if (response?.success === true) {
         clearHistoryCache();
         options.onHistoryCleared?.();
+        clearBtn.disabled = false;
         renderClearHistoryDone(flowContainer);
         return;
       }
@@ -179,8 +190,7 @@ function renderClearHistoryConfirm(flowContainer: HTMLElement, options: Settings
     }
 
     errorEl.textContent = error;
-    confirmBtn.disabled = false;
-    confirmBtn.textContent = 'Clear History';
+    setBusy(false);
   });
 
   panel.append(icon, title, text, errorEl, confirmBtn, cancelBtn);

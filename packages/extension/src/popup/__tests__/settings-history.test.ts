@@ -48,12 +48,16 @@ describe('renderSettings payment history section', () => {
     return container.querySelector('.settings-history-section .warning-panel .field-error')?.textContent ?? '';
   }
 
-  function clickButton(label: string): void {
+  function findButton(label: string): HTMLButtonElement {
     const button = Array.from(container.querySelectorAll('button')).find(
       (b) => b.textContent === label,
     );
     if (!button) throw new Error(`button "${label}" not rendered`);
-    button.click();
+    return button;
+  }
+
+  function clickButton(label: string): void {
+    findButton(label).click();
   }
 
   beforeEach(() => {
@@ -248,6 +252,8 @@ describe('renderSettings payment history section', () => {
 
       expect(confirmButton().disabled).toBe(true);
       expect(confirmButton().textContent).toBe('Clearing…');
+      expect(findButton('Cancel').disabled).toBe(true);
+      expect(findButton('Clear Payment History').disabled).toBe(true);
       expect(onHistoryCleared).not.toHaveBeenCalled();
 
       clear.resolve({ success: true });
@@ -255,6 +261,31 @@ describe('renderSettings payment history section', () => {
 
       expect(onHistoryCleared).toHaveBeenCalledTimes(1);
       expect(container.textContent).toContain('Payment history cleared.');
+      expect(findButton('Clear Payment History').disabled).toBe(false);
+    });
+
+    it('ignores Cancel and Clear Payment History until the clear answers', async () => {
+      const clear = deferred<unknown>();
+      handlers['CLEAR_HISTORY'] = () => clear.promise;
+      renderSettings(container, '0xABC');
+
+      clickButton('Clear Payment History');
+      clickButton('Clear History');
+      await flush();
+      const panel = container.querySelector('.settings-history-section .warning-panel');
+
+      clickButton('Cancel');
+      clickButton('Clear Payment History');
+
+      expect(container.querySelector('.settings-history-section .warning-panel')).toBe(panel);
+      expect(confirmButton().textContent).toBe('Clearing…');
+
+      clear.resolve({ success: false, error: 'Disk full' });
+      await flush();
+
+      expect(clearError()).toBe('Disk full');
+      expect(findButton('Cancel').disabled).toBe(false);
+      expect(findButton('Clear Payment History').disabled).toBe(false);
     });
   });
 
@@ -298,6 +329,8 @@ describe('renderSettings payment history section', () => {
       expect(clearError()).toBe('Could not clear payment history.');
       expect(confirmButton().disabled).toBe(false);
       expect(confirmButton().textContent).toBe('Clear History');
+      expect(findButton('Cancel').disabled).toBe(false);
+      expect(findButton('Clear Payment History').disabled).toBe(false);
       expect(onHistoryCleared).not.toHaveBeenCalled();
     });
   });
