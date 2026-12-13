@@ -1,9 +1,11 @@
+import { AgentEvent } from '@a2a-js/sdk/server';
 import type {
   AgentExecutor,
   RequestContext,
   ExecutionEventBus,
 } from '@a2a-js/sdk/server';
-import type { Message, Task, TaskState } from '@a2a-js/sdk';
+import { Role, TaskState } from '@a2a-js/sdk';
+import type { Message, Part, Task } from '@a2a-js/sdk';
 import { orchestrateFetch } from './request-orchestrator.js';
 
 export interface PaperwallExecutorOptions {
@@ -24,12 +26,12 @@ export class PaperwallExecutor implements AgentExecutor {
     const params = extractParams(context.userMessage);
 
     if (!params.url) {
-      this.publishTask(context, eventBus, 'failed', {
-        kind: 'message',
-        messageId: crypto.randomUUID(),
-        role: 'agent',
-        parts: [{ kind: 'text', text: 'Error: url parameter is required' }],
-      });
+      this.publishTask(
+        context,
+        eventBus,
+        TaskState.TASK_STATE_FAILED,
+        agentMessage([textPart('Error: url parameter is required')]),
+      );
       return;
     }
 
@@ -59,33 +61,30 @@ export class PaperwallExecutor implements AgentExecutor {
             receipt: result.receipt,
           };
 
-      const responseMsg: Message = {
-        kind: 'message',
-        messageId: crypto.randomUUID(),
-        role: 'agent',
-        parts: [
-          { kind: 'data', data: responseData },
-          {
-            kind: 'text',
-            text: result.ok
-              ? `Successfully fetched ${params.url}${result.payment ? ` (paid ${result.payment.amountFormatted} USDC)` : ' (free)'}`
-              : `Failed to fetch ${params.url}: ${result.message}`,
-          },
-        ],
-      };
+      const responseMsg = agentMessage([
+        dataPart(responseData),
+        textPart(
+          result.ok
+            ? `Successfully fetched ${params.url}${result.payment ? ` (paid ${result.payment.amountFormatted} USDC)` : ' (free)'}`
+            : `Failed to fetch ${params.url}: ${result.message}`,
+        ),
+      ]);
 
-      this.publishTask(context, eventBus, 'completed', responseMsg);
+      this.publishTask(
+        context,
+        eventBus,
+        TaskState.TASK_STATE_COMPLETED,
+        responseMsg,
+      );
     } catch (error: unknown) {
       const message =
         error instanceof Error ? error.message : String(error);
-      this.publishTask(context, eventBus, 'failed', {
-        kind: 'message',
-        messageId: crypto.randomUUID(),
-        role: 'agent',
-        parts: [
-          { kind: 'text', text: `Internal error: ${message}` },
-        ],
-      });
+      this.publishTask(
+        context,
+        eventBus,
+        TaskState.TASK_STATE_FAILED,
+        agentMessage([textPart(`Internal error: ${message}`)]),
+      );
     }
   }
 
@@ -98,7 +97,6 @@ export class PaperwallExecutor implements AgentExecutor {
     responseMsg: Message,
   ): void {
     const task: Task = {
-      kind: 'task',
       id: context.taskId,
       contextId: context.contextId,
       status: {
@@ -106,9 +104,11 @@ export class PaperwallExecutor implements AgentExecutor {
         message: responseMsg,
         timestamp: new Date().toISOString(),
       },
+      artifacts: [],
       history: [responseMsg],
+      metadata: undefined,
     };
-    eventBus.publish(task);
+    eventBus.publish(AgentEvent.task(task));
     eventBus.finished();
   }
 
@@ -127,8 +127,13 @@ function extractParams(message: Message): {
 } {
   // Try data part first (structured input)
   for (const part of message.parts) {
-    if (part.kind === 'data' && part.data != null && typeof part.data === 'object') {
-      const data = part.data as Record<string, unknown>;
+    const content = part.content;
+    if (
+      content?.$case === 'data' &&
+      content.value != null &&
+      typeof content.value === 'object'
+    ) {
+      const data = content.value as Record<string, unknown>;
       return {
         url: typeof data['url'] === 'string' ? data['url'] : null,
         maxPrice:
@@ -143,8 +148,8 @@ function extractParams(message: Message): {
 
   // Fallback: extract URL from text part
   for (const part of message.parts) {
-    if (part.kind === 'text') {
-      const urlMatch = part.text.match(/https?:\/\/[^\s]+/);
+    if (part.content?.$case === 'text') {
+      const urlMatch = part.content.value.match(/https?:\/\/[^\s]+/);
       if (urlMatch) {
         return { url: urlMatch[0], maxPrice: undefined, agentId: null };
       }
@@ -152,4 +157,37 @@ function extractParams(message: Message): {
   }
 
   return { url: null, maxPrice: undefined, agentId: null };
+}
+
+// v0.3 clients never saw contextId/taskId on agent messages; the compat
+// layer omits empty strings, so leave them empty to keep that shape.
+function agentMessage(parts: Part[]): Message {
+  return {
+    messageId: crypto.randomUUID(),
+    contextId: '',
+    taskId: '',
+    role: Role.ROLE_AGENT,
+    parts,
+    metadata: undefined,
+    extensions: [],
+    referenceTaskIds: [],
+  };
+}
+
+function textPart(text: string): Part {
+  return {
+    content: { $case: 'text', value: text },
+    metadata: undefined,
+    filename: '',
+    mediaType: '',
+  };
+}
+
+function dataPart(data: Record<string, unknown>): Part {
+  return {
+    content: { $case: 'data', value: data },
+    metadata: undefined,
+    filename: '',
+    mediaType: '',
+  };
 }

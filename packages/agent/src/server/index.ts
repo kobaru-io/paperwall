@@ -1,6 +1,7 @@
 import express from 'express';
 import type { Request, Response, NextFunction } from 'express';
 import type { Server } from 'node:http';
+import { A2A_VERSION_HEADER } from '@a2a-js/sdk';
 import {
   DefaultRequestHandler,
   InMemoryTaskStore,
@@ -10,7 +11,7 @@ import {
   jsonRpcHandler,
   UserBuilder,
 } from '@a2a-js/sdk/server/express';
-import { buildAgentCard } from './agent-card.js';
+import { buildAgentCard, buildLegacyAgentCard } from './agent-card.js';
 import { PaperwallExecutor } from './executor.js';
 import { checkAccess } from './access-gate.js';
 import { listReceipts } from './receipt-manager.js';
@@ -45,10 +46,12 @@ export async function createServer(
 
   // A2A protocol setup
   const displayHost = host === '0.0.0.0' ? 'localhost' : host;
-  const agentCard = buildAgentCard({
+  const cardOptions = {
     url: `http://${displayHost}:${options.port}`,
     networks: options.networks,
-  });
+  };
+  const agentCard = buildAgentCard(cardOptions);
+  const legacyAgentCard = buildLegacyAgentCard(cardOptions);
 
   // Access gate middleware for protected routes
   const accessKeys = options.accessKeys ?? [];
@@ -70,9 +73,20 @@ export async function createServer(
   const taskStore = new InMemoryTaskStore();
   const handler = new DefaultRequestHandler(agentCard, taskStore, executor);
 
-  // Agent card is public (discovery endpoint)
+  // Agent card is public (discovery endpoint). A2A v0.3 clients send no
+  // A2A-Version header (spec default 0.3) and get the card we have always
+  // published; v1.0 clients get the SDK's v1.0 card.
   app.use(
     '/.well-known/agent-card.json',
+    (req: Request, res: Response, next: NextFunction): void => {
+      const requested = req.header(A2A_VERSION_HEADER);
+      if (req.method === 'GET' && (!requested || requested.startsWith('0.'))) {
+        res.append('Vary', A2A_VERSION_HEADER);
+        res.json(legacyAgentCard);
+        return;
+      }
+      next();
+    },
     agentCardHandler({ agentCardProvider: handler }),
   );
 
@@ -95,6 +109,9 @@ export async function createServer(
     jsonRpcHandler({
       requestHandler: handler,
       userBuilder: UserBuilder.noAuthentication,
+      // Requests without an A2A-Version header are A2A v0.3 (`message/send`,
+      // `kind` discriminators): keep serving them alongside v1.0.
+      legacyCompat: { enabled: true },
     }),
   );
 
