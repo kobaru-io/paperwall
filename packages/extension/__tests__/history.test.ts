@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createStorageMock } from './helpers/storage-mock.js';
 
 // ── Chrome Storage Mock ────────────────────────────────────────────
@@ -11,7 +11,46 @@ vi.stubGlobal('chrome', {
   },
 });
 
-import { addPayment, getHistory, updatePaymentStatus, type PaymentRecord } from '../src/background/history.js';
+import {
+  addPayment,
+  clearHistory,
+  getHistory,
+  updatePaymentStatus,
+  type PaymentRecord,
+} from '../src/background/history.js';
+
+// ── Interleaving Helpers ───────────────────────────────────────────
+
+const heldGetReleases: Array<() => void> = [];
+
+interface HeldGet {
+  /** Resolves once the paused write has read storage. */
+  readonly reached: Promise<void>;
+  /** Lets the paused write continue to its write step. */
+  readonly release: () => void;
+}
+
+/**
+ * Makes the next chrome.storage.local.get call read the store immediately
+ * but return that snapshot only after release() runs. This reproduces a
+ * write paused between its read and its write.
+ */
+function holdNextGet(): HeldGet {
+  let release: () => void = () => undefined;
+  let markReached: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const reached = new Promise<void>((resolve) => { markReached = resolve; });
+  heldGetReleases.push(release);
+  const realGet = localStorageMock.get.getMockImplementation();
+  if (!realGet) throw new Error('storage mock get has no implementation');
+  localStorageMock.get.mockImplementationOnce(async (keys?: string | string[] | null) => {
+    const snapshot = await realGet(keys);
+    markReached();
+    await gate;
+    return snapshot;
+  });
+  return { reached, release };
+}
 
 // ── Tests ──────────────────────────────────────────────────────────
 
@@ -19,6 +58,10 @@ describe('history', () => {
   beforeEach(() => {
     localStorageMock._reset();
     vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    for (const release of heldGetReleases.splice(0)) release();
   });
 
   function makeRecord(overrides?: Partial<PaymentRecord>): PaymentRecord {
@@ -198,6 +241,57 @@ describe('history', () => {
 
       const records = localStorageMock._getStore()['paymentHistory'] as PaymentRecord[];
       expect(records.map((r) => r.requestId)).toEqual(['kept']);
+    });
+  });
+
+  describe('clearHistory', () => {
+    it('removes only the paymentHistory key', async () => {
+      await localStorageMock.set({
+        wallet: { address: '0xabc', encryptedKey: 'k', keySalt: 's', keyIv: 'i' },
+        autoPayRules: { dailySpentRaw: '150000', monthlySpentRaw: '900000', sites: {} },
+        historyRecordingEnabled: true,
+      });
+      await addPayment(makeRecord());
+      await addPayment(makeRecord());
+
+      await clearHistory();
+
+      const store = localStorageMock._getStore();
+      expect('paymentHistory' in store).toBe(false);
+      expect(store['wallet']).toEqual({ address: '0xabc', encryptedKey: 'k', keySalt: 's', keyIv: 'i' });
+      expect(store['autoPayRules']).toEqual({ dailySpentRaw: '150000', monthlySpentRaw: '900000', sites: {} });
+      expect(store['historyRecordingEnabled']).toBe(true);
+      expect(localStorageMock.remove).toHaveBeenCalledWith('paymentHistory');
+      expect(localStorageMock.clear).not.toHaveBeenCalled();
+    });
+
+    it('stays cleared when a pending status update was mid-write', async () => {
+      await addPayment(makeRecord({ requestId: 'in-flight', status: 'pending', txHash: '' }));
+
+      const held = holdNextGet();
+      const update = updatePaymentStatus('in-flight', 'confirmed', { txHash: '0xabc', settledAt: 1 });
+      await held.reached;
+      const clear = clearHistory();
+      held.release();
+      await Promise.all([update, clear]);
+
+      expect('paymentHistory' in localStorageMock._getStore()).toBe(false);
+      expect(await getHistory()).toEqual([]);
+    });
+
+    it('keeps a payment added after the clear', async () => {
+      await addPayment(makeRecord({ requestId: 'old' }));
+
+      const held = holdNextGet();
+      const addRacing = addPayment(makeRecord({ requestId: 'racing' }));
+      await held.reached;
+      const clear = clearHistory();
+      const addAfterClear = addPayment(makeRecord({ requestId: 'after-clear' }));
+      held.release();
+      await Promise.all([addRacing, clear, addAfterClear]);
+
+      const records = localStorageMock._getStore()['paymentHistory'] as PaymentRecord[];
+      expect(records.map((r) => r.requestId)).toEqual(['after-clear']);
     });
   });
 });

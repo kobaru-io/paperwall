@@ -78,6 +78,14 @@ export function updatePaymentStatus(
 }
 
 /**
+ * Deletes every saved payment record. Only the history key is removed:
+ * wallet, auto-pay rules and budget counters are left untouched.
+ */
+export function clearHistory(): Promise<void> {
+  return enqueueWrite(() => chrome.storage.local.remove(STORAGE_KEY));
+}
+
+/**
  * Retrieves payment history with pagination.
  * @param limit Maximum number of records to return (default 10).
  * @param offset Number of records to skip from the beginning (default 0).
