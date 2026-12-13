@@ -410,7 +410,7 @@ paperwall fetch <url> [--max-price <amount>] [--network <caip2>] [--timeout <ms>
 Fetches a URL and automatically handles payment if the page is paywalled.
 
 **Arguments:**
-- `<url>` -- The URL to fetch (required)
+- `<url>` -- The URL to fetch (required). Must be an absolute `http://` or `https://` URL; anything else fails with `invalid_url` (exit code 1) without making a request.
 
 **Options:**
 - `--max-price <amount>` -- Maximum USDC to pay for this request (e.g., `0.05`). Overrides per-request budget limit if more restrictive. Required if no budget is configured. Uses the same amount format as `budget set`; a malformed value fails with `invalid_max_price` (exit code 1) before any request is made.

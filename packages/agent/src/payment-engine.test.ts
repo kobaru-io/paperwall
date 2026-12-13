@@ -345,6 +345,35 @@ describe('fetchWithPayment', () => {
     },
   );
 
+  it.each(['not-a-url', '/relative/path', 'ftp://example.com', 'file:///etc/passwd', 'javascript:alert(1)'])(
+    'should reject non-http(s) URL %j before any network request',
+    async (url) => {
+      const fetchSpy = vi.fn();
+      globalThis.fetch = fetchSpy;
+
+      const result = await fetchWithPayment(url, { optimistic: false });
+
+      expect(result.ok).toBe(false);
+      if (result.ok) throw new Error('Expected not ok');
+      expect(result.error).toBe('invalid_url');
+      expect(fetchSpy).not.toHaveBeenCalled();
+    },
+  );
+
+  it('should clear the request timeout when the initial fetch rejects', async () => {
+    vi.useFakeTimers();
+    try {
+      globalThis.fetch = vi.fn().mockRejectedValueOnce(new TypeError('fetch failed'));
+
+      const result = await fetchWithPayment('https://example.com/down', { timeout: 60_000, optimistic: false });
+
+      expect(result.ok).toBe(false);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('should return error when initial fetch fails', async () => {
     globalThis.fetch = vi.fn().mockRejectedValueOnce(new Error('ECONNREFUSED'));
 

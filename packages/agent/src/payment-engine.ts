@@ -119,14 +119,19 @@ export async function fetchWithPayment(
     };
   }
 
+  // Step 0b: Only absolute http(s) URLs can be fetched
+  const urlError = validateFetchUrl(url);
+  if (urlError) {
+    return { ok: false, error: 'invalid_url', message: urlError, url };
+  }
+
   // Step 1: Make the initial fetch to detect what we're dealing with
   log(`Fetching ${url}...`);
   let response: Response;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeout);
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeout);
     response = await fetch(url, { signal: controller.signal });
-    clearTimeout(timer);
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : String(error);
     const errorCode = message.includes('aborted') ? 'timeout' : 'network_error';
@@ -136,6 +141,9 @@ export async function fetchWithPayment(
       message: `Failed to fetch: ${message}`,
       url,
     };
+  } finally {
+    // Always clear: a pending timer keeps the CLI process alive until it fires
+    clearTimeout(timer);
   }
 
   // Step 2: If HTTP 402, handle via @x402/fetch flow
@@ -422,6 +430,22 @@ async function resolvePaymentNetwork(
       payTo: selected.payTo,
     },
   };
+}
+
+/**
+ * Return an error message if the URL is not an absolute http(s) URL, or null if it is.
+ */
+function validateFetchUrl(url: string): string | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return `Invalid URL "${url}": expected an absolute http:// or https:// URL`;
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return `Unsupported URL scheme "${parsed.protocol}" in "${url}": only http:// and https:// are supported`;
+  }
+  return null;
 }
 
 /**
