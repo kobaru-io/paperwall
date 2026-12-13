@@ -5,7 +5,7 @@ import confirm from '@inquirer/confirm';
 import { existsSync } from 'node:fs';
 import { createWallet, importWallet, getKeyStorage } from './wallet.js';
 import { detectKeychainAvailability } from './keychain.js';
-import { setBudget, usdcToSmallest } from './budget.js';
+import { setBudget, isValidUsdcAmount, USDC_AMOUNT_FORMAT_HINT } from './budget.js';
 import { readJsonFile } from './storage.js';
 import { getConfigPaths, getMcpCommand } from './setup/platform.js';
 import { writeMcpConfig, writeCodexConfig, writeOpenCodeConfig, writeInstructionsBlock, installSkill, printManualConfig } from './setup/config-writers.js';
@@ -272,10 +272,8 @@ async function setupBudget(): Promise<void> {
 
   const partial: Record<string, string> = {};
   for (const [key, value] of entries) {
-    try {
-      usdcToSmallest(value);
-    } catch {
-      console.error(`  Invalid amount "${value}" — must be a number (e.g. 0.10). Skipping budget.`);
+    if (!isValidUsdcAmount(value)) {
+      console.error(`  Invalid amount "${value}" — ${USDC_AMOUNT_FORMAT_HINT}. Skipping budget.`);
       return;
     }
     partial[key] = value;

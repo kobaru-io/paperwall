@@ -345,6 +345,8 @@ Sets one or more spending limits. All amounts are in USDC. You must provide at l
 
 The command merges new limits with your existing config -- you can update one limit without resetting the others.
 
+Amounts must be plain decimals with at most 6 decimal places (USDC precision), such as `0`, `0.05` or `50.00`. Negative numbers, scientific notation (`1e2`), hex, `Infinity`, surrounding whitespace, empty strings and extra decimals (`0.0000001`) are rejected with an `invalid_args` JSON error and exit code 1, and `budget.json` is left unchanged. A limit of `0` is valid and blocks every paid request for that scope.
+
 **Output:**
 ```json
 {
@@ -411,7 +413,7 @@ Fetches a URL and automatically handles payment if the page is paywalled.
 - `<url>` -- The URL to fetch (required)
 
 **Options:**
-- `--max-price <amount>` -- Maximum USDC to pay for this request (e.g., `0.05`). Overrides per-request budget limit if more restrictive. Required if no budget is configured.
+- `--max-price <amount>` -- Maximum USDC to pay for this request (e.g., `0.05`). Overrides per-request budget limit if more restrictive. Required if no budget is configured. Uses the same amount format as `budget set`; a malformed value fails with `invalid_max_price` (exit code 1) before any request is made.
 - `--network <caip2>` -- Force a specific blockchain network
 - `--timeout <ms>` -- Request timeout in milliseconds (default: `30000`)
 
@@ -488,7 +490,7 @@ paperwall history [--last <count>]
 Shows recent payment history. History is stored as append-only JSONL at `~/.paperwall/history.jsonl`.
 
 **Options:**
-- `--last <count>` -- Number of recent entries to show (default: `20`)
+- `--last <count>` -- Number of recent entries to show (default: `20`). Must be a non-negative integer; anything else fails with `invalid_args` (exit code 1).
 
 **Output:**
 ```json

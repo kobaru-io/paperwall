@@ -2,7 +2,8 @@ import { Command } from 'commander';
 import { createWallet, importWallet, getAddress, getBalance, getKeyStorage, migrateToKeychain, migrateToFile } from './wallet.js';
 import { EncryptionModeDetector } from './modes.js';
 import type { EncryptionModeName } from './modes.js';
-import { setBudget, getBudget, smallestToUsdc, usdcToSmallest } from './budget.js';
+import { setBudget, getBudget, smallestToUsdc, usdcToSmallest, isValidUsdcAmount, USDC_AMOUNT_FORMAT_HINT } from './budget.js';
+import type { BudgetConfig } from './budget.js';
 import { getRecent, getSpendingTotals } from './history.js';
 import { readJsonFile } from './storage.js';
 import { outputJson, outputError } from './output.js';
@@ -300,16 +301,21 @@ export function buildProgram(): Command {
     .option('--total <amount>', 'Lifetime max USDC')
     .action((options: { perRequest?: string; daily?: string; total?: string }) => {
       try {
+        const limits: ReadonlyArray<readonly [flag: string, key: keyof BudgetConfig, value: string | undefined]> = [
+          ['--per-request', 'perRequestMax', options.perRequest],
+          ['--daily', 'dailyMax', options.daily],
+          ['--total', 'totalMax', options.total],
+        ];
         const partial: Record<string, string> = {};
 
-        if (options.perRequest) {
-          partial['perRequestMax'] = options.perRequest;
-        }
-        if (options.daily) {
-          partial['dailyMax'] = options.daily;
-        }
-        if (options.total) {
-          partial['totalMax'] = options.total;
+        // Validate every provided limit before writing anything to budget.json
+        for (const [flag, key, value] of limits) {
+          if (value === undefined) continue;
+          if (!isValidUsdcAmount(value)) {
+            outputError('invalid_args', `Invalid ${flag} amount "${value}": ${USDC_AMOUNT_FORMAT_HINT}`, 1);
+            return;
+          }
+          partial[key] = value;
         }
 
         if (Object.keys(partial).length === 0) {
@@ -386,7 +392,11 @@ export function buildProgram(): Command {
     .option('--last <count>', 'Show only last N entries', '20')
     .action((options: { last: string }) => {
       try {
-        const count = parseInt(options.last, 10);
+        if (!/^\d+$/.test(options.last)) {
+          outputError('invalid_args', `Invalid --last count "${options.last}": expected a non-negative integer`, 1);
+          return;
+        }
+        const count = Number(options.last);
         const totals = getSpendingTotals();
         const entries = getRecent(count);
 

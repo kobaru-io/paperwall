@@ -19,6 +19,28 @@ export interface BudgetCheckResult {
 }
 
 /**
+ * Plain decimal USDC amount: digits, optionally followed by a dot and 1-6
+ * fractional digits. Rejects signs, whitespace, exponents ("1e2"), hex
+ * ("0x10"), "Infinity"/"NaN" and more precision than USDC can represent.
+ */
+const USDC_AMOUNT_PATTERN = new RegExp(`^\\d+(\\.\\d{1,${USDC_DECIMALS}})?$`);
+
+/**
+ * Check that a user-supplied USDC amount (budget limit or max price) is a
+ * non-negative decimal that converts exactly to the smallest unit.
+ * "0" is valid and means "allow no paid requests".
+ */
+export function isValidUsdcAmount(value: string): boolean {
+  return USDC_AMOUNT_PATTERN.test(value);
+}
+
+/**
+ * Human-readable description of the accepted amount format, for error messages.
+ */
+export const USDC_AMOUNT_FORMAT_HINT =
+  `expected a non-negative USDC amount with at most ${USDC_DECIMALS} decimal places (e.g. 0.05)`;
+
+/**
  * Convert human-readable USDC string (e.g., "0.01") to smallest unit string (e.g., "10000").
  * Uses integer arithmetic to avoid floating-point precision issues.
  */
@@ -52,8 +74,15 @@ export function smallestToUsdc(smallest: string): string {
 
 /**
  * Set budget limits. Merges with existing config (partial update).
+ * Throws (without writing anything) if any provided limit is not a valid USDC amount.
  */
 export function setBudget(partial: Partial<BudgetConfig>): BudgetConfig {
+  for (const [key, value] of Object.entries(partial)) {
+    if (value !== undefined && !isValidUsdcAmount(value)) {
+      throw new Error(`Invalid ${key} "${value}": ${USDC_AMOUNT_FORMAT_HINT}`);
+    }
+  }
+
   const existing = readJsonFile<BudgetConfig>(BUDGET_FILENAME) ?? {};
 
   const merged: BudgetConfig = {

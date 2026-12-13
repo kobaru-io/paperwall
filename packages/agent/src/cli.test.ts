@@ -333,6 +333,87 @@ describe('CLI', () => {
     });
   });
 
+  describe('budget set validation', () => {
+    function captureExit(): { logs: string[]; exitCodes: Array<number | undefined> } {
+      const logs: string[] = [];
+      const exitCodes: Array<number | undefined> = [];
+      vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => {
+        logs.push(String(args[0]));
+      });
+      vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+      vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {
+        exitCodes.push(code);
+      }) as typeof process.exit);
+      return { logs, exitCodes };
+    }
+
+    const budgetFile = (): string => path.join(tmpDir, '.paperwall', 'budget.json');
+
+    it.each([
+      ['--per-request', 'abc'],
+      ['--daily', '-1'],
+      ['--total', '1e2'],
+      ['--per-request', '1E2'],
+      ['--daily', '0.0000001'],
+      ['--per-request', ''],
+      ['--total', 'Infinity'],
+      ['--daily', ' 1 '],
+      ['--per-request', '0x10'],
+    ])('rejects %s %j with a JSON error, exit 1 and no write', async (flag, value) => {
+      const { logs, exitCodes } = captureExit();
+
+      const program = buildProgram();
+      await program.parseAsync(['node', 'test', 'budget', 'set', flag, value]);
+
+      expect(logs).toHaveLength(1);
+      const output = JSON.parse(logs[0] as string) as { ok: boolean; error: string; message: string };
+      expect(output.ok).toBe(false);
+      expect(output.error).toBe('invalid_args');
+      expect(output.message).toContain(`Invalid ${flag} amount`);
+      expect(exitCodes).toEqual([1]);
+      expect(fs.existsSync(budgetFile())).toBe(false);
+    });
+
+    it('rejects the whole command when one of several limits is invalid', async () => {
+      fs.mkdirSync(path.join(tmpDir, '.paperwall'), { recursive: true });
+      fs.writeFileSync(budgetFile(), JSON.stringify({ dailyMax: '5.00' }));
+      const { logs, exitCodes } = captureExit();
+
+      const program = buildProgram();
+      await program.parseAsync(['node', 'test', 'budget', 'set', '--per-request', '0.10', '--total', '-5']);
+
+      const output = JSON.parse(logs[0] as string) as { ok: boolean; message: string };
+      expect(output.ok).toBe(false);
+      expect(output.message).toContain('--total');
+      expect(exitCodes).toEqual([1]);
+      expect(JSON.parse(fs.readFileSync(budgetFile(), 'utf-8'))).toEqual({ dailyMax: '5.00' });
+    });
+
+    it('accepts 0 (blocks all paid requests) and 6-decimal amounts', async () => {
+      const { logs, exitCodes } = captureExit();
+
+      const program = buildProgram();
+      await program.parseAsync(['node', 'test', 'budget', 'set', '--per-request', '0', '--daily', '0.000001']);
+
+      const output = JSON.parse(logs[0] as string) as { ok: boolean; budget: Record<string, string> };
+      expect(output.ok).toBe(true);
+      expect(output.budget).toEqual({ perRequestMax: '0', dailyMax: '0.000001' });
+      expect(exitCodes).toEqual([]);
+    });
+
+    it('still requires at least one limit', async () => {
+      const { logs, exitCodes } = captureExit();
+
+      const program = buildProgram();
+      await program.parseAsync(['node', 'test', 'budget', 'set']);
+
+      const output = JSON.parse(logs[0] as string) as { ok: boolean; error: string };
+      expect(output.error).toBe('invalid_args');
+      expect(exitCodes).toEqual([1]);
+      expect(fs.existsSync(budgetFile())).toBe(false);
+    });
+  });
+
   describe('budget status', () => {
     it('should output status JSON matching API spec format', async () => {
       const logs: string[] = [];
@@ -508,6 +589,27 @@ describe('CLI', () => {
       // Should be last 2 entries
       expect(output.payments[0]?.amount).toBe('40000');
       expect(output.payments[1]?.amount).toBe('50000');
+    });
+
+    it.each(['abc', '-5', '1.5', '', '1e2', ' 2'])('rejects --last %j with a JSON error and exit 1', async (value) => {
+      const logs: string[] = [];
+      const exitCodes: Array<number | undefined> = [];
+      vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => {
+        logs.push(String(args[0]));
+      });
+      vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+      vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {
+        exitCodes.push(code);
+      }) as typeof process.exit);
+
+      const program = buildProgram();
+      await program.parseAsync(['node', 'test', 'history', '--last', value]);
+
+      expect(logs).toHaveLength(1);
+      const output = JSON.parse(logs[0] as string) as { ok: boolean; error: string };
+      expect(output.ok).toBe(false);
+      expect(output.error).toBe('invalid_args');
+      expect(exitCodes).toEqual([1]);
     });
 
     it('should output empty array when no history', async () => {

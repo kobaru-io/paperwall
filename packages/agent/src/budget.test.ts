@@ -9,6 +9,7 @@ import {
   checkBudget,
   usdcToSmallest,
   smallestToUsdc,
+  isValidUsdcAmount,
 } from './budget.js';
 
 import type { BudgetConfig } from './budget.js';
@@ -87,7 +88,46 @@ describe('budget', () => {
     });
   });
 
+  describe('isValidUsdcAmount', () => {
+    it.each(['0', '0.0', '1', '5.00', '0.05', '0.000001', '100', '007.5', '123456789012345678901234567890'])(
+      'accepts %j',
+      (value) => {
+        expect(isValidUsdcAmount(value)).toBe(true);
+      },
+    );
+
+    it.each([
+      '', ' ', ' 1', '1 ', 'abc', '-1', '-0', '+1', '1e2', '1E2', '1e-2', '0x10', '0b1', '0o7',
+      'Infinity', '-Infinity', 'NaN', '0.0000001', '1.1234567', '.5', '5.', '1.2.3', '1,00', '$1', '1_000',
+    ])('rejects %j', (value) => {
+      expect(isValidUsdcAmount(value)).toBe(false);
+    });
+
+    it('accepted amounts convert exactly to smallest units', () => {
+      expect(usdcToSmallest('0.000001')).toBe('1');
+      expect(usdcToSmallest('0')).toBe('0');
+      expect(usdcToSmallest('007.5')).toBe('7500000');
+    });
+  });
+
   describe('setBudget', () => {
+    it.each([
+      [{ perRequestMax: 'abc' }],
+      [{ dailyMax: '-1' }],
+      [{ totalMax: '1e2' }],
+      [{ perRequestMax: '0.0000001' }],
+      [{ dailyMax: '' }],
+      [{ perRequestMax: '1.00', totalMax: 'Infinity' }],
+    ])('rejects invalid limits %j without writing budget.json', (partial) => {
+      setBudget({ dailyMax: '5.00' });
+      expect(() => setBudget(partial)).toThrow(/Invalid \w+Max/);
+      expect(getBudget()).toEqual({ dailyMax: '5.00' });
+    });
+
+    it('accepts 0 as a limit', () => {
+      expect(setBudget({ perRequestMax: '0' })).toEqual({ perRequestMax: '0' });
+    });
+
     it('should create budget.json with provided limits', () => {
       const result = setBudget({ dailyMax: '5.00', totalMax: '50.00' });
       expect(result).toEqual({ dailyMax: '5.00', totalMax: '50.00' });
@@ -142,6 +182,20 @@ describe('budget', () => {
       const result = checkBudget('10000');
       expect(result.allowed).toBe(false);
       expect(result.reason).toBe('no_budget');
+    });
+
+    describe('zero limits', () => {
+      it.each([
+        [{ perRequestMax: '0' }, 'per_request'],
+        [{ dailyMax: '0' }, 'daily'],
+        [{ totalMax: '0' }, 'total'],
+      ] as const)('%j blocks every paid request', (partial, reason) => {
+        setBudget(partial);
+        const result = checkBudget('1'); // 0.000001 USDC
+        expect(result.allowed).toBe(false);
+        expect(result.reason).toBe(reason);
+        expect(result.limit).toBe('0');
+      });
     });
 
     describe('per-request limit', () => {

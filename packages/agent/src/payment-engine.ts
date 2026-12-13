@@ -16,7 +16,7 @@ import type { AcceptedPayment } from './meta-tag.js';
 import { getSupported, settle } from './facilitator.js';
 import { submitPayment } from './publisher-client.js';
 import { resolvePrivateKey, getBalance } from './wallet.js';
-import { checkBudget, smallestToUsdc } from './budget.js';
+import { checkBudget, smallestToUsdc, isValidUsdcAmount, USDC_AMOUNT_FORMAT_HINT } from './budget.js';
 import { appendPayment } from './history.js';
 import { acquireLock } from './storage.js';
 import { log } from './logger.js';
@@ -107,6 +107,17 @@ export async function fetchWithPayment(
   options: FetchOptions,
 ): Promise<FetchResult> {
   const timeout = options.timeout ?? 30000;
+
+  // Step 0: Reject a malformed price cap before any network activity.
+  // An empty string keeps its historical meaning of "no cap" (checkBudget ignores it).
+  if (options.maxPrice && !isValidUsdcAmount(options.maxPrice)) {
+    return {
+      ok: false,
+      error: 'invalid_max_price',
+      message: `Invalid max price "${options.maxPrice}": ${USDC_AMOUNT_FORMAT_HINT}`,
+      url,
+    };
+  }
 
   // Step 1: Make the initial fetch to detect what we're dealing with
   log(`Fetching ${url}...`);

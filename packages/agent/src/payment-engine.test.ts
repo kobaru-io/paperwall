@@ -329,6 +329,22 @@ describe('fetchWithPayment', () => {
     expect(entry['mode']).toBe('client');
   });
 
+  it.each(['abc', '-1', '1e2', '0x10', '0.0000001', 'Infinity'])(
+    'should reject invalid maxPrice %j before any network request',
+    async (maxPrice) => {
+      const fetchSpy = vi.fn();
+      globalThis.fetch = fetchSpy;
+
+      const result = await fetchWithPayment('https://example.com/premium', { maxPrice, optimistic: false });
+
+      expect(result.ok).toBe(false);
+      if (result.ok) throw new Error('Expected not ok');
+      expect(result.error).toBe('invalid_max_price');
+      expect(result.message).toContain(maxPrice);
+      expect(fetchSpy).not.toHaveBeenCalled();
+    },
+  );
+
   it('should return error when initial fetch fails', async () => {
     globalThis.fetch = vi.fn().mockRejectedValueOnce(new Error('ECONNREFUSED'));
 
