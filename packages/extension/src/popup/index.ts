@@ -1,14 +1,10 @@
 import { renderSetup } from './screens/setup.js';
 import { renderUnlock } from './screens/unlock.js';
-import { renderDashboard } from './screens/dashboard.js';
 import { renderPaymentPrompt } from './screens/payment.js';
-import { renderHistoryFull } from './screens/history-full.js';
-import { renderStats } from './screens/stats.js';
-import { renderSettings } from './screens/settings.js';
-import { renderBudget } from './screens/budget.js';
 import { renderOnboarding } from './screens/onboarding.js';
 import { renderTabBar, type TabName } from './components/tab-bar.js';
 import { loadHistoryCache, clearHistoryCache } from './history-cache.js';
+import { createTabContentRenderer } from './tab-content.js';
 
 // ── Popup Router ────────────────────────────────────────────────────
 // Routes to the correct screen based on wallet state and page context.
@@ -121,7 +117,7 @@ async function renderMainShell(
       : ((stored['activeTab'] as TabName | undefined) ?? 'dashboard');
 
   // Pre-load history cache for History + Stats tabs
-  let records = await loadHistoryCache();
+  const records = await loadHistoryCache();
 
   app.innerHTML = '';
 
@@ -137,29 +133,12 @@ async function renderMainShell(
   app.appendChild(tabBarContainer);
   app.appendChild(content);
 
+  const renderTabContent = createTabContentRenderer(content, address, records, switchTab);
+
   function switchTab(tab: TabName): void {
     void chrome.storage.session.set({ activeTab: tab });
     renderTabBar(tabBarContainer, tab, switchTab);
-    content.innerHTML = '';
-    switch (tab) {
-      case 'dashboard':
-        renderDashboard(content, address, () => switchTab('history'));
-        break;
-      case 'history':
-        renderHistoryFull(content, records);
-        break;
-      case 'budget':
-        renderBudget(content);
-        break;
-      case 'stats':
-        renderStats(content, records);
-        break;
-      case 'settings':
-        renderSettings(content, address, {
-          onHistoryCleared: () => { records = []; },
-        });
-        break;
-    }
+    renderTabContent(tab);
   }
 
   switchTab(activeTab);
