@@ -430,14 +430,20 @@ export function buildProgram(): Command {
     .option('-m, --max-price <amount>', 'Maximum USDC to pay per request')
     .option('-n, --network <caip2>', 'Force specific network (CAIP-2)')
     .option('-t, --timeout <ms>', 'Request timeout in milliseconds', '30000')
-    .option('--no-optimistic', 'Wait for settlement before returning content')
-    .action(async (url: string, options: { maxPrice?: string; network?: string; timeout: string; optimistic?: boolean }) => {
+    .option('--no-optimistic', 'Wait for settlement before returning content (overrides PAPERWALL_OPTIMISTIC)')
+    .action(async (url: string, options: { maxPrice?: string; network?: string; timeout: string; optimistic: boolean }, command: Command) => {
       try {
+        // Commander always sets `optimistic` (true by default), so only forward it
+        // when --no-optimistic was actually passed; otherwise fetchWithPayment
+        // falls back to PAPERWALL_OPTIMISTIC, then to true.
+        const optimisticFromFlag = command.getOptionValueSource('optimistic') === 'cli'
+          ? options.optimistic
+          : undefined;
         const result = await fetchWithPayment(url, {
           maxPrice: options.maxPrice,
           network: options.network,
           timeout: Number.isNaN(parseInt(options.timeout, 10)) ? 30000 : parseInt(options.timeout, 10),
-          optimistic: options.optimistic ?? (process.env['PAPERWALL_OPTIMISTIC'] !== '0' && process.env['PAPERWALL_OPTIMISTIC'] !== 'false'),
+          optimistic: optimisticFromFlag,
         });
 
         if (result.ok) {

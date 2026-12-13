@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
-import { fetchWithPayment } from './payment-engine.js';
+import { fetchWithPayment, flushPendingSettlements, resolveOptimistic } from './payment-engine.js';
 
 /**
  * Helper to create a base64-encoded meta tag payload.
@@ -280,6 +280,49 @@ describe('fetchWithPayment', () => {
     expect(result.ok).toBe(true);
     if (!result.ok) throw new Error('Expected ok');
     expect(result.payment?.txHash).toBe('0xsettled_tx_hash_abc123');
+  });
+
+  describe('PAPERWALL_OPTIMISTIC', () => {
+    const originalOptimistic = process.env['PAPERWALL_OPTIMISTIC'];
+
+    afterEach(() => {
+      if (originalOptimistic !== undefined) {
+        process.env['PAPERWALL_OPTIMISTIC'] = originalOptimistic;
+      } else {
+        delete process.env['PAPERWALL_OPTIMISTIC'];
+      }
+    });
+
+    function mockClientModeFetch(): void {
+      globalThis.fetch = vi.fn()
+        .mockResolvedValueOnce(new Response(META_TAG_HTML, { status: 200, headers: { 'Content-Type': 'text/html' } }))
+        .mockResolvedValueOnce(new Response(JSON.stringify(SUPPORTED_RESPONSE), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+        .mockResolvedValueOnce(new Response(JSON.stringify(SETTLE_RESPONSE), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    }
+
+    it('waits for settlement when env is "false" and no explicit option is given', async () => {
+      process.env['PAPERWALL_OPTIMISTIC'] = 'false';
+      mockClientModeFetch();
+
+      const result = await fetchWithPayment('https://example.com/premium', { maxPrice: '0.05' });
+
+      expect(result.ok).toBe(true);
+      if (!result.ok) throw new Error('Expected ok');
+      expect(result.payment?.status).not.toBe('pending');
+      expect(result.payment?.txHash).toBe('0xsettled_tx_hash_abc123');
+    });
+
+    it('settles optimistically when env is unset and no explicit option is given', async () => {
+      delete process.env['PAPERWALL_OPTIMISTIC'];
+      mockClientModeFetch();
+
+      const result = await fetchWithPayment('https://example.com/premium', { maxPrice: '0.05' });
+      await flushPendingSettlements();
+
+      expect(result.ok).toBe(true);
+      if (!result.ok) throw new Error('Expected ok');
+      expect(result.payment?.status).toBe('pending');
+    });
   });
 
   it('should record payment in history.jsonl after successful settlement', async () => {
@@ -1580,5 +1623,44 @@ describe('fetchWithPayment multi-network', () => {
     if (result.ok) throw new Error('Expected not ok');
     expect(result.error).toBe('no_balance');
     expect(result.message).toContain('Insufficient balance');
+  });
+});
+
+describe('resolveOptimistic', () => {
+  const originalOptimistic = process.env['PAPERWALL_OPTIMISTIC'];
+
+  afterEach(() => {
+    if (originalOptimistic !== undefined) {
+      process.env['PAPERWALL_OPTIMISTIC'] = originalOptimistic;
+    } else {
+      delete process.env['PAPERWALL_OPTIMISTIC'];
+    }
+  });
+
+  it('defaults to true when no explicit value and env unset', () => {
+    delete process.env['PAPERWALL_OPTIMISTIC'];
+    expect(resolveOptimistic()).toBe(true);
+  });
+
+  it.each(['false', '0', 'FALSE', ' False '])('env %j disables it', (value) => {
+    process.env['PAPERWALL_OPTIMISTIC'] = value;
+    expect(resolveOptimistic()).toBe(false);
+  });
+
+  it.each(['true', '1', '', 'no', 'off', 'yes'])('env %j keeps the default (true)', (value) => {
+    process.env['PAPERWALL_OPTIMISTIC'] = value;
+    expect(resolveOptimistic()).toBe(true);
+  });
+
+  it('explicit false wins when env is unset', () => {
+    delete process.env['PAPERWALL_OPTIMISTIC'];
+    expect(resolveOptimistic(false)).toBe(false);
+  });
+
+  it('explicit value wins over env', () => {
+    process.env['PAPERWALL_OPTIMISTIC'] = 'true';
+    expect(resolveOptimistic(false)).toBe(false);
+    process.env['PAPERWALL_OPTIMISTIC'] = 'false';
+    expect(resolveOptimistic(true)).toBe(true);
   });
 });

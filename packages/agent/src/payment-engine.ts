@@ -27,7 +27,27 @@ export interface FetchOptions {
   readonly maxPrice?: string;
   readonly network?: string;
   readonly timeout?: number;
+  /**
+   * Explicit optimistic-settlement choice (e.g. from `--no-optimistic`).
+   * Leave undefined to fall back to PAPERWALL_OPTIMISTIC, then to true.
+   */
   readonly optimistic?: boolean;
+}
+
+// -- Optimistic Settlement Setting ---
+
+/**
+ * Resolve whether optimistic settlement is enabled.
+ *
+ * Precedence: explicit value (CLI flag / caller) > PAPERWALL_OPTIMISTIC env > true.
+ * The env var disables optimistic settlement only when it is "false" or "0"
+ * (case-insensitive, surrounding whitespace ignored); unset, empty or any
+ * other value keeps the default (enabled).
+ */
+export function resolveOptimistic(explicit?: boolean): boolean {
+  if (explicit !== undefined) return explicit;
+  const env = process.env['PAPERWALL_OPTIMISTIC']?.trim().toLowerCase();
+  return env !== 'false' && env !== '0';
 }
 
 // -- Pending Settlements ---
@@ -742,8 +762,8 @@ async function handleClientMode(
       accepts: [paymentRequirements],
     });
 
-    // Check if optimistic delivery is enabled
-    const optimistic = options.optimistic !== false && metaTag.optimistic !== false;
+    // Check if optimistic delivery is enabled (caller/env setting AND publisher opt-in)
+    const optimistic = resolveOptimistic(options.optimistic) && metaTag.optimistic !== false;
 
     if (optimistic) {
       // Return content immediately with pending status, settle in background

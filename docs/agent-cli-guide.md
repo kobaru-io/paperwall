@@ -404,7 +404,7 @@ If any check fails, the payment is declined with exit code 2. If no budget is co
 ## Fetch command
 
 ```bash
-paperwall fetch <url> [--max-price <amount>] [--network <caip2>] [--timeout <ms>]
+paperwall fetch <url> [--max-price <amount>] [--network <caip2>] [--timeout <ms>] [--no-optimistic]
 ```
 
 Fetches a URL and automatically handles payment if the page is paywalled.
@@ -416,6 +416,9 @@ Fetches a URL and automatically handles payment if the page is paywalled.
 - `--max-price <amount>` -- Maximum USDC to pay for this request (e.g., `0.05`). Overrides per-request budget limit if more restrictive. Required if no budget is configured. Uses the same amount format as `budget set`; a malformed value fails with `invalid_max_price` (exit code 1) before any request is made.
 - `--network <caip2>` -- Force a specific blockchain network
 - `--timeout <ms>` -- Request timeout in milliseconds (default: `30000`)
+- `--no-optimistic` -- Wait for on-chain settlement before returning content. By default, content is returned right after signing and settlement finishes in the background (the command still waits for it before exiting).
+
+Optimistic settlement is resolved in this order: `--no-optimistic` flag, then the `PAPERWALL_OPTIMISTIC` environment variable, then the default (enabled). The same environment variable applies to the MCP and A2A servers.
 
 ### Successful fetch with payment
 
@@ -545,6 +548,7 @@ Always check the `ok` field in the JSON response before processing results.
 | `PAPERWALL_PRIVATE_KEY` | Private key as `0x`-prefixed hex. For automation and CI. Bypasses wallet file entirely. |
 | `PAPERWALL_WALLET_KEY` | Base64-encoded 32-byte encryption key for environment-injected wallet mode. For container deployments where wallet is encrypted at rest. |
 | `PAPERWALL_NETWORK` | Blockchain network as CAIP-2 ID (default: `eip155:324705682`) |
+| `PAPERWALL_OPTIMISTIC` | Set to `false` (or `0`, case-insensitive) to disable optimistic settlement for `fetch`, MCP and A2A. Any other value, or unset, keeps it enabled. The `--no-optimistic` flag always disables it. |
 
 Server-specific variables (`PAPERWALL_PORT`, `PAPERWALL_HOST`, `PAPERWALL_ACCESS_KEYS`) are documented in the [A2A server guide](a2a-server-guide.md#configuration).
 
