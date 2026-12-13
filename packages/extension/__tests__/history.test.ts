@@ -225,10 +225,12 @@ describe('history', () => {
     it('keeps the add when a status update runs at the same time', async () => {
       await addPayment(makeRecord({ requestId: 'pending-1', status: 'pending', txHash: '' }));
 
-      await Promise.all([
-        updatePaymentStatus('pending-1', 'confirmed', { txHash: '0xabc' }),
-        addPayment(makeRecord({ requestId: 'new-1' })),
-      ]);
+      const held = holdNextGet();
+      const update = updatePaymentStatus('pending-1', 'confirmed', { txHash: '0xabc' });
+      await held.reached;
+      const add = addPayment(makeRecord({ requestId: 'new-1' }));
+      held.release();
+      await Promise.all([update, add]);
 
       const records = localStorageMock._getStore()['paymentHistory'] as PaymentRecord[];
       expect(records.map((r) => r.requestId).sort()).toEqual(['new-1', 'pending-1']);
@@ -312,6 +314,36 @@ describe('history', () => {
   describe('history recording setting', () => {
     it('is enabled by default', async () => {
       expect(await isHistoryRecordingEnabled()).toBe(true);
+    });
+
+    it.each([
+      { label: '0', value: 0 },
+      { label: "''", value: '' },
+      { label: "'false'", value: 'false' },
+      { label: 'null', value: null },
+    ])('stays enabled when the stored value is $label (only literal false disables)', async ({ value }) => {
+      await localStorageMock.set({ historyRecordingEnabled: value });
+
+      expect(await isHistoryRecordingEnabled()).toBe(true);
+
+      await addPayment(makeRecord({ requestId: 'saved' }));
+
+      const history = await getHistory();
+      expect(history.map((r) => r.requestId)).toEqual(['saved']);
+    });
+
+    it('applies the setting change in queue order after earlier writes', async () => {
+      const held = holdNextGet();
+      const firstAdd = addPayment(makeRecord({ requestId: 'first' }));
+      await held.reached;
+      const queuedAdd = addPayment(makeRecord({ requestId: 'queued' }));
+      const toggle = setHistoryRecordingEnabled(false);
+      held.release();
+      await Promise.all([firstAdd, queuedAdd, toggle]);
+
+      const history = await getHistory();
+      expect(history.map((r) => r.requestId)).toEqual(['queued', 'first']);
+      expect(await isHistoryRecordingEnabled()).toBe(false);
     });
 
     it('skips new records while recording is off', async () => {
