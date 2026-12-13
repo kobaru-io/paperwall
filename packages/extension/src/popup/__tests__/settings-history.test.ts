@@ -55,6 +55,7 @@ describe('renderSettings payment history section', () => {
     expect(switchRow().hidden).toBe(true);
     expect(switchRow().contains(historySwitch())).toBe(true);
     expect(historySwitch().hasAttribute('aria-checked')).toBe(false);
+    expect(historySwitch().hasAttribute('aria-busy')).toBe(false);
     expect(toggleError()).toBe('Could not load history settings.');
     expect(toggleStatus()).toBe('');
   }
