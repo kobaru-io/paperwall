@@ -161,7 +161,7 @@ If auto-pay is paused for a site you previously trusted (for example, because yo
 After a successful payment:
 - The Paperwall icon shows a green checkmark
 - The website may unlock content, remove ads, or show a "thank you" message
-- The payment is recorded in your history
+- The payment is recorded in your history (unless you turned off history recording in Settings)
 
 ---
 
@@ -215,6 +215,13 @@ You can also edit your global limits (daily, monthly, and default per-site budge
 ### Settings tab
 
 The Settings tab lets you manage your wallet. See [Wallet management](#wallet-management) below for details on exporting, importing, and creating wallets.
+
+The **Payment History** section controls the list of payments that Paperwall keeps on your device. The Home, History and Stats tabs are built from this list, and each record includes the URL of the page you paid for.
+
+- **Record new payments** -- Turn this switch off to stop saving new payments. Payments already in your history stay there until you clear them. You can turn recording back on at any time.
+- **Clear Payment History** -- Deletes every saved payment record after you confirm. The Home, History and Stats tabs start empty.
+
+These controls only change the list on your device. They do not change public blockchain records, records kept by the payment facilitator, or the temporary data Paperwall needs to finish a payment that is already in progress. Your wallet, trusted sites, budget limits, and spending counters are not affected, so clearing your history does not reset how much you have spent today or this month.
 
 The About section at the bottom shows the extension version, a link to the GitHub repository, and the license.
 

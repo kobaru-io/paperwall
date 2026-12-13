@@ -203,6 +203,9 @@ Routes all extension message types to their handlers:
 | `GET_WALLET_STATE` | Popup | `handleGetWalletState` | No |
 | `GET_BALANCE` | Popup | `handleGetBalance` | Yes |
 | `GET_HISTORY` | Popup | `handleGetHistory` | Yes |
+| `GET_HISTORY_SETTINGS` | Popup | `handleGetHistorySettings` | Yes |
+| `SET_HISTORY_RECORDING` | Popup | `handleSetHistoryRecording` | Yes |
+| `CLEAR_HISTORY` | Popup | `handleClearHistory` | Yes |
 | `PAGE_HAS_PAPERWALL` | Content script | `handlePageHasPaperwall` | No |
 | `GET_PAGE_STATE` | Popup | `handleGetPageState` | No |
 | `SIGN_AND_PAY` | Popup | `handleSignAndPay` | Yes |
@@ -219,7 +222,7 @@ Routes all extension message types to their handlers:
 
 When `optimistic` is `true` (default for Tier 1 & 2), the `SIGN_AND_PAY` handler returns an optimistic response immediately after signing and dispatching settlement to the background. The page receives content access before on-chain confirmation. Background settlement then sends `PAYMENT_CONFIRMED` or `PAYMENT_SETTLE_FAILED` via the content script bridge.
 
-Sensitive operations verify that the sender URL starts with `chrome-extension://{extensionId}/`. Content scripts and web pages cannot invoke wallet creation, unlock, payment, balance, or history operations.
+Sensitive operations verify that the sender URL starts with `chrome-extension://{extensionId}/`. Content scripts and web pages cannot invoke wallet creation, unlock, payment, balance, history, or history-settings operations.
 
 **Key manager** (`key-manager.ts`):
 - `generateKeyPair()` -- generates 32 random bytes via `crypto.getRandomValues` and derives the Ethereum address via viem.
@@ -249,10 +252,13 @@ Delegates EIP-712 signing to the `@x402/evm` library (`ExactEvmScheme` via `x402
 - 30-second in-memory cache per address+network pair.
 
 **History** (`history.ts`):
-- Stores `PaymentRecord` objects in `chrome.storage.local`.
+- Stores `PaymentRecord` objects in `chrome.storage.local` under `paymentHistory`.
 - Most-recent-first ordering, capped at 1,000 records (oldest dropped).
 - Records include `status` (`"pending"` | `"confirmed"` | `"failed"`), `settledAt`, and `error` fields to track optimistic payment lifecycle.
-- `updatePaymentStatus()` updates a record's status after background settlement completes.
+- Every write (`addPayment`, `updatePaymentStatus`, `clearHistory`, `setHistoryRecordingEnabled`) runs through one in-module promise queue. A clear or a second payment can't be undone by a read-modify-write that started earlier.
+- `addPayment()` skips the write when `historyRecordingEnabled` is `false`. A missing key (or any other value) means recording is on.
+- `updatePaymentStatus()` updates a record's status after background settlement completes. It is a no-op when the record no longer exists (cleared or never recorded).
+- `clearHistory()` removes only the `paymentHistory` key. The wallet, auto-pay rules, budget counters, and the recording setting are untouched.
 
 **Auto-pay storage** (`auto-pay-storage.ts`):
 - Manages the `AutoPayRules` object in `chrome.storage.local`: trusted sites, per-site budgets, global daily/monthly limits, denylist, and onboarding state.
@@ -815,7 +821,8 @@ Response (x402 `SettleResponse`):
 | Encrypted private key | `chrome.storage.local` | Persistent, survives restarts |
 | Wallet address | `chrome.storage.local` | Persistent |
 | Decrypted private key | `chrome.storage.session` | Service worker + popup only, cleared on browser close |
-| Payment history | `chrome.storage.local` | Persistent, max 1000 records |
+| Payment history | `chrome.storage.local` | Persistent, max 1000 records; the reader can clear it from Settings |
+| History recording setting | `chrome.storage.local` (`historyRecordingEnabled`) | Persistent; absent means recording is on |
 | Active page state | In-memory `Map<tabId, state>` | Service worker only, cleared on restart |
 | Payment-in-progress lock | In-memory `Set<tabId>` | Service worker only, prevents concurrent payments |
 | Pending optimistic payments | `chrome.storage.session` | Service worker only, recovered on SW restart via `recoverPendingPayments()` |
