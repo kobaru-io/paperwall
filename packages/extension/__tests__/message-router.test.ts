@@ -381,6 +381,29 @@ describe('message-router', () => {
     });
   });
 
+  describe('GET_HISTORY_SETTINGS / SET_HISTORY_RECORDING', () => {
+    it('reports recording as enabled by default', async () => {
+      const response = await sendMessage({ type: 'GET_HISTORY_SETTINGS' });
+      expect(response).toEqual({ success: true, recordingEnabled: true });
+    });
+
+    it('turns recording off and reports the new value', async () => {
+      const setResponse = await sendMessage({ type: 'SET_HISTORY_RECORDING', enabled: false });
+      expect(setResponse).toEqual({ success: true, recordingEnabled: false });
+
+      const getResponse = await sendMessage({ type: 'GET_HISTORY_SETTINGS' });
+      expect(getResponse).toEqual({ success: true, recordingEnabled: false });
+      expect(localStorageMock._getStore()['historyRecordingEnabled']).toBe(false);
+    });
+
+    it('rejects a non-boolean enabled value and keeps the setting', async () => {
+      const response = await sendMessage({ type: 'SET_HISTORY_RECORDING', enabled: 'false' });
+      expect(response.success).toBe(false);
+      expect(response.error).toBe('Invalid parameters: enabled (boolean) required');
+      expect('historyRecordingEnabled' in localStorageMock._getStore()).toBe(false);
+    });
+  });
+
   describe('unknown message type', () => {
     it('returns error for unknown type', async () => {
       const response = await sendMessage({ type: 'NONEXISTENT_ACTION' });
@@ -438,6 +461,19 @@ describe('message-router', () => {
       );
       expect(response.success).toBe(false);
       expect(response.error).toBe('Unauthorized sender');
+    });
+
+    it.each([
+      { type: 'GET_HISTORY_SETTINGS' },
+      { type: 'SET_HISTORY_RECORDING', enabled: false },
+    ])('rejects $type from a web page', async (message) => {
+      await localStorageMock.set({ paymentHistory: [{ requestId: 'keep-me' }] });
+
+      const response = await sendWithSender(message, { url: 'https://evil.example.com/page' });
+
+      expect(response).toEqual({ success: false, error: 'Unauthorized sender' });
+      expect(localStorageMock._getStore()['paymentHistory']).toEqual([{ requestId: 'keep-me' }]);
+      expect('historyRecordingEnabled' in localStorageMock._getStore()).toBe(false);
     });
 
     it('rejects sender with empty string URL for sensitive operations', async () => {
