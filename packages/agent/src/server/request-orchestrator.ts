@@ -3,7 +3,7 @@ import { readStoredBudget, smallestToUsdc, isValidUsdcAmount } from '../budget.j
 import { getTodayTotal, getLifetimeTotal } from '../history.js';
 import { createReceipt, appendReceipt } from './receipt-manager.js';
 import { recordAgentRequest } from './agent-registry.js';
-import type { Receipt, AuthorizationContext, RiskSignals } from './types.js';
+import type { Receipt, AuthorizationContext, RiskSignals, DeclineContext, DeclineReason } from './types.js';
 import type { PaymentEvent } from './receipt-manager.js';
 
 interface OrchestrateOptions {
@@ -116,13 +116,9 @@ export async function orchestrateFetch(
     };
   }
 
-  // Failure: declined or error
-  const isDecline =
-    result.error === 'budget_exceeded' ||
-    result.error === 'max_price_exceeded';
-
+  // Failure: declined (a budget rule refused the payment) or error
   let event: PaymentEvent;
-  if (isDecline) {
+  if (isDeclineReason(result.error)) {
     const requestedAmount =
       'requestedAmountFormatted' in result
         ? (result.requestedAmountFormatted ?? '0.00')
@@ -134,7 +130,7 @@ export async function orchestrateFetch(
       agentId: options.agentId,
       authorization: { ...authContext, requestedAmount },
       decline: {
-        reason: result.error as 'budget_exceeded' | 'max_price_exceeded',
+        reason: result.error,
         limit: mapErrorToLimit(result.error, budgetReason),
         limitValue:
           authContext.perRequestLimit ??
@@ -213,10 +209,15 @@ function validLimitOrNull(value: string): string | null {
   return isValidUsdcAmount(value) ? value : null;
 }
 
+function isDeclineReason(error: string): error is DeclineReason {
+  return error === 'budget_exceeded' || error === 'max_price_exceeded' || error === 'invalid_budget';
+}
+
 function mapErrorToLimit(
-  error: string,
+  error: DeclineReason,
   budgetReason?: string,
-): 'per_request' | 'daily' | 'total' | 'max_price' {
+): DeclineContext['limit'] {
+  if (error === 'invalid_budget') return 'invalid_budget';
   if (error === 'max_price_exceeded') return 'max_price';
   if (budgetReason === 'daily') return 'daily';
   if (budgetReason === 'total') return 'total';

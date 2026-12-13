@@ -138,6 +138,41 @@ describe('orchestrateFetch', () => {
     );
   });
 
+  it('records an invalid_budget refusal as a declined receipt with the real requested amount', async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: false,
+      url: 'https://example.com/paid',
+      error: 'invalid_budget',
+      message: 'Stored budget is invalid (dailyMax=0)',
+      requestedAmount: '10000',
+      requestedAmountFormatted: '0.01',
+      budgetReason: 'invalid_budget',
+      invalidKeys: ['dailyMax'],
+    } as never);
+
+    const result = await orchestrateFetch({
+      url: 'https://example.com/paid',
+      agentId: 'agent-01',
+      requestSource: 'a2a-rpc',
+      authTtl: 0,
+    });
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error).toBe('invalid_budget');
+      expect(result.invalidKeys).toEqual(['dailyMax']);
+    }
+    expect(createReceipt).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'declined',
+      authorization: expect.objectContaining({ requestedAmount: '0.01' }),
+      decline: expect.objectContaining({
+        reason: 'invalid_budget',
+        limit: 'invalid_budget',
+        requestedAmount: '0.01',
+      }),
+    }));
+  });
+
   it('returns failure for general error (non-decline)', async () => {
     mockFetch.mockResolvedValueOnce({
       ok: false,

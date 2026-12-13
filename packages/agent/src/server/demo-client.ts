@@ -107,6 +107,10 @@ function formatDeclineLine(result: DemoStepResult, verbose?: boolean): string {
     return `  ${BRANCH} AP2 Authorization: DENIED (${result.error ?? 'budget_exceeded'})`;
   }
 
+  if (decline.reason === 'invalid_budget') {
+    return `  ${BRANCH} AP2 Authorization: DENIED ${DASH} stored budget is invalid (run: paperwall budget status)`;
+  }
+
   const limitLabel = decline.limit.replace(/_/g, ' ');
   let line = `  ${BRANCH} AP2 Authorization: DENIED ${DASH} ${limitLabel} (${formatAmount(decline.limitValue)}) exceeded`;
 

@@ -79,6 +79,13 @@ describe('orchestrateFetch with an unparseable budget.json', () => {
     expect(result.error).toBe('invalid_budget');
     expect(result.invalidKeys).toEqual(['budget.json']);
     expect(fetchSpy).toHaveBeenCalledTimes(1); // page only
+    expect(result.receipt.ap2Stage).toBe('declined');
+    expect(result.receipt.authorization.requestedAmount).toBe('0.01');
+    expect(result.receipt.decline).toEqual(expect.objectContaining({
+      reason: 'invalid_budget',
+      limit: 'invalid_budget',
+      requestedAmount: '0.01',
+    }));
   });
 
   it('still serves free content, recording no stored limits', async () => {

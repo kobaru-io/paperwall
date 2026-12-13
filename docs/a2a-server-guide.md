@@ -77,7 +77,7 @@ Every request through the A2A server produces an AP2 receipt that tracks the pay
 
 - **settled** -- Payment completed on-chain and content was delivered. The receipt includes transaction hash (`txHash`), network identifier (CAIP-2 format), payer and payee addresses, amount paid (both raw smallest-unit and human-readable), and block explorer verification URL.
 
-- **declined** -- A budget check failed before payment was attempted. The receipt includes decline reason (`budget_exceeded` or `max_price_exceeded`), which limit was hit (`per_request`, `daily`, `total`, or `max_price`), the limit value that was exceeded, and the requested amount.
+- **declined** -- A budget check failed before payment was attempted. The receipt includes decline reason (`budget_exceeded`, `max_price_exceeded`, or `invalid_budget`), which limit was hit (`per_request`, `daily`, `total`, `max_price`, or `invalid_budget` when the stored budget itself is malformed), the limit value that was exceeded, and the requested amount.
 
 Receipts are stored as append-only JSONL at `~/.paperwall/receipts.jsonl`. Each line is a self-contained JSON object, making the file easy to parse, stream, and back up.
 
@@ -101,7 +101,7 @@ Blockchain-native with direct wallet usage. The wallet IS the payment method (EV
 EVM addresses captured in receipts. On-chain verification via CAIP-2 network identifiers and block explorer URLs. Every payment is publicly verifiable on the blockchain.
 
 **Decline reasons and accountability**
-Structured decline context maps to budget violations: `budget_exceeded` (which limit: per_request, daily, total) or `max_price_exceeded`. Agents know exactly why requests fail and can adjust behavior.
+Structured decline context maps to budget violations: `budget_exceeded` (which limit: per_request, daily, total), `max_price_exceeded`, or `invalid_budget` (the stored budget is malformed, so every payment is refused). Agents know exactly why requests fail and can adjust behavior.
 
 **Agent activity tracking and risk signals**
 Receipts include request source (`a2a-rpc`, `cli`, `direct-api`), agent first-seen timestamp, and historical request count. Enables fraud detection (unusual request spikes, new agent sudden high volume) without collecting IP addresses or user agents.

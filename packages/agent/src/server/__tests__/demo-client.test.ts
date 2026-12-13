@@ -153,6 +153,18 @@ describe('formatDemoStep', () => {
     expect(output).toContain('daily spent: $4.80');
   });
 
+  it('formats an invalid_budget decline without claiming a limit was exceeded', () => {
+    const output = formatDemoStep({
+      ...DECLINED_RESULT,
+      error: 'invalid_budget',
+      decline: { reason: 'invalid_budget', limit: 'invalid_budget', limitValue: '0.00', requestedAmount: '0.50' },
+    });
+
+    expect(output).toContain('DENIED');
+    expect(output).toContain('stored budget is invalid');
+    expect(output).not.toContain('exceeded');
+  });
+
   it('formats free content step', () => {
     const output = formatDemoStep(FREE_RESULT);
 

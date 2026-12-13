@@ -32,9 +32,12 @@ export interface SettlementContext {
   readonly payee: string;
 }
 
+export type DeclineReason = 'budget_exceeded' | 'max_price_exceeded' | 'invalid_budget';
+
 export interface DeclineContext {
-  readonly reason: 'budget_exceeded' | 'max_price_exceeded';
-  readonly limit: 'per_request' | 'daily' | 'total' | 'max_price';
+  readonly reason: DeclineReason;
+  /** The limit that refused the payment; "invalid_budget" when the stored budget itself is unusable. */
+  readonly limit: 'per_request' | 'daily' | 'total' | 'max_price' | 'invalid_budget';
   readonly limitValue: string;
   readonly requestedAmount: string | null;
 }
