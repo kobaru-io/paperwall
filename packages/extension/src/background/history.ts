@@ -1,6 +1,8 @@
 // ── Payment History ──────────────────────────────────────────────
 // Persists payment records in chrome.storage.local.
 // Records are stored most-recent-first, capped at 1000 entries.
+// Every write goes through one in-module queue so concurrent
+// read-modify-write cycles cannot overwrite each other.
 
 const STORAGE_KEY = 'paymentHistory';
 const MAX_RECORDS = 1000;
@@ -24,40 +26,55 @@ export interface PaymentRecord {
   error?: string;
 }
 
+// ── Write Queue ──────────────────────────────────────────────────
+
+let writeQueue: Promise<void> = Promise.resolve();
+
+function enqueueWrite<T>(task: () => Promise<T>): Promise<T> {
+  const run = writeQueue.then(task);
+  writeQueue = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
+}
+
 // ── Public API ───────────────────────────────────────────────────
 
 /**
  * Adds a payment record to the beginning of the history.
  * Caps total records at 1000 (oldest dropped).
  */
-export async function addPayment(record: PaymentRecord): Promise<void> {
-  const data = await chrome.storage.local.get(STORAGE_KEY);
-  const existing = (data[STORAGE_KEY] as PaymentRecord[] | undefined) ?? [];
+export function addPayment(record: PaymentRecord): Promise<void> {
+  return enqueueWrite(async () => {
+    const data = await chrome.storage.local.get(STORAGE_KEY);
+    const existing = (data[STORAGE_KEY] as PaymentRecord[] | undefined) ?? [];
+    const updated = [record, ...existing].slice(0, MAX_RECORDS);
 
-  // Prepend (most recent first) and cap
-  const updated = [record, ...existing].slice(0, MAX_RECORDS);
-
-  await chrome.storage.local.set({ [STORAGE_KEY]: updated });
+    await chrome.storage.local.set({ [STORAGE_KEY]: updated });
+  });
 }
 
 /**
  * Updates the status of a payment record by requestId.
  */
-export async function updatePaymentStatus(
+export function updatePaymentStatus(
   requestId: string,
   status: 'confirmed' | 'failed',
   fields: { txHash?: string; settledAt?: number; error?: string },
 ): Promise<void> {
-  const data = await chrome.storage.local.get(STORAGE_KEY);
-  const records = (data[STORAGE_KEY] as PaymentRecord[] | undefined) ?? [];
+  return enqueueWrite(async () => {
+    const data = await chrome.storage.local.get(STORAGE_KEY);
+    const records = (data[STORAGE_KEY] as PaymentRecord[] | undefined) ?? [];
 
-  const updated = records.map((record) =>
-    record.requestId === requestId
-      ? { ...record, status, ...fields }
-      : record,
-  );
+    const updated = records.map((record) =>
+      record.requestId === requestId
+        ? { ...record, status, ...fields }
+        : record,
+    );
 
-  await chrome.storage.local.set({ [STORAGE_KEY]: updated });
+    await chrome.storage.local.set({ [STORAGE_KEY]: updated });
+  });
 }
 
 /**

@@ -165,4 +165,39 @@ describe('history', () => {
       expect(hasDropped).toBe(false);
     });
   });
+
+  describe('write serialization', () => {
+    it('keeps both records when two payments are added concurrently', async () => {
+      await Promise.all([
+        addPayment(makeRecord({ requestId: 'a' })),
+        addPayment(makeRecord({ requestId: 'b' })),
+      ]);
+
+      const records = localStorageMock._getStore()['paymentHistory'] as PaymentRecord[];
+      expect(records.map((r) => r.requestId).sort()).toEqual(['a', 'b']);
+    });
+
+    it('keeps the add when a status update runs at the same time', async () => {
+      await addPayment(makeRecord({ requestId: 'pending-1', status: 'pending', txHash: '' }));
+
+      await Promise.all([
+        updatePaymentStatus('pending-1', 'confirmed', { txHash: '0xabc' }),
+        addPayment(makeRecord({ requestId: 'new-1' })),
+      ]);
+
+      const records = localStorageMock._getStore()['paymentHistory'] as PaymentRecord[];
+      expect(records.map((r) => r.requestId).sort()).toEqual(['new-1', 'pending-1']);
+      expect(records.find((r) => r.requestId === 'pending-1')!.status).toBe('confirmed');
+    });
+
+    it('runs later writes after a write fails', async () => {
+      localStorageMock.set.mockRejectedValueOnce(new Error('quota exceeded'));
+
+      await expect(addPayment(makeRecord({ requestId: 'lost' }))).rejects.toThrow('quota exceeded');
+      await addPayment(makeRecord({ requestId: 'kept' }));
+
+      const records = localStorageMock._getStore()['paymentHistory'] as PaymentRecord[];
+      expect(records.map((r) => r.requestId)).toEqual(['kept']);
+    });
+  });
 });
