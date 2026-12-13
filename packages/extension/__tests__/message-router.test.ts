@@ -404,6 +404,42 @@ describe('message-router', () => {
     });
   });
 
+  describe('CLEAR_HISTORY', () => {
+    it('removes payment history and keeps wallet, trusted sites and budget counters', async () => {
+      await sendMessage({ type: 'CREATE_WALLET', password: 'pw' });
+      await sendMessage({
+        type: 'AUTO_PAY_INIT_DEFAULTS',
+        dailyLimitRaw: '2000000',
+        monthlyLimitRaw: '20000000',
+        defaultSiteBudgetRaw: '500000',
+      });
+      await sendMessage({
+        type: 'AUTO_PAY_TRUST_SITE',
+        origin: 'https://example.com',
+        maxAmountRaw: '100000',
+      });
+      const rulesBefore = localStorageMock._getStore()['autoPayRules'] as Record<string, unknown>;
+      await localStorageMock.set({
+        autoPayRules: { ...rulesBefore, dailySpentRaw: '150000', monthlySpentRaw: '900000' },
+        paymentHistory: [{ requestId: 'r-1', origin: 'https://example.com', url: 'https://example.com/a' }],
+      });
+      const walletBefore = structuredClone(localStorageMock._getStore()['wallet']);
+      const rulesWithSpend = structuredClone(localStorageMock._getStore()['autoPayRules']);
+
+      const response = await sendMessage({ type: 'CLEAR_HISTORY' });
+
+      expect(response).toEqual({ success: true });
+      const after = localStorageMock._getStore();
+      expect('paymentHistory' in after).toBe(false);
+      expect(after['wallet']).toEqual(walletBefore);
+      expect(after['autoPayRules']).toEqual(rulesWithSpend);
+      expect(localStorageMock.clear).not.toHaveBeenCalled();
+
+      const history = await sendMessage({ type: 'GET_HISTORY', limit: 10, offset: 0 });
+      expect(history).toEqual({ success: true, records: [] });
+    });
+  });
+
   describe('unknown message type', () => {
     it('returns error for unknown type', async () => {
       const response = await sendMessage({ type: 'NONEXISTENT_ACTION' });
@@ -466,6 +502,7 @@ describe('message-router', () => {
     it.each([
       { type: 'GET_HISTORY_SETTINGS' },
       { type: 'SET_HISTORY_RECORDING', enabled: false },
+      { type: 'CLEAR_HISTORY' },
     ])('rejects $type from a web page', async (message) => {
       await localStorageMock.set({ paymentHistory: [{ requestId: 'keep-me' }] });
 
