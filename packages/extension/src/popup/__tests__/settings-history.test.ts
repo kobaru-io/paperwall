@@ -222,6 +222,28 @@ describe('renderSettings payment history section', () => {
     expect(container.querySelector('.settings-history-error')?.textContent).toBe('Unauthorized sender');
   });
 
+  it('clears the update error when a retry succeeds', async () => {
+    let attempts = 0;
+    handlers['SET_HISTORY_RECORDING'] = (message) => {
+      attempts += 1;
+      return attempts === 1
+        ? { success: false, error: 'Unauthorized sender' }
+        : { success: true, recordingEnabled: message['enabled'] };
+    };
+    renderSettings(container, '0xABC');
+    await flush();
+
+    historySwitch().click();
+    await flush();
+    expect(toggleError()).toBe('Unauthorized sender');
+
+    historySwitch().click();
+    await flush();
+
+    expect(toggleError()).toBe('');
+    expect(historySwitch().getAttribute('aria-checked')).toBe('false');
+  });
+
   it('asks for confirmation before clearing', () => {
     renderSettings(container, '0xABC');
 
@@ -344,6 +366,31 @@ describe('renderSettings payment history section', () => {
       expect(findButton('Cancel').disabled).toBe(false);
       expect(findButton('Clear Payment History').disabled).toBe(false);
     });
+
+    it('clears the previous clear error while the retry is in flight', async () => {
+      const retry = deferred<unknown>();
+      let attempts = 0;
+      handlers['CLEAR_HISTORY'] = () => {
+        attempts += 1;
+        return attempts === 1 ? { success: false, error: 'Disk full' } : retry.promise;
+      };
+      renderSettings(container, '0xABC');
+
+      clickButton('Clear Payment History');
+      clickButton('Clear History');
+      await flush();
+      expect(clearError()).toBe('Disk full');
+
+      clickButton('Clear History');
+      await flush();
+
+      expect(confirmButton().textContent).toBe('Clearing…');
+      expect(clearError()).toBe('');
+
+      retry.resolve({ success: true });
+      await flush();
+      expect(container.textContent).toContain('Payment history cleared.');
+    });
   });
 
   describe('when the service worker cannot be reached', () => {
@@ -433,11 +480,11 @@ describe('renderSettings payment history section', () => {
       renderSettings(container, '0xABC');
       await flush();
 
+      blurWhenDisabled(historySwitch());
       historySwitch().focus();
       historySwitch().click();
       await flush();
-      // Chrome drops focus from a focused button when it becomes disabled
-      historySwitch().blur();
+      expect(document.activeElement).not.toBe(historySwitch());
 
       update.resolve({ success: false, error: 'Unauthorized sender' });
       await flush();
