@@ -1,22 +1,19 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { motion, useReducedMotion } from 'motion/react';
+import { motion } from 'motion/react';
 import { CHROME_STORE_URL } from '@/lib/constants';
 
 export default function GetStarted() {
   const t = useTranslations('getStarted');
-  const prefersReduced = useReducedMotion();
 
-  const anim = (delay = 0) =>
-    prefersReduced
-      ? {}
-      : {
-          initial: { opacity: 0, y: 20 },
-          whileInView: { opacity: 1, y: 0 },
-          viewport: { once: true, margin: '-40px' },
-          transition: { duration: 0.4, delay },
-        };
+  const anim = (delay = 0) => ({
+    'data-reveal': '',
+    initial: { opacity: 0, y: 20 },
+    whileInView: { opacity: 1, y: 0 },
+    viewport: { once: true, margin: '-40px' },
+    transition: { duration: 0.4, delay },
+  });
 
   return (
     <section id="get-started" className="border-t-4 border-[var(--border)] bg-[var(--card)] px-4 py-12 sm:px-6 sm:py-20">

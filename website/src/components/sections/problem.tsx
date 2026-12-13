@@ -1,7 +1,7 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { motion, useReducedMotion } from 'motion/react';
+import { motion } from 'motion/react';
 
 const CARDS = [
   { key: 'publisher', bg: 'bg-[var(--primary)]', text: 'text-[var(--primary-foreground)]' },
@@ -12,7 +12,6 @@ const CARDS = [
 
 export default function Problem() {
   const t = useTranslations('problem');
-  const prefersReduced = useReducedMotion();
 
   return (
     <section className="px-4 py-12 sm:px-6 sm:py-20">
@@ -25,14 +24,11 @@ export default function Problem() {
             <motion.div
               key={key}
               className={`${bg} ${text} rounded-none border-2 border-[var(--border)] p-6 shadow-[4px_4px_0_var(--border)]`}
-              {...(prefersReduced
-                ? {}
-                : {
-                    initial: { opacity: 0, y: 30 },
-                    whileInView: { opacity: 1, y: 0 },
-                    transition: { duration: 0.5, delay: i * 0.1 },
-                    viewport: { once: true, margin: '-50px' },
-                  })}
+              data-reveal=""
+              initial={{ opacity: 0, y: 30 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.5, delay: i * 0.1 }}
+              viewport={{ once: true, margin: '-50px' }}
             >
               <h3 className="mb-2 text-xl font-bold">{t(`${key}Title`)}</h3>
               <p className="text-base leading-relaxed opacity-90">{t(`${key}Desc`)}</p>

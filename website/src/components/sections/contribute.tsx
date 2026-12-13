@@ -1,21 +1,18 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { motion, useReducedMotion } from 'motion/react';
+import { motion } from 'motion/react';
 
 export default function Contribute() {
   const t = useTranslations('contribute');
-  const prefersReduced = useReducedMotion();
 
-  const anim = (delay = 0) =>
-    prefersReduced
-      ? {}
-      : {
-          initial: { opacity: 0, y: 20 },
-          whileInView: { opacity: 1, y: 0 },
-          viewport: { once: true, margin: '-40px' },
-          transition: { duration: 0.4, delay },
-        };
+  const anim = (delay = 0) => ({
+    'data-reveal': '',
+    initial: { opacity: 0, y: 20 },
+    whileInView: { opacity: 1, y: 0 },
+    viewport: { once: true, margin: '-40px' },
+    transition: { duration: 0.4, delay },
+  });
 
   const stats = [
     { label: t('stats1'), icon: '🔓' },

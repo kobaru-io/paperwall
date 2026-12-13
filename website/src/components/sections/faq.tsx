@@ -2,14 +2,13 @@
 
 import { useState, useCallback } from 'react';
 import { useTranslations } from 'next-intl';
-import { motion, useReducedMotion } from 'motion/react';
+import { motion } from 'motion/react';
 
 const FAQ_KEYS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const;
 
 export default function FAQ() {
   const t = useTranslations('faq');
   const [openItems, setOpenItems] = useState<Set<number>>(() => new Set());
-  const prefersReduced = useReducedMotion();
 
   const toggle = useCallback((index: number) => {
     setOpenItems((prev) => {
@@ -63,7 +62,7 @@ export default function FAQ() {
                     height: isOpen ? 'auto' : 0,
                     opacity: isOpen ? 1 : 0,
                   }}
-                  transition={{ duration: prefersReduced ? 0 : 0.25 }}
+                  transition={{ duration: 0.25 }}
                   className="overflow-hidden"
                 >
                   <p className="px-5 pb-5 leading-relaxed">

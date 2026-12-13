@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { useTranslations } from 'next-intl';
-import { motion, useReducedMotion } from 'motion/react';
+import { motion } from 'motion/react';
 import { Link } from '@/i18n/navigation';
 import { CHROME_STORE_URL, FIREFOX_STORE_URL } from '@/lib/constants';
 
@@ -60,20 +60,18 @@ function FirefoxIcon() {
 
 export default function Hero() {
   const t = useTranslations('hero');
-  const prefersReduced = useReducedMotion();
   const [browser, setBrowser] = useState<Browser>('default');
 
   useEffect(() => {
     setBrowser(detectBrowser());
   }, []);
 
-  const animationProps = prefersReduced
-    ? {}
-    : {
-        initial: { opacity: 0, y: 30 },
-        animate: { opacity: 1, y: 0 },
-        transition: { duration: 0.6 },
-      };
+  const animationProps = {
+    'data-reveal': '',
+    initial: { opacity: 0, y: 30 },
+    animate: { opacity: 1, y: 0 },
+    transition: { duration: 0.6 },
+  };
 
   const primaryClass =
     'inline-flex h-12 w-full items-center justify-center gap-2 rounded-none border-2 border-[var(--border)] bg-[var(--primary)] px-6 text-base font-bold text-[var(--primary-foreground)] shadow-[4px_4px_0_var(--border)] transition-all hover:bg-[var(--primary-hover)] hover:shadow-[6px_6px_0_var(--border)] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none sm:w-auto sm:px-8 sm:text-lg';
