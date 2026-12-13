@@ -1,11 +1,17 @@
 import { readJsonFile, writeJsonFile } from './storage.js';
-import { getTodayTotal, getLifetimeTotal, getSpendingTotals } from './history.js';
+import { getSpendingTotals } from './history.js';
 
-// -- Types ---
+// -- Constants ---
 
+/** budget.json; also the InvalidBudgetEntry key used when the file as a whole is unusable. */
 const BUDGET_FILENAME = 'budget.json';
 const USDC_DECIMALS = 6;
 const USDC_MULTIPLIER = 10n ** BigInt(USDC_DECIMALS);
+
+/** The limit keys budget.json may contain, in validation/report order. */
+const BUDGET_LIMIT_KEYS: readonly BudgetLimitKey[] = ['perRequestMax', 'dailyMax', 'totalMax'];
+
+// -- Types ---
 
 export interface BudgetConfig {
   readonly perRequestMax?: string;
@@ -29,12 +35,6 @@ export interface InvalidBudgetEntry {
   readonly value: unknown;
 }
 
-/** The limit keys budget.json may contain. */
-export const BUDGET_LIMIT_KEYS: readonly BudgetLimitKey[] = ['perRequestMax', 'dailyMax', 'totalMax'];
-
-/** Pseudo-key used when budget.json as a whole is unusable (unparseable or not an object). */
-export const BUDGET_FILE_KEY = BUDGET_FILENAME;
-
 /** budget.json as read from disk, with its malformed entries. */
 export interface StoredBudget {
   /**
@@ -45,7 +45,7 @@ export interface StoredBudget {
   /** The stored limits, only when budget.json exists and is fully valid; otherwise null. */
   readonly budget: BudgetConfig | null;
   /**
-   * Present-but-malformed limits. A single BUDGET_FILE_KEY entry when the file
+   * Present-but-malformed limits. A single "budget.json" entry when the file
    * cannot be read/parsed or is not a JSON object. Empty when there is no file.
    */
   readonly invalid: readonly InvalidBudgetEntry[];
@@ -154,12 +154,12 @@ export function smallestToUsdc(smallest: string): string {
  * A limit key that exists must hold a string passing isValidUsdcAmount; any
  * other value (numbers such as 0, "", null, "0x10", "+1", ...) is reported.
  * A non-object budget (array, string, number, ...) is reported as a single
- * entry under BUDGET_FILE_KEY. `null` means "no budget" and is not reported.
+ * entry under the key "budget.json". `null` means "no budget" and is not reported.
  */
 export function findInvalidBudgetEntries(budget: unknown): readonly InvalidBudgetEntry[] {
   if (budget === null || budget === undefined) return [];
   if (typeof budget !== 'object' || Array.isArray(budget)) {
-    return [{ key: BUDGET_FILE_KEY, value: budget }];
+    return [{ key: BUDGET_FILENAME, value: budget }];
   }
   const record = budget as Readonly<Record<string, unknown>>;
   const invalid: InvalidBudgetEntry[] = [];
@@ -177,7 +177,7 @@ export function findInvalidBudgetEntries(budget: unknown): readonly InvalidBudge
  * Human-readable description of invalid stored limits, for error messages.
  */
 export function describeInvalidBudget(entries: readonly InvalidBudgetEntry[]): string {
-  if (entries.some((entry) => entry.key === BUDGET_FILE_KEY)) {
+  if (entries.some((entry) => entry.key === BUDGET_FILENAME)) {
     return `Stored budget is invalid: ~/.paperwall/${BUDGET_FILENAME} is unreadable or not a JSON object. ` +
       'Fix or delete it, then set limits with "paperwall budget set".';
   }
@@ -209,7 +209,7 @@ export function setBudget(partial: Partial<BudgetConfig>): BudgetConfig {
     (entry) => !Object.hasOwn(updates, entry.key),
   );
   if (keptInvalid.length > 0) {
-    const wholeFile = keptInvalid.some((entry) => entry.key === BUDGET_FILE_KEY);
+    const wholeFile = keptInvalid.some((entry) => entry.key === BUDGET_FILENAME);
     throw new InvalidStoredBudgetError(
       wholeFile
         ? describeInvalidBudget(keptInvalid)
@@ -230,7 +230,7 @@ export function setBudget(partial: Partial<BudgetConfig>): BudgetConfig {
 
 /**
  * Read budget.json without throwing: a file that cannot be read or parsed is
- * reported as a BUDGET_FILE_KEY invalid entry (same as a non-object budget),
+ * reported as the "budget.json" invalid entry (same as a non-object budget),
  * so every caller fails closed with "invalid_budget" instead of crashing.
  */
 export function readStoredBudget(): StoredBudget {
@@ -238,7 +238,7 @@ export function readStoredBudget(): StoredBudget {
   try {
     raw = readJsonFile<unknown>(BUDGET_FILENAME) ?? null;
   } catch {
-    return { raw: null, budget: null, invalid: [{ key: BUDGET_FILE_KEY, value: undefined }] };
+    return { raw: null, budget: null, invalid: [{ key: BUDGET_FILENAME, value: undefined }] };
   }
   const invalid = findInvalidBudgetEntries(raw);
   // Validated: no invalid entries means raw is null or an object whose present limits are valid amounts
