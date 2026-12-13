@@ -66,6 +66,21 @@ describe('renderSettings payment history section', () => {
     findButton(label).click();
   }
 
+  // Chrome drops focus from a focused button when it becomes disabled; jsdom does not
+  function blurWhenDisabled(button: HTMLButtonElement): void {
+    const disabled = Object.getOwnPropertyDescriptor(HTMLButtonElement.prototype, 'disabled');
+    Object.defineProperty(button, 'disabled', {
+      configurable: true,
+      get(): boolean {
+        return disabled?.get?.call(button) === true;
+      },
+      set(value: boolean): void {
+        disabled?.set?.call(button, value);
+        if (value) button.blur();
+      },
+    });
+  }
+
   beforeEach(() => {
     container = document.createElement('div');
     sent = [];
@@ -434,6 +449,39 @@ describe('renderSettings payment history section', () => {
       await flush();
 
       expect(historySwitch().disabled).toBe(false);
+      expect(document.activeElement).toBe(document.body);
+    });
+
+    it('gives focus back to Clear History after the clear fails', async () => {
+      const clear = deferred<unknown>();
+      handlers['CLEAR_HISTORY'] = () => clear.promise;
+      document.body.appendChild(container);
+      renderSettings(container, '0xABC');
+
+      clickButton('Clear Payment History');
+      blurWhenDisabled(confirmButton());
+      confirmButton().focus();
+      confirmButton().click();
+      await flush();
+      expect(document.activeElement).not.toBe(confirmButton());
+
+      clear.resolve({ success: false, error: 'Disk full' });
+      await flush();
+
+      expect(clearError()).toBe('Disk full');
+      expect(document.activeElement).toBe(confirmButton());
+    });
+
+    it('does not move focus to Clear History when it did not have it', async () => {
+      handlers['CLEAR_HISTORY'] = () => ({ success: false, error: 'Disk full' });
+      document.body.appendChild(container);
+      renderSettings(container, '0xABC');
+
+      clickButton('Clear Payment History');
+      confirmButton().click();
+      await flush();
+
+      expect(clearError()).toBe('Disk full');
       expect(document.activeElement).toBe(document.body);
     });
 

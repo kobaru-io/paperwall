@@ -177,6 +177,7 @@ function renderClearHistoryConfirm(
   }
 
   confirmBtn.addEventListener('click', async () => {
+    const hadFocus = document.activeElement === confirmBtn;
     setBusy(true);
     errorEl.textContent = '';
 
@@ -197,6 +198,8 @@ function renderClearHistoryConfirm(
 
     errorEl.textContent = error;
     setBusy(false);
+    // Disabling the focused button dropped keyboard focus, so put it back
+    if (hadFocus) confirmBtn.focus();
   });
 
   panel.append(icon, title, text, errorEl, confirmBtn, cancelBtn);
