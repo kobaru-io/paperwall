@@ -107,6 +107,7 @@ describe('renderSettings payment history section', () => {
     expect(text).toContain('payment facilitator');
     expect(text).toContain('spending counters');
     expect(text).toContain('already in progress');
+    expect(text).toContain('The Home, History and Stats tabs are built from it.');
   });
 
   it('places the history section between the wallet actions and About', () => {
@@ -204,6 +205,7 @@ describe('renderSettings payment history section', () => {
 
     const panel = container.querySelector('.settings-history-section .warning-panel');
     expect(panel?.textContent).toContain('Clear payment history?');
+    expect(panel?.textContent).toContain('The Home, History and Stats tabs will start empty.');
     expect(sentOfType('CLEAR_HISTORY')).toHaveLength(0);
   });
 

@@ -22,7 +22,7 @@ export function buildHistorySection(options: SettingsOptions): HTMLElement {
   intro.className = 'settings-history-text';
   intro.textContent =
     'Paperwall saves a list of your payments, including the page URLs, on this device. ' +
-    'The History and Stats tabs are built from it.';
+    'The Home, History and Stats tabs are built from it.';
 
   const scope = document.createElement('p');
   scope.className = 'settings-history-text';
@@ -149,7 +149,7 @@ function renderClearHistoryConfirm(
   text.className = 'warning-text';
   text.textContent =
     'This permanently deletes every payment record saved on this device. ' +
-    'The History and Stats tabs will start empty. ' +
+    'The Home, History and Stats tabs will start empty. ' +
     'Your wallet, trusted sites, budget limits and spending counters stay as they are, ' +
     'and payments that are still settling will finish normally.';
 
