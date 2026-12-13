@@ -80,7 +80,7 @@ Paperwall supports two integration methods. MCP is recommended when your client 
 
 ### 1. Install the CLI
 
-**Install from npm (recommended):** Requires Node.js 20.17+, 22.13+ or 23.5+ (see [prerequisites](agent-cli-guide.md#prerequisites)).
+**Install from npm (recommended):** Requires Node.js 22.13+ or 23.5+ (see [prerequisites](agent-cli-guide.md#prerequisites)).
 
 ```bash
 npm install -g @kobaru/paperwall   # permission denied? use: sudo npm install -g @kobaru/paperwall
@@ -578,7 +578,7 @@ The command validates that a wallet exists before starting. If no wallet is foun
 
 ## Automated install
 
-Install the CLI (Node.js 20.17+, 22.13+ or 23.5+) and run the interactive setup wizard:
+Install the CLI (Node.js 22.13+ or 23.5+) and run the interactive setup wizard:
 
 ```bash
 npm install -g @kobaru/paperwall   # permission denied? use: sudo npm install -g @kobaru/paperwall

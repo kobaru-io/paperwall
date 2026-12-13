@@ -125,7 +125,7 @@ You want an ad-free web and don't mind paying a few cents per article—all in a
 
 You use Claude Code, Gemini CLI, Cursor, Antigravity, or another AI agent and want it to pay for paywalled articles on your behalf.
 
-**Install and set up:** Requires Node.js 20.17+, 22.13+ or 23.5+ (see [prerequisites](docs/agent-cli-guide.md#prerequisites)).
+**Install and set up:** Requires Node.js 22.13+ or 23.5+ (see [prerequisites](docs/agent-cli-guide.md#prerequisites)).
 
 ```bash
 npm install -g @kobaru/paperwall   # permission denied? use: sudo npm install -g @kobaru/paperwall
