@@ -121,7 +121,7 @@ async function renderMainShell(
       : ((stored['activeTab'] as TabName | undefined) ?? 'dashboard');
 
   // Pre-load history cache for History + Stats tabs
-  const records = await loadHistoryCache();
+  let records = await loadHistoryCache();
 
   app.innerHTML = '';
 
@@ -155,7 +155,9 @@ async function renderMainShell(
         renderStats(content, records);
         break;
       case 'settings':
-        renderSettings(content, address);
+        renderSettings(content, address, {
+          onHistoryCleared: () => { records = []; },
+        });
         break;
     }
   }
