@@ -870,6 +870,11 @@ body {
   background: var(--color-success);
 }
 
+.budget-toggle-switch:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .budget-toggle-switch::after {
   content: '';
   position: absolute;

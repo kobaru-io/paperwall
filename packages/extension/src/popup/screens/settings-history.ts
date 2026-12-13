@@ -43,8 +43,9 @@ export function buildHistorySection(options: SettingsOptions): HTMLElement {
   toggleSwitch.type = 'button';
   toggleSwitch.className = 'budget-toggle-switch settings-history-switch';
   toggleSwitch.setAttribute('role', 'switch');
-  toggleSwitch.setAttribute('aria-checked', 'true');
   toggleSwitch.setAttribute('aria-label', 'Record new payments in history');
+  // No aria-checked until the service worker reports the real state
+  toggleSwitch.setAttribute('aria-busy', 'true');
   toggleSwitch.disabled = true;
 
   toggleWrap.append(toggleLabel, toggleSwitch);
@@ -74,12 +75,14 @@ export function buildHistorySection(options: SettingsOptions): HTMLElement {
       const response = await chrome.runtime.sendMessage({ type: 'GET_HISTORY_SETTINGS' });
       if (response?.success === true && typeof response.recordingEnabled === 'boolean') {
         applyRecordingState(response.recordingEnabled);
+        toggleSwitch.removeAttribute('aria-busy');
         toggleSwitch.disabled = false;
         return;
       }
     } catch {
       // Fall through to the error message below
     }
+    toggleSwitch.removeAttribute('aria-busy');
     toggleError.textContent = 'Could not load history settings.';
   }
 

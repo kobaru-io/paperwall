@@ -44,6 +44,12 @@ describe('renderSettings payment history section', () => {
     return container.querySelector('.settings-history-section > .settings-history-status')?.textContent ?? '';
   }
 
+  function expectUnknownSwitchState(): void {
+    expect(historySwitch().hasAttribute('aria-checked')).toBe(false);
+    expect(historySwitch().hasAttribute('aria-busy')).toBe(false);
+    expect(toggleStatus()).toBe('');
+  }
+
   function clearError(): string {
     return container.querySelector('.settings-history-section .warning-panel .field-error')?.textContent ?? '';
   }
@@ -138,6 +144,27 @@ describe('renderSettings payment history section', () => {
 
     expect(historySwitch().disabled).toBe(true);
     expect(container.textContent).toContain('Could not load history settings.');
+    expectUnknownSwitchState();
+  });
+
+  it('does not show the switch as on or off before the setting loads', async () => {
+    const load = deferred<unknown>();
+    handlers['GET_HISTORY_SETTINGS'] = () => load.promise;
+
+    renderSettings(container, '0xABC');
+    await flush();
+
+    expect(historySwitch().hasAttribute('aria-checked')).toBe(false);
+    expect(historySwitch().getAttribute('aria-busy')).toBe('true');
+    expect(historySwitch().disabled).toBe(true);
+    expect(toggleStatus()).toBe('');
+
+    load.resolve({ success: true, recordingEnabled: true });
+    await flush();
+
+    expect(historySwitch().getAttribute('aria-checked')).toBe('true');
+    expect(historySwitch().hasAttribute('aria-busy')).toBe(false);
+    expect(historySwitch().disabled).toBe(false);
   });
 
   it('turns recording off when the switch is clicked', async () => {
@@ -302,6 +329,7 @@ describe('renderSettings payment history section', () => {
 
       expect(historySwitch().disabled).toBe(true);
       expect(toggleError()).toBe('Could not load history settings.');
+      expectUnknownSwitchState();
     });
 
     it('keeps the switch state, re-enables it and shows the update error', async () => {
@@ -344,6 +372,7 @@ describe('renderSettings payment history section', () => {
 
       expect(historySwitch().disabled).toBe(true);
       expect(toggleError()).toBe('Could not load history settings.');
+      expectUnknownSwitchState();
     });
 
     it('shows the default update error when the failure has no message', async () => {
