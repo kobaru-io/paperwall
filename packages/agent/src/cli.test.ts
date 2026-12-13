@@ -389,6 +389,7 @@ describe('CLI', () => {
       const program = buildProgram();
       await program.parseAsync(['node', 'test', 'budget', 'set', '--per-request', '0.10', '--total', '-5']);
 
+      expect(logs).toHaveLength(1);
       const output = JSON.parse(logs[0] as string) as { ok: boolean; message: string };
       expect(output.ok).toBe(false);
       expect(output.message).toContain('--total');
@@ -677,15 +678,7 @@ describe('CLI', () => {
     });
 
     it.each(['abc', '-5', '1.5', '', '1e2', ' 2'])('rejects --last %j with a JSON error and exit 1', async (value) => {
-      const logs: string[] = [];
-      const exitCodes: Array<number | undefined> = [];
-      vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => {
-        logs.push(String(args[0]));
-      });
-      vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
-      vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {
-        exitCodes.push(code);
-      }) as typeof process.exit);
+      const { logs, exitCodes } = captureExit();
 
       const program = buildProgram();
       await program.parseAsync(['node', 'test', 'history', '--last', value]);
@@ -695,6 +688,28 @@ describe('CLI', () => {
       expect(output.ok).toBe(false);
       expect(output.error).toBe('invalid_args');
       expect(exitCodes).toEqual([1]);
+    });
+
+    it('--last 0 returns an empty list', async () => {
+      appendPayment({
+        ts: '2026-02-11T10:00:00.000Z',
+        url: 'https://example.com/article1',
+        amount: '10000',
+        asset: 'USDC',
+        network: 'eip155:324705682',
+        txHash: '0xaaa',
+        mode: 'client',
+      });
+      const { logs, exitCodes } = captureExit();
+
+      const program = buildProgram();
+      await program.parseAsync(['node', 'test', 'history', '--last', '0']);
+
+      const output = JSON.parse(logs[0] as string) as { ok: boolean; payments: unknown[]; total: number };
+      expect(output.ok).toBe(true);
+      expect(output.payments).toEqual([]);
+      expect(output.total).toBe(1);
+      expect(exitCodes).toEqual([]);
     });
 
     it('should output empty array when no history', async () => {
