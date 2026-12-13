@@ -564,6 +564,7 @@ body {
 
 .settings-address-section,
 .settings-actions-section,
+.settings-history-section,
 .settings-about-section { margin-bottom: 16px; }
 
 .settings-label {
@@ -587,6 +588,22 @@ body {
 .settings-action-btn { display: block; width: 100%; margin-bottom: 8px; text-align: left; }
 
 .settings-flow-container { margin-top: 8px; }
+
+/* Payment history controls */
+.settings-history-text {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  line-height: 1.5;
+  margin: 0 0 8px;
+}
+
+.settings-history-toggle { margin: 4px 0; }
+
+.settings-history-status {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  margin: 4px 0 8px;
+}
 
 /* Warning panels */
 .warning-panel {
