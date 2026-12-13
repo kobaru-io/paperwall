@@ -30,10 +30,29 @@ export interface InvalidBudgetEntry {
 }
 
 /** The limit keys budget.json may contain. */
-export const BUDGET_LIMIT_KEYS = ['perRequestMax', 'dailyMax', 'totalMax'] as const;
+export const BUDGET_LIMIT_KEYS: readonly BudgetLimitKey[] = ['perRequestMax', 'dailyMax', 'totalMax'];
 
 /** Pseudo-key used when budget.json as a whole is unusable (unparseable or not an object). */
 export const BUDGET_FILE_KEY = BUDGET_FILENAME;
+
+/** A limit key budget.json may contain. */
+export type BudgetLimitKey = keyof BudgetConfig;
+
+/**
+ * Thrown by setBudget when a provided limit is not a valid USDC amount.
+ * Carries the offending key so callers can name their own flag/parameter.
+ */
+export class InvalidBudgetAmountError extends Error {
+  readonly key: BudgetLimitKey;
+  readonly value: string;
+
+  constructor(key: BudgetLimitKey, value: string) {
+    super(`Invalid ${key} "${value}": ${USDC_AMOUNT_FORMAT_HINT}`);
+    this.name = 'InvalidBudgetAmountError';
+    this.key = key;
+    this.value = value;
+  }
+}
 
 /**
  * Thrown by setBudget when the stored budget has a malformed limit that the
@@ -152,15 +171,19 @@ export function describeInvalidBudget(entries: readonly InvalidBudgetEntry[]): s
 }
 
 /**
- * Set budget limits. Merges with existing config (partial update).
- * Throws (without writing anything) if any provided limit is not a valid USDC
- * amount, or if the stored budget has an invalid limit that this update does
- * not replace (it would otherwise be kept silently and block every payment).
+ * Set budget limits. Merges with existing config (partial update); undefined
+ * values are ignored. Every provided limit is validated before anything is
+ * written. Throws InvalidBudgetAmountError (first invalid key, in
+ * BUDGET_LIMIT_KEYS order) if a provided limit is not a valid USDC amount, and
+ * InvalidStoredBudgetError if the stored budget has an invalid limit that this
+ * update does not replace (it would otherwise be kept silently and block every
+ * payment).
  */
 export function setBudget(partial: Partial<BudgetConfig>): BudgetConfig {
-  for (const [key, value] of Object.entries(partial)) {
+  for (const key of BUDGET_LIMIT_KEYS) {
+    const value = partial[key];
     if (value !== undefined && !isValidUsdcAmount(value)) {
-      throw new Error(`Invalid ${key} "${value}": ${USDC_AMOUNT_FORMAT_HINT}`);
+      throw new InvalidBudgetAmountError(key, value);
     }
   }
 

@@ -12,6 +12,7 @@ import {
   isValidUsdcAmount,
   findInvalidBudgetEntries,
   InvalidStoredBudgetError,
+  InvalidBudgetAmountError,
 } from './budget.js';
 
 import type { BudgetConfig } from './budget.js';
@@ -143,6 +144,19 @@ describe('budget', () => {
       setBudget({ dailyMax: '5.00' });
       expect(() => setBudget(partial)).toThrow(/Invalid \w+Max/);
       expect(getBudget()).toEqual({ dailyMax: '5.00' });
+    });
+
+    it('throws InvalidBudgetAmountError naming the first invalid key in limit order', () => {
+      let thrown: unknown;
+      try {
+        setBudget({ totalMax: '-1', perRequestMax: '0.10', dailyMax: 'abc' });
+      } catch (error: unknown) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(InvalidBudgetAmountError);
+      expect((thrown as InvalidBudgetAmountError).key).toBe('dailyMax');
+      expect((thrown as InvalidBudgetAmountError).value).toBe('abc');
+      expect(fs.existsSync(path.join(tmpDir, '.paperwall', 'budget.json'))).toBe(false);
     });
 
     it('rejects an update that would keep a malformed stored limit, naming it', () => {

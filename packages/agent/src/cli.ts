@@ -2,8 +2,8 @@ import { Command } from 'commander';
 import { createWallet, importWallet, getAddress, getBalance, getKeyStorage, migrateToKeychain, migrateToFile } from './wallet.js';
 import { EncryptionModeDetector } from './modes.js';
 import type { EncryptionModeName } from './modes.js';
-import { setBudget, getBudget, smallestToUsdc, usdcToSmallest, isValidUsdcAmount, USDC_AMOUNT_FORMAT_HINT, findInvalidBudgetEntries, describeInvalidBudget, InvalidStoredBudgetError } from './budget.js';
-import type { BudgetConfig } from './budget.js';
+import { setBudget, getBudget, smallestToUsdc, usdcToSmallest, USDC_AMOUNT_FORMAT_HINT, findInvalidBudgetEntries, describeInvalidBudget, InvalidStoredBudgetError, InvalidBudgetAmountError } from './budget.js';
+import type { BudgetConfig, BudgetLimitKey } from './budget.js';
 import { getRecent, getSpendingTotals } from './history.js';
 import { readJsonFile } from './storage.js';
 import { outputJson, outputError } from './output.js';
@@ -17,6 +17,13 @@ import type { WalletFile } from './wallet.js';
 
 /** Largest delay setTimeout honours; above it Node fires the timer after 1 ms. */
 const MAX_TIMEOUT_MS = 2_147_483_647;
+
+/** `budget set` flag for each budget.json limit key, for error messages. */
+const BUDGET_SET_FLAGS: Readonly<Record<BudgetLimitKey, string>> = {
+  perRequestMax: '--per-request',
+  dailyMax: '--daily',
+  totalMax: '--total',
+};
 
 // -- Internal Helpers ---
 
@@ -306,31 +313,24 @@ export function buildProgram(): Command {
     .option('--total <amount>', 'Lifetime max USDC')
     .action((options: { perRequest?: string; daily?: string; total?: string }) => {
       try {
-        const limits: ReadonlyArray<readonly [flag: string, key: keyof BudgetConfig, value: string | undefined]> = [
-          ['--per-request', 'perRequestMax', options.perRequest],
-          ['--daily', 'dailyMax', options.daily],
-          ['--total', 'totalMax', options.total],
-        ];
-        const partial: Record<string, string> = {};
-
-        // Validate every provided limit before writing anything to budget.json
-        for (const [flag, key, value] of limits) {
-          if (value === undefined) continue;
-          if (!isValidUsdcAmount(value)) {
-            outputError('invalid_args', `Invalid ${flag} amount "${value}": ${USDC_AMOUNT_FORMAT_HINT}`, 1);
-            return;
-          }
-          partial[key] = value;
-        }
-
-        if (Object.keys(partial).length === 0) {
+        const partial: Partial<BudgetConfig> = {
+          perRequestMax: options.perRequest,
+          dailyMax: options.daily,
+          totalMax: options.total,
+        };
+        if (Object.values(partial).every((value) => value === undefined)) {
           outputError('invalid_args', 'At least one limit must be provided: --per-request, --daily, or --total', 1);
           return;
         }
 
+        // setBudget validates every provided limit before writing anything
         const result = setBudget(partial);
         outputJson({ ok: true, budget: result });
       } catch (error: unknown) {
+        if (error instanceof InvalidBudgetAmountError) {
+          outputError('invalid_args', `Invalid ${BUDGET_SET_FLAGS[error.key]} amount "${error.value}": ${USDC_AMOUNT_FORMAT_HINT}`, 1);
+          return;
+        }
         if (error instanceof InvalidStoredBudgetError) {
           outputError('invalid_budget', error.message, getExitCode('invalid_budget'));
           return;

@@ -2,8 +2,8 @@ import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { orchestrateFetch } from '../server/request-orchestrator.js';
-import { setBudget, isValidUsdcAmount, USDC_AMOUNT_FORMAT_HINT, InvalidStoredBudgetError } from '../budget.js';
-import type { BudgetConfig } from '../budget.js';
+import { setBudget, USDC_AMOUNT_FORMAT_HINT, InvalidStoredBudgetError, InvalidBudgetAmountError } from '../budget.js';
+import type { BudgetConfig, BudgetLimitKey } from '../budget.js';
 import { log } from '../logger.js';
 
 // -- Types ---
@@ -17,6 +17,13 @@ import { log } from '../logger.js';
 const AMOUNT_FORMAT_DOC =
   'Plain decimal USDC string with at most 6 decimal places (e.g. "0.05", "5", "0"). ' +
   'Rejected: signs, spaces, exponents, hex, ".5", "5.", more than 6 decimals.';
+
+/** set_budget parameter for each budget.json limit key, for error messages. */
+const SET_BUDGET_PARAMS: Readonly<Record<BudgetLimitKey, string>> = {
+  perRequestMax: 'perRequest',
+  dailyMax: 'daily',
+  totalMax: 'total',
+};
 
 // -- Public API ---
 
@@ -105,48 +112,16 @@ Amounts are in USDC (1 USDC = $1 USD). Typical article costs: $0.01 - $0.10.`,
           };
         }
 
-        return {
-          isError: true,
-          content: [{
-            type: 'text' as const,
-            text: JSON.stringify({
-              ok: false,
-              error: result.error,
-              message: result.message,
-              url,
-            }),
-          }],
-        };
+        return toolError(result.error, result.message, { url });
       } catch (error: unknown) {
         const message = error instanceof Error ? error.message : String(error);
         log(`fetch_url error: ${message}`);
 
         if (message.includes('No wallet configured')) {
-          return {
-            isError: true,
-            content: [{
-              type: 'text' as const,
-              text: JSON.stringify({
-                ok: false,
-                error: 'no_wallet',
-                message: 'No wallet configured. Run: paperwall wallet create',
-              }),
-            }],
-          };
+          return toolError('no_wallet', 'No wallet configured. Run: paperwall wallet create');
         }
 
-        return {
-          isError: true,
-          content: [{
-            type: 'text' as const,
-            text: JSON.stringify({
-              ok: false,
-              error: 'network_error',
-              message: `Failed to fetch: ${message}`,
-              url,
-            }),
-          }],
-        };
+        return toolError('network_error', `Failed to fetch: ${message}`, { url });
       }
     },
   );
@@ -192,37 +167,13 @@ Use this when the user wants to control spending or before using fetch_url for t
     },
     async ({ perRequest, daily, total }): Promise<CallToolResult> => {
       try {
-        const limits: ReadonlyArray<readonly [param: string, key: keyof BudgetConfig, value: string | undefined]> = [
-          ['perRequest', 'perRequestMax', perRequest],
-          ['daily', 'dailyMax', daily],
-          ['total', 'totalMax', total],
-        ];
-        const partial: Record<string, string> = {};
-
-        // Validate every provided limit before writing anything. An empty string
-        // is a provided (invalid) value, not "omitted" — same rule as the CLI.
-        for (const [param, key, value] of limits) {
-          if (value === undefined) continue;
-          if (!isValidUsdcAmount(value)) {
-            return toolError('invalid_input', `Invalid ${param} amount ${JSON.stringify(value)}: ${USDC_AMOUNT_FORMAT_HINT}`);
-          }
-          partial[key] = value;
+        // An empty string is a provided (invalid) value, not "omitted" — same rule as the CLI
+        const partial: Partial<BudgetConfig> = { perRequestMax: perRequest, dailyMax: daily, totalMax: total };
+        if (Object.values(partial).every((value) => value === undefined)) {
+          return toolError('invalid_input', 'At least one limit must be provided: perRequest, daily, or total');
         }
 
-        if (Object.keys(partial).length === 0) {
-          return {
-            isError: true,
-            content: [{
-              type: 'text' as const,
-              text: JSON.stringify({
-                ok: false,
-                error: 'invalid_input',
-                message: 'At least one limit must be provided: perRequest, daily, or total',
-              }),
-            }],
-          };
-        }
-
+        // setBudget validates every provided limit before writing anything
         const result = setBudget(partial);
         log(`set_budget: ${JSON.stringify(result)}`);
 
@@ -244,21 +195,17 @@ Use this when the user wants to control spending or before using fetch_url for t
         const message = error instanceof Error ? error.message : String(error);
         log(`set_budget error: ${message}`);
 
+        if (error instanceof InvalidBudgetAmountError) {
+          return toolError(
+            'invalid_input',
+            `Invalid ${SET_BUDGET_PARAMS[error.key]} amount ${JSON.stringify(error.value)}: ${USDC_AMOUNT_FORMAT_HINT}`,
+          );
+        }
         if (error instanceof InvalidStoredBudgetError) {
           return toolError('invalid_budget', message, { invalidKeys: error.invalidKeys });
         }
 
-        return {
-          isError: true,
-          content: [{
-            type: 'text' as const,
-            text: JSON.stringify({
-              ok: false,
-              error: 'budget_error',
-              message,
-            }),
-          }],
-        };
+        return toolError('budget_error', message);
       }
     },
   );

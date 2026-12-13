@@ -264,6 +264,11 @@ describe('set_budget tool', () => {
       vi.mocked(setBudget).mockImplementation(actual.setBudget);
     });
 
+    afterEach(() => {
+      // Don't leak the real implementation into tests that expect the bare mock
+      vi.mocked(setBudget).mockReset();
+    });
+
     function parse(result: Awaited<ReturnType<Client['callTool']>>): { ok: boolean; error?: string; message: string; invalidKeys?: string[] } {
       return JSON.parse((result.content as Array<{ text: string }>)[0]!.text);
     }
