@@ -266,4 +266,24 @@ describe('renderSettings payment history section', () => {
     expect(historySwitch().getAttribute('aria-checked')).toBe('true');
     expect(container.querySelector('.settings-history-error')?.textContent).toBe('Unauthorized sender');
   });
+
+  it('asks for confirmation before clearing', () => {
+    renderSettings(container, '0xABC');
+
+    clickButton('Clear Payment History');
+
+    const panel = container.querySelector('.settings-history-section .warning-panel');
+    expect(panel?.textContent).toContain('Clear payment history?');
+    expect(sentOfType('CLEAR_HISTORY')).toHaveLength(0);
+  });
+
+  it('closes the confirmation on Cancel without clearing', () => {
+    renderSettings(container, '0xABC');
+
+    clickButton('Clear Payment History');
+    clickButton('Cancel');
+
+    expect(container.querySelector('.settings-history-section .warning-panel')).toBeNull();
+    expect(sentOfType('CLEAR_HISTORY')).toHaveLength(0);
+  });
 });

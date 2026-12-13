@@ -430,11 +430,60 @@ function buildHistorySection(): HTMLElement {
     }
   });
 
-  section.append(heading, intro, scope, toggleWrap, toggleStatus, toggleError);
+  const clearFlow = document.createElement('div');
+  clearFlow.className = 'settings-flow-container';
+
+  const clearBtn = buildActionButton('Clear Payment History', 'btn-danger', () => {
+    renderClearHistoryConfirm(clearFlow);
+  });
+
+  section.append(heading, intro, scope, toggleWrap, toggleStatus, toggleError, clearBtn, clearFlow);
 
   void loadRecordingState();
 
   return section;
+}
+
+function renderClearHistoryConfirm(flowContainer: HTMLElement): void {
+  flowContainer.innerHTML = '';
+
+  const panel = document.createElement('div');
+  panel.className = 'warning-panel';
+
+  const icon = document.createElement('p');
+  icon.className = 'warning-icon';
+  icon.textContent = '⚠️';
+
+  const title = document.createElement('h3');
+  title.className = 'warning-title';
+  title.textContent = 'Clear payment history?';
+
+  const text = document.createElement('p');
+  text.className = 'warning-text';
+  text.textContent =
+    'This permanently deletes every payment record saved on this device. ' +
+    'The History and Stats tabs will start empty. ' +
+    'Your wallet, trusted sites, budget limits and spending counters stay as they are, ' +
+    'and payments that are still settling will finish normally.';
+
+  const errorEl = document.createElement('p');
+  errorEl.className = 'field-error';
+  errorEl.setAttribute('role', 'alert');
+  errorEl.setAttribute('aria-live', 'polite');
+
+  const confirmBtn = document.createElement('button');
+  confirmBtn.type = 'button';
+  confirmBtn.className = 'btn btn-danger settings-history-confirm-btn';
+  confirmBtn.textContent = 'Clear History';
+
+  const cancelBtn = document.createElement('button');
+  cancelBtn.type = 'button';
+  cancelBtn.className = 'btn btn-secondary';
+  cancelBtn.textContent = 'Cancel';
+  cancelBtn.addEventListener('click', () => { flowContainer.innerHTML = ''; });
+
+  panel.append(icon, title, text, errorEl, confirmBtn, cancelBtn);
+  flowContainer.appendChild(panel);
 }
 
 // ── About Section ─────────────────────────────────────────────────
