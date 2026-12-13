@@ -384,7 +384,10 @@ function buildHistorySection(): HTMLElement {
   toggleError.setAttribute('role', 'alert');
   toggleError.setAttribute('aria-live', 'polite');
 
+  let recordingEnabled = true;
+
   function applyRecordingState(enabled: boolean): void {
+    recordingEnabled = enabled;
     toggleSwitch.setAttribute('aria-checked', String(enabled));
     toggleStatus.textContent = enabled
       ? 'New payments are saved to your history.'
@@ -404,6 +407,28 @@ function buildHistorySection(): HTMLElement {
     }
     toggleError.textContent = 'Could not load history settings.';
   }
+
+  toggleSwitch.addEventListener('click', async () => {
+    const next = !recordingEnabled;
+    toggleSwitch.disabled = true;
+    toggleError.textContent = '';
+    try {
+      const response = await chrome.runtime.sendMessage({
+        type: 'SET_HISTORY_RECORDING',
+        enabled: next,
+      });
+      if (response?.success === true) {
+        applyRecordingState(next);
+      } else {
+        toggleError.textContent =
+          typeof response?.error === 'string' ? response.error : 'Could not update history settings.';
+      }
+    } catch {
+      toggleError.textContent = 'Could not update history settings.';
+    } finally {
+      toggleSwitch.disabled = false;
+    }
+  });
 
   section.append(heading, intro, scope, toggleWrap, toggleStatus, toggleError);
 

@@ -240,4 +240,30 @@ describe('renderSettings payment history section', () => {
     expect(historySwitch().disabled).toBe(true);
     expect(container.textContent).toContain('Could not load history settings.');
   });
+
+  it('turns recording off when the switch is clicked', async () => {
+    renderSettings(container, '0xABC');
+    await flush();
+
+    historySwitch().click();
+    await flush();
+
+    expect(sentOfType('SET_HISTORY_RECORDING')).toEqual([
+      { type: 'SET_HISTORY_RECORDING', enabled: false },
+    ]);
+    expect(historySwitch().getAttribute('aria-checked')).toBe('false');
+    expect(historySwitch().disabled).toBe(false);
+  });
+
+  it('keeps the switch state and shows the error when the update fails', async () => {
+    handlers['SET_HISTORY_RECORDING'] = () => ({ success: false, error: 'Unauthorized sender' });
+    renderSettings(container, '0xABC');
+    await flush();
+
+    historySwitch().click();
+    await flush();
+
+    expect(historySwitch().getAttribute('aria-checked')).toBe('true');
+    expect(container.querySelector('.settings-history-error')?.textContent).toBe('Unauthorized sender');
+  });
 });
