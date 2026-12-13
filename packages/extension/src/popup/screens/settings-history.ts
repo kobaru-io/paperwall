@@ -82,7 +82,9 @@ export function buildHistorySection(options: SettingsOptions): HTMLElement {
     } catch {
       // Fall through to the error message below
     }
+    // A switch with no known state has no valid aria-checked, so show only the error
     toggleSwitch.removeAttribute('aria-busy');
+    toggleWrap.hidden = true;
     toggleError.textContent = 'Could not load history settings.';
   }
 

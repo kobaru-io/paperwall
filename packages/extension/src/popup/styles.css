@@ -598,6 +598,7 @@ body {
 }
 
 .settings-history-toggle { margin: 4px 0; }
+.settings-history-toggle[hidden] { display: none; }
 
 .settings-history-status {
   font-size: 12px;

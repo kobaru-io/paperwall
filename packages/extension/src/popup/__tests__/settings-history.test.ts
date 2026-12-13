@@ -44,9 +44,18 @@ describe('renderSettings payment history section', () => {
     return container.querySelector('.settings-history-section > .settings-history-status')?.textContent ?? '';
   }
 
-  function expectUnknownSwitchState(): void {
+  function switchRow(): HTMLElement {
+    const el = container.querySelector<HTMLElement>('.settings-history-toggle');
+    if (!el) throw new Error('history switch row not rendered');
+    return el;
+  }
+
+  // A switch without aria-checked is invalid ARIA, so a failed load hides the whole row
+  function expectSwitchHiddenWithLoadError(): void {
+    expect(switchRow().hidden).toBe(true);
+    expect(switchRow().contains(historySwitch())).toBe(true);
     expect(historySwitch().hasAttribute('aria-checked')).toBe(false);
-    expect(historySwitch().hasAttribute('aria-busy')).toBe(false);
+    expect(toggleError()).toBe('Could not load history settings.');
     expect(toggleStatus()).toBe('');
   }
 
@@ -142,6 +151,7 @@ describe('renderSettings payment history section', () => {
     await flush();
 
     expect(sentOfType('GET_HISTORY_SETTINGS')).toHaveLength(1);
+    expect(switchRow().hidden).toBe(false);
     expect(historySwitch().getAttribute('aria-checked')).toBe('true');
     expect(historySwitch().disabled).toBe(false);
   });
@@ -156,15 +166,13 @@ describe('renderSettings payment history section', () => {
     expect(container.textContent).toContain('Recording is off');
   });
 
-  it('keeps the switch disabled when the setting cannot be loaded', async () => {
+  it('hides the switch and shows the error when the setting cannot be loaded', async () => {
     handlers['GET_HISTORY_SETTINGS'] = () => ({ success: false, error: 'Unauthorized sender' });
 
     renderSettings(container, '0xABC');
     await flush();
 
-    expect(historySwitch().disabled).toBe(true);
-    expect(container.textContent).toContain('Could not load history settings.');
-    expectUnknownSwitchState();
+    expectSwitchHiddenWithLoadError();
   });
 
   it('does not show the switch as on or off before the setting loads', async () => {
@@ -174,6 +182,7 @@ describe('renderSettings payment history section', () => {
     renderSettings(container, '0xABC');
     await flush();
 
+    expect(switchRow().hidden).toBe(false);
     expect(historySwitch().hasAttribute('aria-checked')).toBe(false);
     expect(historySwitch().getAttribute('aria-busy')).toBe('true');
     expect(historySwitch().disabled).toBe(true);
@@ -342,15 +351,13 @@ describe('renderSettings payment history section', () => {
       throw new Error('Could not establish connection');
     };
 
-    it('keeps the switch disabled and shows the load error', async () => {
+    it('hides the switch and shows the load error', async () => {
       handlers['GET_HISTORY_SETTINGS'] = unreachable;
 
       renderSettings(container, '0xABC');
       await flush();
 
-      expect(historySwitch().disabled).toBe(true);
-      expect(toggleError()).toBe('Could not load history settings.');
-      expectUnknownSwitchState();
+      expectSwitchHiddenWithLoadError();
     });
 
     it('keeps the switch state, re-enables it and shows the update error', async () => {
@@ -391,9 +398,7 @@ describe('renderSettings payment history section', () => {
       renderSettings(container, '0xABC');
       await flush();
 
-      expect(historySwitch().disabled).toBe(true);
-      expect(toggleError()).toBe('Could not load history settings.');
-      expectUnknownSwitchState();
+      expectSwitchHiddenWithLoadError();
     });
 
     it('shows the default update error when the failure has no message', async () => {
