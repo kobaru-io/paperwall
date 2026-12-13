@@ -438,6 +438,18 @@ describe('message-router', () => {
       const history = await sendMessage({ type: 'GET_HISTORY', limit: 10, offset: 0 });
       expect(history).toEqual({ success: true, records: [] });
     });
+
+    it('reports the storage error and keeps payment history when removal fails', async () => {
+      await localStorageMock.set({
+        paymentHistory: [{ requestId: 'r-1', origin: 'https://example.com', url: 'https://example.com/a' }],
+      });
+      localStorageMock.remove.mockRejectedValueOnce(new Error('storage unavailable'));
+
+      const response = await sendMessage({ type: 'CLEAR_HISTORY' });
+
+      expect(response).toEqual({ success: false, error: 'storage unavailable' });
+      expect('paymentHistory' in localStorageMock._getStore()).toBe(true);
+    });
   });
 
   describe('unknown message type', () => {

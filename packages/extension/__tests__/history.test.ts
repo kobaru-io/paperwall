@@ -346,6 +346,23 @@ describe('history', () => {
       expect(await isHistoryRecordingEnabled()).toBe(false);
     });
 
+    it('skips an add queued after the setting change while an earlier write is still running', async () => {
+      await addPayment(makeRecord({ requestId: 'pending-1', status: 'pending', txHash: '' }));
+
+      const held = holdNextGet();
+      const update = updatePaymentStatus('pending-1', 'confirmed', { txHash: '0xabc' });
+      await held.reached;
+      const toggle = setHistoryRecordingEnabled(false);
+      const lateAdd = addPayment(makeRecord({ requestId: 'late' }));
+      held.release();
+      await Promise.all([update, toggle, lateAdd]);
+
+      const history = await getHistory();
+      expect(history.map((r) => r.requestId)).not.toContain('late');
+      expect(history.map((r) => r.requestId)).toEqual(['pending-1']);
+      expect(await isHistoryRecordingEnabled()).toBe(false);
+    });
+
     it('skips new records while recording is off', async () => {
       await setHistoryRecordingEnabled(false);
 
