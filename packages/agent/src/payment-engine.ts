@@ -630,12 +630,9 @@ async function handle402Fallback(
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeout);
     try {
-      const result = await fetch(input, { ...init, signal: controller.signal });
+      return await fetch(input, { ...init, signal: controller.signal });
+    } finally {
       clearTimeout(timer);
-      return result;
-    } catch (error: unknown) {
-      clearTimeout(timer);
-      throw error;
     }
   };
 
