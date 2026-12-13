@@ -8,6 +8,7 @@ import { readJsonFile } from './storage.js';
 import { outputJson, outputError } from './output.js';
 import { getNetwork, getAllNetworks, isTestnet } from './networks.js';
 import { fetchWithPayment, flushPendingSettlements } from './payment-engine.js';
+import { VERSION } from './version.js';
 
 import type { WalletFile } from './wallet.js';
 
@@ -34,7 +35,7 @@ export function buildProgram(): Command {
 
   program
     .name('paperwall')
-    .version('0.1.0')
+    .version(VERSION)
     .description('Paperwall agent CLI — x402 payment wallet for AI agents');
 
   // ── Wallet commands ──────────────────────────────────────────

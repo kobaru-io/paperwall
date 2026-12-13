@@ -14,6 +14,13 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { mkdir, rm } from 'fs/promises';
 import { randomBytes } from 'crypto';
+import { readFileSync } from 'fs';
+
+const AGENT_VERSION = (
+  JSON.parse(
+    readFileSync(new URL('../../packages/agent/package.json', import.meta.url), 'utf-8'),
+  ) as { version: string }
+).version;
 
 describe('A2A Server Integration', () => {
   let testDir: string;
@@ -64,7 +71,7 @@ describe('A2A Server Integration', () => {
       protocol: 'A2A',
       protocolVersion: '0.3.0',
       name: 'Paperwall Agent',
-      version: '0.1.0',
+      version: AGENT_VERSION,
       description: expect.stringContaining('x402'),
       capabilities: expect.objectContaining({
         stateTransitionHistory: true,
