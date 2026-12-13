@@ -399,9 +399,55 @@ describe('fetchWithPayment', () => {
       expect(result.ok).toBe(false);
       if (result.ok) throw new Error('Expected not ok');
       expect(result.error).toBe('invalid_url');
+      expect(result.message).toContain(url);
+      expect(result.message).toMatch(/http:\/\/ (or|and) https:\/\//);
       expect(fetchSpy).not.toHaveBeenCalled();
     },
   );
+
+  it('treats an empty maxPrice as "no cap" and fetches normally', async () => {
+    const fetchSpy = vi.fn().mockResolvedValueOnce(
+      new Response(FREE_HTML, { status: 200, headers: { 'Content-Type': 'text/html' } }),
+    );
+    globalThis.fetch = fetchSpy;
+
+    const result = await fetchWithPayment('https://example.com/free', { maxPrice: '', optimistic: false });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error(`Expected ok, got ${result.error}`);
+    expect(result.content).toContain('Free content');
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  describe('malformed stored budget (fails closed)', () => {
+    function writeRawBudget(content: Record<string, unknown>): void {
+      const budgetDir = path.join(tmpDir, '.paperwall');
+      fs.mkdirSync(budgetDir, { recursive: true });
+      fs.writeFileSync(path.join(budgetDir, 'budget.json'), JSON.stringify(content));
+    }
+
+    it.each([
+      [{ perRequestMax: '0x10' }, 'perRequestMax', 'perRequestMax="0x10"'],
+      [{ perRequestMax: '1.00', dailyMax: 0 }, 'dailyMax', 'dailyMax=0'],
+      [{ totalMax: '' }, 'totalMax', 'totalMax=""'],
+    ])('declines a client-mode payment with invalid_budget for %j, before any facilitator call', async (budget, key, shown) => {
+      const fetchSpy = vi.fn().mockResolvedValueOnce(
+        new Response(META_TAG_HTML, { status: 200, headers: { 'Content-Type': 'text/html' } }),
+      );
+      globalThis.fetch = fetchSpy;
+      writeRawBudget(budget);
+
+      // A valid maxPrice does not bypass the broken stored budget
+      const result = await fetchWithPayment('https://example.com/premium', { maxPrice: '0.05', optimistic: false });
+
+      expect(result.ok).toBe(false);
+      if (result.ok) throw new Error('Expected not ok');
+      expect(result.error).toBe('invalid_budget');
+      expect(result.message).toContain(shown);
+      expect('invalidKeys' in result ? result.invalidKeys : undefined).toEqual([key]);
+      expect(fetchSpy).toHaveBeenCalledTimes(1); // page only: no /supported, no /settle
+    });
+  });
 
   it('should clear the request timeout when the initial fetch rejects', async () => {
     vi.useFakeTimers();
@@ -889,6 +935,31 @@ describe('fetchWithPayment', () => {
       expect(result.ok).toBe(false);
       if (result.ok) throw new Error('Expected not ok');
       expect(result.error).toBe('budget_exceeded');
+    });
+
+    it('should decline 402 payment with invalid_budget when a stored limit is malformed', async () => {
+      const fetchSpy = vi.fn().mockResolvedValueOnce(
+        new Response('Payment Required', {
+          status: 402,
+          headers: {
+            'Content-Type': 'text/plain',
+            'PAYMENT-REQUIRED': encodePaymentRequired(PAYMENT_REQUIRED_HEADER_PAYLOAD),
+          },
+        }),
+      );
+      globalThis.fetch = fetchSpy;
+
+      const budgetDir = path.join(tmpDir, '.paperwall');
+      fs.mkdirSync(budgetDir, { recursive: true });
+      fs.writeFileSync(path.join(budgetDir, 'budget.json'), JSON.stringify({ perRequestMax: '+1' }));
+
+      const result = await fetchWithPayment('https://api.example.com/paid-data', { maxPrice: '0.05', optimistic: false });
+
+      expect(result.ok).toBe(false);
+      if (result.ok) throw new Error('Expected not ok');
+      expect(result.error).toBe('invalid_budget');
+      expect(result.message).toContain('perRequestMax="+1"');
+      expect(fetchSpy).toHaveBeenCalledTimes(1); // no paid retry
     });
 
     it('should prioritize 402 over meta tag detection', async () => {

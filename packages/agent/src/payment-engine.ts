@@ -16,7 +16,8 @@ import type { AcceptedPayment } from './meta-tag.js';
 import { getSupported, settle } from './facilitator.js';
 import { submitPayment } from './publisher-client.js';
 import { resolvePrivateKey, getBalance } from './wallet.js';
-import { checkBudget, smallestToUsdc, isValidUsdcAmount, USDC_AMOUNT_FORMAT_HINT } from './budget.js';
+import { checkBudget, smallestToUsdc, isValidUsdcAmount, USDC_AMOUNT_FORMAT_HINT, getBudget, findInvalidBudgetEntries, describeInvalidBudget } from './budget.js';
+import type { BudgetCheckResult } from './budget.js';
 import { appendPayment } from './history.js';
 import { acquireLock } from './storage.js';
 import { log } from './logger.js';
@@ -91,7 +92,9 @@ interface FetchDeclined {
   readonly url: string;
   readonly requestedAmount?: string;
   readonly requestedAmountFormatted?: string;
-  readonly budgetReason?: 'per_request' | 'daily' | 'total' | 'max_price' | 'no_budget';
+  readonly budgetReason?: BudgetCheckResult['reason'];
+  /** Stored budget limits that are malformed (only with error "invalid_budget"). */
+  readonly invalidKeys?: readonly string[];
 }
 
 interface FetchError {
@@ -474,10 +477,24 @@ function validateFetchUrl(url: string): string | null {
 function buildBudgetDeclined(
   url: string,
   amount: string,
-  budgetCheck: { reason?: string; limit?: string; spent?: string },
+  budgetCheck: BudgetCheckResult,
 ): FetchDeclined {
   const reason = budgetCheck.reason ?? 'unknown';
   let message: string;
+
+  if (reason === 'invalid_budget') {
+    log(`Budget check: DECLINED (invalid_budget: ${(budgetCheck.invalidKeys ?? []).join(', ')})`);
+    return {
+      ok: false,
+      error: 'invalid_budget',
+      message: describeStoredBudgetProblem(budgetCheck.invalidKeys ?? []),
+      url,
+      requestedAmount: amount,
+      requestedAmountFormatted: smallestToUsdc(amount),
+      budgetReason: 'invalid_budget',
+      invalidKeys: budgetCheck.invalidKeys ?? [],
+    };
+  }
 
   if (reason === 'no_budget') {
     message = 'No budget configured and no --max-price flag. Set a budget or use --max-price.';
@@ -502,8 +519,22 @@ function buildBudgetDeclined(
     url,
     requestedAmount: amount,
     requestedAmountFormatted: smallestToUsdc(amount),
-    budgetReason: reason as FetchDeclined['budgetReason'],
+    budgetReason: budgetCheck.reason,
   };
+}
+
+/**
+ * Describe the stored budget problem behind an "invalid_budget" decline,
+ * re-reading budget.json so the message can show the offending values.
+ */
+function describeStoredBudgetProblem(invalidKeys: readonly string[]): string {
+  try {
+    const entries = findInvalidBudgetEntries(getBudget());
+    if (entries.length > 0) return describeInvalidBudget(entries);
+  } catch {
+    // Unreadable file: fall through to the key-only description
+  }
+  return describeInvalidBudget(invalidKeys.map((key) => ({ key, value: undefined })));
 }
 
 /**
@@ -541,9 +572,12 @@ async function handle402Fallback(
   // We use a mutable container because TypeScript's control flow analysis cannot
   // track mutations inside async closures (the onAfterPaymentCreation hook sets
   // the value). Without this, TypeScript narrows captured.payment to 'never'.
-  const captured: { payment: CapturedX402Payment | null; budgetAbortReason: string | null } = {
+  const captured: {
+    payment: CapturedX402Payment | null;
+    budgetAbort: { readonly amount: string; readonly result: BudgetCheckResult } | null;
+  } = {
     payment: null,
-    budgetAbortReason: null,
+    budgetAbort: null,
   };
 
   // Set up x402Client with hooks for budget gate and payment capture
@@ -557,7 +591,8 @@ async function handle402Fallback(
       const budgetResult = checkBudget(amount, options.maxPrice);
 
       if (!budgetResult.allowed) {
-        captured.budgetAbortReason = amount;
+        // Keep the decline result itself so the response reports the actual reason
+        captured.budgetAbort = { amount, result: budgetResult };
         return { abort: true, reason: 'Budget exceeded' };
       }
 
@@ -610,8 +645,8 @@ async function handle402Fallback(
     const retryResponse = await wrappedFetch(url);
 
     // Check if budget was rejected via hook
-    if (captured.budgetAbortReason) {
-      return buildBudgetDeclined(url, captured.budgetAbortReason, checkBudget(captured.budgetAbortReason, options.maxPrice));
+    if (captured.budgetAbort) {
+      return buildBudgetDeclined(url, captured.budgetAbort.amount, captured.budgetAbort.result);
     }
 
     const responseContentType = retryResponse.headers.get('content-type') ?? 'text/html';
@@ -685,8 +720,8 @@ async function handle402Fallback(
     const message = error instanceof Error ? error.message : String(error);
 
     // Check if budget hook aborted the payment
-    if (captured.budgetAbortReason) {
-      return buildBudgetDeclined(url, captured.budgetAbortReason, checkBudget(captured.budgetAbortReason, options.maxPrice));
+    if (captured.budgetAbort) {
+      return buildBudgetDeclined(url, captured.budgetAbort.amount, captured.budgetAbort.result);
     }
 
     return {

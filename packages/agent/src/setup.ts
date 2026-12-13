@@ -279,6 +279,13 @@ async function setupBudget(): Promise<void> {
     partial[key] = value;
   }
 
-  setBudget(partial);
+  try {
+    setBudget(partial);
+  } catch (error: unknown) {
+    // e.g. a malformed limit already stored in budget.json that was left blank here
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(`  Could not save budget: ${message}`);
+    return;
+  }
   console.log('  ✓ Budget configured.');
 }

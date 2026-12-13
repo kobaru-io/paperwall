@@ -243,6 +243,24 @@ describe('budget-status resource', () => {
     expect(parsed.remaining.daily).toBe('0.00');
     expect(parsed.remaining.total).toBe('0.00');
   });
+
+  it.each([
+    [{ perRequestMax: '0.10', dailyMax: '0x10' }, ['dailyMax']],
+    [{ dailyMax: 0, totalMax: '+1' }, ['dailyMax', 'totalMax']],
+    [{ totalMax: '' }, ['totalMax']],
+  ])('reports a malformed stored budget %j as invalid_budget instead of throwing', async (budget, keys) => {
+    vi.mocked(getBudget).mockReturnValue(budget as never);
+    vi.mocked(getTodayTotal).mockReturnValue('0');
+    vi.mocked(getLifetimeTotal).mockReturnValue('0');
+
+    const result = await client.readResource({ uri: 'paperwall://budget/status' });
+    const parsed = JSON.parse(result.contents[0]!.text as string);
+    expect(parsed.configured).toBe(true);
+    expect(parsed.valid).toBe(false);
+    expect(parsed.error).toBe('invalid_budget');
+    expect(parsed.invalidKeys).toEqual(keys);
+    expect(parsed.remaining).toBeUndefined();
+  });
 });
 
 describe('payment-history resource', () => {

@@ -1,6 +1,8 @@
 import { readJsonFile, writeJsonFile } from './storage.js';
 import { getTodayTotal, getLifetimeTotal, getSpendingTotals } from './history.js';
 
+// -- Types ---
+
 const BUDGET_FILENAME = 'budget.json';
 const USDC_DECIMALS = 6;
 const USDC_MULTIPLIER = 10n ** BigInt(USDC_DECIMALS);
@@ -13,17 +15,49 @@ export interface BudgetConfig {
 
 export interface BudgetCheckResult {
   readonly allowed: boolean;
-  readonly reason?: 'per_request' | 'daily' | 'total' | 'max_price' | 'no_budget';
+  readonly reason?: 'per_request' | 'daily' | 'total' | 'max_price' | 'no_budget' | 'invalid_budget';
   readonly limit?: string;
   readonly spent?: string;
+  /** Stored limits that are present but malformed (only with reason "invalid_budget"). */
+  readonly invalidKeys?: readonly string[];
 }
 
+/** A stored budget limit that is present but not a valid USDC amount string. */
+export interface InvalidBudgetEntry {
+  /** Limit key (e.g. "dailyMax"), or "budget.json" when the file itself is unusable. */
+  readonly key: string;
+  readonly value: unknown;
+}
+
+/** The limit keys budget.json may contain. */
+export const BUDGET_LIMIT_KEYS = ['perRequestMax', 'dailyMax', 'totalMax'] as const;
+
+/** Pseudo-key used when budget.json as a whole is unusable (unparseable or not an object). */
+export const BUDGET_FILE_KEY = BUDGET_FILENAME;
+
 /**
- * Plain decimal USDC amount: digits, optionally followed by a dot and 1-6
- * fractional digits. Rejects signs, whitespace, exponents ("1e2"), hex
- * ("0x10"), "Infinity"/"NaN" and more precision than USDC can represent.
+ * Thrown by setBudget when the stored budget has a malformed limit that the
+ * update would keep. Callers report it as error code "invalid_budget".
  */
-const USDC_AMOUNT_PATTERN = new RegExp(`^\\d+(\\.\\d{1,${USDC_DECIMALS}})?$`);
+export class InvalidStoredBudgetError extends Error {
+  readonly invalidKeys: readonly string[];
+
+  constructor(message: string, invalidKeys: readonly string[]) {
+    super(message);
+    this.name = 'InvalidStoredBudgetError';
+    this.invalidKeys = invalidKeys;
+  }
+}
+
+// -- Amount Format ---
+
+/**
+ * Plain decimal USDC amount: ASCII digits, optionally followed by a dot and
+ * 1-6 fractional digits. Rejects signs, whitespace, exponents ("1e2"), hex
+ * ("0x10"), "Infinity"/"NaN", Unicode digits and more precision than USDC can
+ * represent. Single source of truth: every caller goes through isValidUsdcAmount.
+ */
+const USDC_AMOUNT_PATTERN = new RegExp(`^[0-9]+(\\.[0-9]{1,${USDC_DECIMALS}})?$`);
 
 /**
  * Check that a user-supplied USDC amount (budget limit or max price) is a
@@ -40,11 +74,18 @@ export function isValidUsdcAmount(value: string): boolean {
 export const USDC_AMOUNT_FORMAT_HINT =
   `expected a non-negative USDC amount with at most ${USDC_DECIMALS} decimal places (e.g. 0.05)`;
 
+// -- Public API ---
+
 /**
  * Convert human-readable USDC string (e.g., "0.01") to smallest unit string (e.g., "10000").
  * Uses integer arithmetic to avoid floating-point precision issues.
+ * Throws unless the input passes isValidUsdcAmount, so lenient BigInt parsing
+ * ("0x10", "", " 5", "+1") can never turn into a limit.
  */
 export function usdcToSmallest(usdc: string): string {
+  if (!isValidUsdcAmount(usdc)) {
+    throw new Error(`Invalid USDC amount ${JSON.stringify(usdc)}: ${USDC_AMOUNT_FORMAT_HINT}`);
+  }
   const parts = usdc.split('.');
   const wholePart = parts[0] ?? '0';
   const fracPart = (parts[1] ?? '').padEnd(USDC_DECIMALS, '0').slice(0, USDC_DECIMALS);
@@ -73,8 +114,48 @@ export function smallestToUsdc(smallest: string): string {
 }
 
 /**
+ * Find stored budget limits that are present but malformed.
+ *
+ * A limit key that exists must hold a string passing isValidUsdcAmount; any
+ * other value (numbers such as 0, "", null, "0x10", "+1", ...) is reported.
+ * A non-object budget (array, string, number, ...) is reported as a single
+ * entry under BUDGET_FILE_KEY. `null` means "no budget" and is not reported.
+ */
+export function findInvalidBudgetEntries(budget: unknown): readonly InvalidBudgetEntry[] {
+  if (budget === null || budget === undefined) return [];
+  if (typeof budget !== 'object' || Array.isArray(budget)) {
+    return [{ key: BUDGET_FILE_KEY, value: budget }];
+  }
+  const record = budget as Readonly<Record<string, unknown>>;
+  const invalid: InvalidBudgetEntry[] = [];
+  for (const key of BUDGET_LIMIT_KEYS) {
+    if (!Object.hasOwn(record, key)) continue;
+    const value = record[key];
+    if (typeof value !== 'string' || !isValidUsdcAmount(value)) {
+      invalid.push({ key, value });
+    }
+  }
+  return invalid;
+}
+
+/**
+ * Human-readable description of invalid stored limits, for error messages.
+ */
+export function describeInvalidBudget(entries: readonly InvalidBudgetEntry[]): string {
+  if (entries.some((entry) => entry.key === BUDGET_FILE_KEY)) {
+    return `Stored budget is invalid: ~/.paperwall/${BUDGET_FILENAME} is unreadable or not a JSON object. ` +
+      'Fix or delete it, then set limits with "paperwall budget set".';
+  }
+  const parts = entries.map((entry) => `${entry.key}=${formatStoredValue(entry.value)}`);
+  return `Stored budget is invalid (${parts.join(', ')}): ${USDC_AMOUNT_FORMAT_HINT}. ` +
+    'Replace the invalid limit(s) with "paperwall budget set" (or the set_budget MCP tool).';
+}
+
+/**
  * Set budget limits. Merges with existing config (partial update).
- * Throws (without writing anything) if any provided limit is not a valid USDC amount.
+ * Throws (without writing anything) if any provided limit is not a valid USDC
+ * amount, or if the stored budget has an invalid limit that this update does
+ * not replace (it would otherwise be kept silently and block every payment).
  */
 export function setBudget(partial: Partial<BudgetConfig>): BudgetConfig {
   for (const [key, value] of Object.entries(partial)) {
@@ -83,11 +164,30 @@ export function setBudget(partial: Partial<BudgetConfig>): BudgetConfig {
     }
   }
 
-  const existing = readJsonFile<BudgetConfig>(BUDGET_FILENAME) ?? {};
+  let existing: unknown;
+  try {
+    existing = readJsonFile<unknown>(BUDGET_FILENAME);
+  } catch (error: unknown) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(`Cannot read ${BUDGET_FILENAME} (${reason}); fix or delete it, then set the budget again.`);
+  }
+  const updates = filterUndefined(partial);
+  const keptInvalid = findInvalidBudgetEntries(existing).filter(
+    (entry) => !Object.hasOwn(updates, entry.key),
+  );
+  if (keptInvalid.length > 0) {
+    const wholeFile = keptInvalid.some((entry) => entry.key === BUDGET_FILE_KEY);
+    throw new InvalidStoredBudgetError(
+      wholeFile
+        ? describeInvalidBudget(keptInvalid)
+        : `${describeInvalidBudget(keptInvalid)} Include the invalid limit(s) in this update to replace them.`,
+      keptInvalid.map((entry) => entry.key),
+    );
+  }
 
   const merged: BudgetConfig = {
-    ...existing,
-    ...filterUndefined(partial),
+    ...((existing as BudgetConfig | null) ?? {}),
+    ...updates,
   };
 
   writeJsonFile(BUDGET_FILENAME, merged);
@@ -95,7 +195,9 @@ export function setBudget(partial: Partial<BudgetConfig>): BudgetConfig {
 }
 
 /**
- * Get current budget config, or null if not configured.
+ * Get the stored budget config, or null if not configured.
+ * The values are returned as stored (unvalidated): check them with
+ * findInvalidBudgetEntries before converting them to amounts.
  */
 export function getBudget(): BudgetConfig | null {
   return readJsonFile<BudgetConfig>(BUDGET_FILENAME);
@@ -103,10 +205,25 @@ export function getBudget(): BudgetConfig | null {
 
 /**
  * Check if a payment amount (in smallest units) is within all budget limits.
- * maxPrice is in USDC (human-readable), e.g., "0.05".
+ * maxPrice is in USDC (human-readable), e.g., "0.05"; an empty string means no cap.
+ *
+ * Fails closed: if budget.json is unreadable or any stored limit is malformed,
+ * the payment is declined with reason "invalid_budget" (even when maxPrice is
+ * given), because the configured limits cannot be enforced.
  */
 export function checkBudget(amountSmallest: string, maxPrice?: string): BudgetCheckResult {
-  const budget = getBudget();
+  let stored: unknown;
+  try {
+    stored = readJsonFile<unknown>(BUDGET_FILENAME);
+  } catch {
+    return { allowed: false, reason: 'invalid_budget', invalidKeys: [BUDGET_FILE_KEY] };
+  }
+  const invalid = findInvalidBudgetEntries(stored);
+  if (invalid.length > 0) {
+    return { allowed: false, reason: 'invalid_budget', invalidKeys: invalid.map((entry) => entry.key) };
+  }
+  // Validated above: every present limit is a valid amount string
+  const budget = stored as BudgetConfig | null;
   const amount = BigInt(amountSmallest);
 
   // If no budget configured: require maxPrice as a fallback
@@ -127,7 +244,7 @@ export function checkBudget(amountSmallest: string, maxPrice?: string): BudgetCh
   }
 
   // Check per-request limit
-  if (budget.perRequestMax) {
+  if (budget.perRequestMax !== undefined) {
     const perRequestLimit = BigInt(usdcToSmallest(budget.perRequestMax));
     if (amount > perRequestLimit) {
       return {
@@ -151,10 +268,10 @@ export function checkBudget(amountSmallest: string, maxPrice?: string): BudgetCh
   }
 
   // Check daily and total limits (single file read for both)
-  if (budget.dailyMax || budget.totalMax) {
+  if (budget.dailyMax !== undefined || budget.totalMax !== undefined) {
     const totals = getSpendingTotals();
 
-    if (budget.dailyMax) {
+    if (budget.dailyMax !== undefined) {
       const dailyLimit = BigInt(usdcToSmallest(budget.dailyMax));
       const todaySpent = BigInt(totals.today);
       if (todaySpent + amount > dailyLimit) {
@@ -167,7 +284,7 @@ export function checkBudget(amountSmallest: string, maxPrice?: string): BudgetCh
       }
     }
 
-    if (budget.totalMax) {
+    if (budget.totalMax !== undefined) {
       const totalLimit = BigInt(usdcToSmallest(budget.totalMax));
       const lifetimeSpent = BigInt(totals.lifetime);
       if (lifetimeSpent + amount > totalLimit) {
@@ -182,6 +299,16 @@ export function checkBudget(amountSmallest: string, maxPrice?: string): BudgetCh
   }
 
   return { allowed: true };
+}
+
+// -- Internal Helpers ---
+
+/**
+ * Render a stored value for error messages (JSON form, truncated).
+ */
+function formatStoredValue(value: unknown): string {
+  const json = JSON.stringify(value) ?? String(value);
+  return json.length > 40 ? `${json.slice(0, 37)}...` : json;
 }
 
 /**

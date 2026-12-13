@@ -2,7 +2,7 @@ import { Command } from 'commander';
 import { createWallet, importWallet, getAddress, getBalance, getKeyStorage, migrateToKeychain, migrateToFile } from './wallet.js';
 import { EncryptionModeDetector } from './modes.js';
 import type { EncryptionModeName } from './modes.js';
-import { setBudget, getBudget, smallestToUsdc, usdcToSmallest, isValidUsdcAmount, USDC_AMOUNT_FORMAT_HINT } from './budget.js';
+import { setBudget, getBudget, smallestToUsdc, usdcToSmallest, isValidUsdcAmount, USDC_AMOUNT_FORMAT_HINT, findInvalidBudgetEntries, describeInvalidBudget, InvalidStoredBudgetError } from './budget.js';
 import type { BudgetConfig } from './budget.js';
 import { getRecent, getSpendingTotals } from './history.js';
 import { readJsonFile } from './storage.js';
@@ -326,6 +326,10 @@ export function buildProgram(): Command {
         const result = setBudget(partial);
         outputJson({ ok: true, budget: result });
       } catch (error: unknown) {
+        if (error instanceof InvalidStoredBudgetError) {
+          outputError('invalid_budget', error.message, getExitCode('invalid_budget'));
+          return;
+        }
         handleError(error, 'budget_set_failed', 1);
       }
     });
@@ -351,15 +355,35 @@ export function buildProgram(): Command {
         const todayUsdc = smallestToUsdc(totals.today);
         const totalUsdc = smallestToUsdc(totals.lifetime);
 
+        // A malformed stored limit blocks every payment (fail closed): report it
+        // instead of computing "remaining" from a value that cannot be trusted.
+        const invalid = findInvalidBudgetEntries(budgetConfig);
+        if (invalid.length > 0) {
+          outputJson({
+            ok: false,
+            error: 'invalid_budget',
+            message: describeInvalidBudget(invalid),
+            invalidKeys: invalid.map((entry) => entry.key),
+            budget: budgetConfig,
+            spent: {
+              today: todayUsdc,
+              total: totalUsdc,
+              transactionCount: totals.count,
+            },
+          });
+          process.exitCode = getExitCode('invalid_budget');
+          return;
+        }
+
         // Compute remaining for daily and total (clamped to 0)
-        const dailyRaw = budgetConfig.dailyMax
+        const dailyRaw = budgetConfig.dailyMax !== undefined
           ? BigInt(usdcToSmallest(budgetConfig.dailyMax)) - BigInt(totals.today)
           : null;
         const dailyRemaining = dailyRaw !== null
           ? smallestToUsdc((dailyRaw < 0n ? 0n : dailyRaw).toString())
           : undefined;
 
-        const totalRaw = budgetConfig.totalMax
+        const totalRaw = budgetConfig.totalMax !== undefined
           ? BigInt(usdcToSmallest(budgetConfig.totalMax)) - BigInt(totals.lifetime)
           : null;
         const totalRemaining = totalRaw !== null
@@ -612,6 +636,9 @@ function getExitCode(errorCode: string): number {
     case 'max_price_exceeded':
     case 'unsupported_network':
     case 'no_budget':
+    // Malformed budget.json: payment refused until the user fixes the config,
+    // so retrying is pointless (2), and it is not a wallet problem (3)
+    case 'invalid_budget':
       return 2;
     case 'no_wallet':
     case 'decrypt_failed':

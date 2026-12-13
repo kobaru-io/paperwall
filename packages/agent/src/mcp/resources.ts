@@ -1,6 +1,6 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { getAddress, getBalance } from '../wallet.js';
-import { getBudget, smallestToUsdc, usdcToSmallest } from '../budget.js';
+import { getBudget, smallestToUsdc, usdcToSmallest, findInvalidBudgetEntries, describeInvalidBudget } from '../budget.js';
 import { getTodayTotal, getLifetimeTotal, getRecent } from '../history.js';
 import { getNetwork } from '../networks.js';
 import { readJsonFile } from '../storage.js';
@@ -146,14 +146,36 @@ function registerBudgetStatus(server: McpServer): void {
       const todayUsdc = smallestToUsdc(todaySmallest);
       const lifetimeUsdc = smallestToUsdc(lifetimeSmallest);
 
-      const dailyRaw = budget.dailyMax
+      // A malformed stored limit blocks every payment: report it, don't compute "remaining"
+      const invalid = findInvalidBudgetEntries(budget);
+      if (invalid.length > 0) {
+        return {
+          contents: [{
+            uri: 'paperwall://budget/status',
+            mimeType: 'application/json',
+            text: JSON.stringify({
+              configured: true,
+              valid: false,
+              error: 'invalid_budget',
+              message: describeInvalidBudget(invalid),
+              invalidKeys: invalid.map((entry) => entry.key),
+              spending: {
+                today: todayUsdc,
+                lifetime: lifetimeUsdc,
+              },
+            }),
+          }],
+        };
+      }
+
+      const dailyRaw = budget.dailyMax !== undefined
         ? BigInt(usdcToSmallest(budget.dailyMax)) - BigInt(todaySmallest)
         : null;
       const dailyRem = dailyRaw !== null
         ? smallestToUsdc((dailyRaw < 0n ? 0n : dailyRaw).toString())
         : null;
 
-      const totalRaw = budget.totalMax
+      const totalRaw = budget.totalMax !== undefined
         ? BigInt(usdcToSmallest(budget.totalMax)) - BigInt(lifetimeSmallest)
         : null;
       const totalRem = totalRaw !== null
