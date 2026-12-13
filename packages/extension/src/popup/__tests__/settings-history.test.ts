@@ -24,6 +24,30 @@ describe('renderSettings payment history section', () => {
     return el;
   }
 
+  function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
+    let resolve: (value: T) => void = () => {};
+    const promise = new Promise<T>((res) => { resolve = res; });
+    return { promise, resolve };
+  }
+
+  function confirmButton(): HTMLButtonElement {
+    const el = container.querySelector<HTMLButtonElement>('.settings-history-confirm-btn');
+    if (!el) throw new Error('confirm button not rendered');
+    return el;
+  }
+
+  function toggleError(): string {
+    return container.querySelector('.settings-history-error')?.textContent ?? '';
+  }
+
+  function toggleStatus(): string {
+    return container.querySelector('.settings-history-section > .settings-history-status')?.textContent ?? '';
+  }
+
+  function clearError(): string {
+    return container.querySelector('.settings-history-section .warning-panel .field-error')?.textContent ?? '';
+  }
+
   function clickButton(label: string): void {
     const button = Array.from(container.querySelectorAll('button')).find(
       (b) => b.textContent === label,
@@ -188,5 +212,128 @@ describe('renderSettings payment history section', () => {
     expect(confirmBtn?.disabled).toBe(false);
     expect(container.querySelector('.settings-history-section .warning-panel')?.textContent).toContain('Unauthorized sender');
     expect(onHistoryCleared).not.toHaveBeenCalled();
+  });
+
+  describe('while a request is in flight', () => {
+    it('keeps the switch state and disables it until the update answers', async () => {
+      const update = deferred<unknown>();
+      handlers['SET_HISTORY_RECORDING'] = () => update.promise;
+      renderSettings(container, '0xABC');
+      await flush();
+
+      historySwitch().click();
+      await flush();
+
+      expect(historySwitch().getAttribute('aria-checked')).toBe('true');
+      expect(historySwitch().disabled).toBe(true);
+      expect(toggleStatus()).toBe('New payments are saved to your history.');
+
+      update.resolve({ success: true, recordingEnabled: false });
+      await flush();
+
+      expect(historySwitch().getAttribute('aria-checked')).toBe('false');
+      expect(historySwitch().disabled).toBe(false);
+      expect(toggleStatus()).toBe('Recording is off. New payments are not saved to your history.');
+    });
+
+    it('disables the confirm button until the clear answers', async () => {
+      const clear = deferred<unknown>();
+      handlers['CLEAR_HISTORY'] = () => clear.promise;
+      const onHistoryCleared = vi.fn();
+      renderSettings(container, '0xABC', { onHistoryCleared });
+
+      clickButton('Clear Payment History');
+      clickButton('Clear History');
+      await flush();
+
+      expect(confirmButton().disabled).toBe(true);
+      expect(confirmButton().textContent).toBe('Clearing…');
+      expect(onHistoryCleared).not.toHaveBeenCalled();
+
+      clear.resolve({ success: true });
+      await flush();
+
+      expect(onHistoryCleared).toHaveBeenCalledTimes(1);
+      expect(container.textContent).toContain('Payment history cleared.');
+    });
+  });
+
+  describe('when the service worker cannot be reached', () => {
+    const unreachable = (): never => {
+      throw new Error('Could not establish connection');
+    };
+
+    it('keeps the switch disabled and shows the load error', async () => {
+      handlers['GET_HISTORY_SETTINGS'] = unreachable;
+
+      renderSettings(container, '0xABC');
+      await flush();
+
+      expect(historySwitch().disabled).toBe(true);
+      expect(toggleError()).toBe('Could not load history settings.');
+    });
+
+    it('keeps the switch state, re-enables it and shows the update error', async () => {
+      handlers['SET_HISTORY_RECORDING'] = unreachable;
+      renderSettings(container, '0xABC');
+      await flush();
+
+      historySwitch().click();
+      await flush();
+
+      expect(toggleError()).toBe('Could not update history settings.');
+      expect(historySwitch().getAttribute('aria-checked')).toBe('true');
+      expect(historySwitch().disabled).toBe(false);
+    });
+
+    it('keeps the confirmation, re-enables it and shows the clear error', async () => {
+      handlers['CLEAR_HISTORY'] = unreachable;
+      const onHistoryCleared = vi.fn();
+      renderSettings(container, '0xABC', { onHistoryCleared });
+
+      clickButton('Clear Payment History');
+      clickButton('Clear History');
+      await flush();
+
+      expect(clearError()).toBe('Could not clear payment history.');
+      expect(confirmButton().disabled).toBe(false);
+      expect(confirmButton().textContent).toBe('Clear History');
+      expect(onHistoryCleared).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('when a response has no usable fields', () => {
+    it('treats a load response without recordingEnabled as a failure', async () => {
+      handlers['GET_HISTORY_SETTINGS'] = () => ({ success: true });
+
+      renderSettings(container, '0xABC');
+      await flush();
+
+      expect(historySwitch().disabled).toBe(true);
+      expect(toggleError()).toBe('Could not load history settings.');
+    });
+
+    it('shows the default update error when the failure has no message', async () => {
+      handlers['SET_HISTORY_RECORDING'] = () => ({ success: false });
+      renderSettings(container, '0xABC');
+      await flush();
+
+      historySwitch().click();
+      await flush();
+
+      expect(toggleError()).toBe('Could not update history settings.');
+      expect(historySwitch().getAttribute('aria-checked')).toBe('true');
+    });
+
+    it('shows the default clear error when the failure has no message', async () => {
+      handlers['CLEAR_HISTORY'] = () => ({ success: false });
+      renderSettings(container, '0xABC');
+
+      clickButton('Clear Payment History');
+      clickButton('Clear History');
+      await flush();
+
+      expect(clearError()).toBe('Could not clear payment history.');
+    });
   });
 });
