@@ -559,6 +559,27 @@ describe('CLI', () => {
     });
   });
 
+  describe('fetch --timeout validation', () => {
+    it.each(['abc', '0', '-1', '1.5', '', '1e3', ' 100', '0x10'])(
+      'rejects --timeout %j with invalid_args, exit 1 and no request',
+      async (value) => {
+        const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('network disabled in tests'));
+        const { logs, exitCodes } = captureExit();
+
+        const program = buildProgram();
+        await program.parseAsync(['node', 'test', 'fetch', 'https://example.com/article', '--timeout', value]);
+
+        expect(logs).toHaveLength(1);
+        const output = JSON.parse(logs[0] as string) as { ok: boolean; error: string; message: string };
+        expect(output.ok).toBe(false);
+        expect(output.error).toBe('invalid_args');
+        expect(output.message).toContain('Invalid --timeout');
+        expect(exitCodes).toEqual([1]);
+        expect(fetchSpy).not.toHaveBeenCalled();
+      },
+    );
+  });
+
   describe('history', () => {
     it('should output history entries matching API spec format', async () => {
       const logs: string[] = [];

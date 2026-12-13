@@ -463,10 +463,14 @@ export function buildProgram(): Command {
         const optimisticFromFlag = command.getOptionValueSource('optimistic') === 'cli'
           ? options.optimistic
           : undefined;
+        if (!/^\d+$/.test(options.timeout) || Number(options.timeout) <= 0) {
+          outputError('invalid_args', `Invalid --timeout "${options.timeout}": expected a positive integer number of milliseconds`, 1);
+          return;
+        }
         const result = await fetchWithPayment(url, {
           maxPrice: options.maxPrice,
           network: options.network,
-          timeout: Number.isNaN(parseInt(options.timeout, 10)) ? 30000 : parseInt(options.timeout, 10),
+          timeout: Number(options.timeout),
           optimistic: optimisticFromFlag,
         });
 

@@ -1,5 +1,5 @@
 import { fetchWithPayment } from '../payment-engine.js';
-import { getBudget, smallestToUsdc } from '../budget.js';
+import { getBudget, smallestToUsdc, isValidUsdcAmount } from '../budget.js';
 import { getTodayTotal, getLifetimeTotal } from '../history.js';
 import { createReceipt, appendReceipt } from './receipt-manager.js';
 import { recordAgentRequest } from './agent-registry.js';
@@ -181,15 +181,31 @@ function buildAuthorizationContext(
       ? new Date(Date.now() + authTtl * 1000).toISOString()
       : null;
 
+  // Record only limits that are actually enforced: an omitted or empty maxPrice
+  // means "no cap" (the stored per-request limit applies); an invalid maxPrice
+  // is rejected by fetchWithPayment, so no per-request limit was authorized.
+  const perRequestLimit =
+    maxPrice === undefined || maxPrice === ''
+      ? validLimitOrNull(budget?.perRequestMax)
+      : validLimitOrNull(maxPrice);
+
   return {
-    perRequestLimit: maxPrice ?? budget?.perRequestMax ?? null,
-    dailyLimit: budget?.dailyMax ?? null,
-    totalLimit: budget?.totalMax ?? null,
+    perRequestLimit,
+    dailyLimit: validLimitOrNull(budget?.dailyMax),
+    totalLimit: validLimitOrNull(budget?.totalMax),
     dailySpent,
     totalSpent,
     authorizedAt,
     expiresAt,
   };
+}
+
+/**
+ * Return the value if it is a valid USDC amount string, otherwise null
+ * (budget.json values are unvalidated and may be malformed or non-strings).
+ */
+function validLimitOrNull(value: unknown): string | null {
+  return typeof value === 'string' && isValidUsdcAmount(value) ? value : null;
 }
 
 function mapErrorToLimit(

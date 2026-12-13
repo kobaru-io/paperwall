@@ -464,6 +464,60 @@ describe('setup', () => {
       );
     });
 
+    it.each(['-1', '0.0000001', '1.', '.5', '0x10'])('should reject %j without saving anything', async (value) => {
+      const confirmFn = (await import('@inquirer/confirm')).default as ReturnType<typeof vi.fn>;
+      confirmFn.mockResolvedValueOnce(true);
+
+      const inputFn = (await import('@inquirer/input')).default as ReturnType<typeof vi.fn>;
+      inputFn.mockResolvedValueOnce('0.10');
+      inputFn.mockResolvedValueOnce(value);
+      inputFn.mockResolvedValueOnce('');
+
+      const { setBudget, USDC_AMOUNT_FORMAT_HINT } = await import('./budget.js');
+      const { runSetup } = await import('./setup.js');
+      await runSetup({ skipAi: true, skipWallet: true });
+
+      expect(setBudget).not.toHaveBeenCalled();
+      expect(console.error).toHaveBeenCalledWith(expect.stringContaining(`Invalid amount "${value}"`));
+      expect(console.error).toHaveBeenCalledWith(expect.stringContaining(USDC_AMOUNT_FORMAT_HINT));
+    });
+
+    it('should trim surrounding whitespace before validating', async () => {
+      const confirmFn = (await import('@inquirer/confirm')).default as ReturnType<typeof vi.fn>;
+      confirmFn.mockResolvedValueOnce(true);
+
+      const inputFn = (await import('@inquirer/input')).default as ReturnType<typeof vi.fn>;
+      inputFn.mockResolvedValueOnce(' 0.10 ');
+      inputFn.mockResolvedValueOnce('  ');
+      inputFn.mockResolvedValueOnce('\t10\t');
+
+      const { setBudget } = await import('./budget.js');
+      const { runSetup } = await import('./setup.js');
+      await runSetup({ skipAi: true, skipWallet: true });
+
+      expect(setBudget).toHaveBeenCalledWith({ perRequestMax: '0.10', totalMax: '10' });
+    });
+
+    it('should report a setBudget failure instead of crashing', async () => {
+      const confirmFn = (await import('@inquirer/confirm')).default as ReturnType<typeof vi.fn>;
+      confirmFn.mockResolvedValueOnce(true);
+
+      const inputFn = (await import('@inquirer/input')).default as ReturnType<typeof vi.fn>;
+      inputFn.mockResolvedValueOnce('0.10');
+      inputFn.mockResolvedValueOnce('');
+      inputFn.mockResolvedValueOnce('');
+
+      const { setBudget } = await import('./budget.js');
+      vi.mocked(setBudget).mockImplementationOnce(() => {
+        throw new Error('Stored budget is invalid (dailyMax="0x10")');
+      });
+      const { runSetup } = await import('./setup.js');
+      await runSetup({ skipAi: true, skipWallet: true });
+
+      expect(console.error).toHaveBeenCalledWith(expect.stringContaining('Could not save budget'));
+      expect(console.error).toHaveBeenCalledWith(expect.stringContaining('dailyMax="0x10"'));
+    });
+
     it('should set only provided budget fields', async () => {
       const confirmFn = (await import('@inquirer/confirm')).default as ReturnType<typeof vi.fn>;
       confirmFn.mockResolvedValueOnce(true);

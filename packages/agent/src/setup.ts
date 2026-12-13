@@ -259,10 +259,11 @@ async function setupBudget(): Promise<void> {
   const daily = await input({ message: 'Max USDC per day (e.g. 1.00):', default: '' });
   const total = await input({ message: 'Max USDC total (e.g. 10.00):', default: '' });
 
+  // Surrounding whitespace is a typing slip, not part of the amount
   const entries: [string, string][] = [
-    ['perRequestMax', perRequest],
-    ['dailyMax', daily],
-    ['totalMax', total],
+    ['perRequestMax', perRequest.trim()],
+    ['dailyMax', daily.trim()],
+    ['totalMax', total.trim()],
   ].filter((e): e is [string, string] => e[1] !== '');
 
   if (entries.length === 0) {

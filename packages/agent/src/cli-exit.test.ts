@@ -157,4 +157,35 @@ describe('paperwall fetch exits promptly on early errors', () => {
     },
     WATCHDOG_MS + 5_000,
   );
+
+  it('invalid --timeout -> invalid_args, exit 1', async () => {
+    const run = await runCli(['fetch', `${baseUrl}/paid`, '--timeout', 'abc'], home);
+
+    expect(run.killedByWatchdog, `CLI did not exit; stderr:\n${run.stderr}`).toBe(false);
+    expect(run.code).toBe(1);
+    const output = parseSingleJsonLine(run.stdout);
+    expect(output['error']).toBe('invalid_args');
+  }, WATCHDOG_MS + 5_000);
+
+  it('malformed stored budget -> invalid_budget, exit 2 (not retryable, not "no wallet")', async () => {
+    const badHome = fs.mkdtempSync(path.join(os.tmpdir(), 'paperwall-cli-exit-budget-'));
+    try {
+      fs.mkdirSync(path.join(badHome, '.paperwall'), { mode: 0o700 });
+      fs.writeFileSync(path.join(badHome, '.paperwall', 'budget.json'), JSON.stringify({ perRequestMax: '0x10' }));
+
+      const run = await runCli(
+        ['fetch', `${baseUrl}/paid`, '--network', 'eip155:324705682', '--max-price', '0.05', '--timeout', REQUEST_TIMEOUT_MS],
+        badHome,
+      );
+
+      expect(run.killedByWatchdog, `CLI did not exit; stderr:\n${run.stderr}`).toBe(false);
+      expect(run.code).toBe(2);
+      const output = parseSingleJsonLine(run.stdout);
+      expect(output['error']).toBe('invalid_budget');
+      expect(output['invalidKeys']).toEqual(['perRequestMax']);
+      expect(String(output['message'])).toContain('perRequestMax="0x10"');
+    } finally {
+      fs.rmSync(badHome, { recursive: true, force: true });
+    }
+  }, WATCHDOG_MS + 5_000);
 });
