@@ -356,8 +356,8 @@ Fetch web content from a URL, automatically handling payment if the content is p
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `url` | string | Yes | The URL to fetch |
-| `maxPrice` | string | No | Maximum USDC willing to pay (e.g., `"0.10"`). If omitted, uses the per-request budget limit. |
+| `url` | string | Yes | The URL to fetch (absolute `http://` or `https://`) |
+| `maxPrice` | string | No | Maximum USDC willing to pay (e.g., `"0.10"`). If omitted or empty (`""`), only the stored budget limits apply. Must use the [amount format](#amount-format), otherwise `invalid_max_price`. |
 
 **Annotations:** `destructiveHint: true` (triggers payments), `idempotentHint: false` (each call may make a new payment), `openWorldHint: true` (contacts external servers).
 
@@ -412,6 +412,10 @@ Set spending limits for Paperwall payments. At least one limit must be provided.
 | `daily` | string | No | Max USDC per day, resets at midnight UTC (e.g., `"5.00"`) |
 | `total` | string | No | Max USDC lifetime, never resets (e.g., `"50.00"`) |
 
+<a id="amount-format"></a>**Amount format** (all three parameters and `fetch_url`'s `maxPrice`): a plain decimal string with at most 6 decimal places, such as `"0"`, `"0.05"` or `"5"`. Signs (`"-1"`, `"+1"`), exponents (`"1e2"`), hex (`"0x10"`), `".5"`, `"5."`, more than 6 decimals, padded values (`" 5"`) and `"Infinity"` are rejected. `"0"` is valid and blocks all paid requests for that scope.
+
+Omit a parameter to keep its current value. An empty string is a provided value and is rejected with `invalid_input`, like the CLI (`paperwall budget set --daily ""`). Validation happens before anything is written: one invalid parameter rejects the whole call.
+
 **Annotations:** `destructiveHint: false`, `idempotentHint: true` (same input produces same config).
 
 **Success response:**
@@ -437,6 +441,18 @@ Set spending limits for Paperwall payments. At least one limit must be provided.
   "message": "At least one limit must be provided: perRequest, daily, or total"
 }
 ```
+
+**Error response** (invalid amount; the message names the parameter):
+
+```json
+{
+  "ok": false,
+  "error": "invalid_input",
+  "message": "Invalid daily amount \"0x10\": expected a non-negative USDC amount with at most 6 decimal places (e.g. 0.05)"
+}
+```
+
+If `budget.json` already holds a malformed limit that the call does not replace, `set_budget` returns `invalid_budget` with `invalidKeys` and writes nothing. Include that limit in the call to overwrite it.
 
 ---
 
@@ -496,7 +512,7 @@ Current budget limits, spending totals, and remaining amounts.
 }
 ```
 
-Remaining values are clamped to `"0.00"` if spending exceeds the limit. Returns `{"configured": false, "message": "..."}` if no budget is set.
+Remaining values are clamped to `"0.00"` if spending exceeds the limit. Returns `{"configured": false, "message": "..."}` if no budget is set. If a stored limit is malformed, returns `{"configured": true, "valid": false, "error": "invalid_budget", "invalidKeys": [...], "message": "...", "spending": {...}}` without `limits` or `remaining`.
 
 ### `paperwall://history/recent`
 
@@ -547,7 +563,11 @@ All tool errors set `isError: true` on the MCP result and return a JSON payload 
 | `payment_error` | Payment signing or settlement failed | Maybe | Transient -- retry once |
 | `settle_failed` | Facilitator settlement failed | Maybe | Transient -- retry once |
 | `network_error` | HTTP fetch or RPC failed | Maybe | Check connectivity |
-| `invalid_input` | Invalid tool parameters | No | Fix the input |
+| `invalid_input` | Invalid `set_budget` parameters (missing, or not a valid amount; the message names the parameter) | No | Fix the input |
+| `invalid_url` | `fetch_url` URL is not an absolute `http://` or `https://` URL | No | Fix the input |
+| `invalid_max_price` | `maxPrice` is not a valid [amount](#amount-format) | No | Fix the input |
+| `invalid_budget` | `~/.paperwall/budget.json` is unreadable or holds a malformed limit (`invalidKeys` names it); every payment is refused | No | Fix the config: replace the limit with `set_budget` or `paperwall budget set` |
+| `budget_error` | `set_budget` could not read or write `budget.json` (e.g. unparseable file, permissions) | No | Fix or delete the file, then retry |
 
 ---
 
@@ -573,6 +593,7 @@ The command validates that a wallet exists before starting. If no wallet is foun
 |----------|---------|
 | `PAPERWALL_PRIVATE_KEY` | Private key (bypasses wallet file, for CI/automation) |
 | `PAPERWALL_NETWORK` | Default network (overridden by `--network` flag) |
+| `PAPERWALL_OPTIMISTIC` | `"false"` or `"0"` (case-insensitive) makes `fetch_url` wait for on-chain settlement before returning. Any other value, or unset, keeps optimistic settlement (default). |
 
 ---
 
@@ -609,6 +630,7 @@ For clients with existing config files, the wizard merges the Paperwall entry in
 | `fetch_url` returns `no_wallet` | Wallet missing or env var not set | Run `paperwall wallet create` or set `PAPERWALL_PRIVATE_KEY` |
 | `fetch_url` returns `budget_exceeded` | Spending limit hit | Use `set_budget` tool or run `paperwall budget set` with higher limits |
 | `fetch_url` returns `no_budget` | No budget set and no `maxPrice` | Either set a budget first or pass `maxPrice` in the tool call |
+| `fetch_url` returns `invalid_budget` | `budget.json` has a malformed limit (e.g. written by an older version) | Replace the limit named in `invalidKeys` with `set_budget` or `paperwall budget set` |
 | Balance resource shows error | RPC node unreachable | Check internet connection; SKALE RPC may be temporarily down |
 | Codex shows "invalid TOML" | Syntax error in `config.toml` | Check for mismatched quotes or brackets in `~/.codex/config.toml` |
 | OpenCode ignores the server | Wrong JSON structure | Ensure you use `"mcp"` key (not `"mcpServers"`) and `"command"` as array |

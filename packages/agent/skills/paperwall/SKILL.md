@@ -75,6 +75,13 @@ paperwall budget set --per-request 0.10 --daily 5.00 --total 50.00
 paperwall budget status     # Check remaining budget
 ```
 
+Amounts (budget limits and `--max-price`) are plain decimals with at most 6
+decimal places (`0`, `0.05`, `5`). Signs, exponents, hex, `.5`, `5.`, padded
+or empty values are rejected (`invalid_args` / `invalid_max_price`, exit 1).
+If `budget status` or `fetch` returns `invalid_budget` (exit 2), the stored
+budget file has a malformed limit and every payment is refused: ask the user
+to replace it with `budget set` (the `invalidKeys` field names the limit).
+
 ### History
 
 ```bash
@@ -105,8 +112,8 @@ Runs an AP2 lifecycle demo against a running A2A server. Shows authorization con
 | Code | Meaning | Action |
 |------|---------|--------|
 | 0 | Success | Process result |
-| 1 | Operational error | Check error message |
-| 2 | Payment declined | **Do NOT retry.** Skip URL or ask user to increase budget |
+| 1 | Operational error | Check error message. `invalid_url`, `invalid_max_price`, `invalid_args`: fix the input, don't retry unchanged |
+| 2 | Payment declined | **Do NOT retry.** Skip URL or ask user to increase budget (`invalid_budget`: ask user to fix it) |
 | 3 | No wallet | Run `wallet create` first |
 
 ## Output Format
@@ -132,6 +139,7 @@ Error example:
 | `PAPERWALL_HOST` | A2A server bind address (default: 0.0.0.0) |
 | `PAPERWALL_NETWORK` | CAIP-2 network ID (default: `eip155:324705682`) |
 | `PAPERWALL_ACCESS_KEYS` | Comma-separated Bearer tokens for server auth |
+| `PAPERWALL_OPTIMISTIC` | `false` or `0` (case-insensitive) disables optimistic settlement for `fetch`, MCP and A2A; `--no-optimistic` always wins (default: enabled) |
 
 ## Recommended Workflow
 
@@ -146,6 +154,7 @@ Error example:
 |-------|----------|
 | "No wallet configured" (exit 3) | Run `wallet create` |
 | "Budget exceeded" (exit 2) | Increase limits with `budget set` |
+| `invalid_budget` (exit 2) | Replace the malformed limit named in `invalidKeys` with `budget set` |
 | "Insufficient balance" | Fund wallet with USDC on SKALE |
 
 See [cli-reference.md](references/cli-reference.md) for full command details,
