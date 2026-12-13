@@ -452,7 +452,7 @@ Omit a parameter to keep its current value. An empty string is a provided value 
 }
 ```
 
-If `budget.json` already holds a malformed limit that the call does not replace, `set_budget` returns `invalid_budget` with `invalidKeys` and writes nothing. Include that limit in the call to overwrite it.
+If `budget.json` already holds a malformed limit that the call does not replace, `set_budget` returns `invalid_budget` with `invalidKeys` and writes nothing. Include that limit in the call to overwrite it. If the file itself cannot be parsed or is not a JSON object (`invalidKeys` is `["budget.json"]`), `set_budget` also returns `invalid_budget` and leaves the file untouched: repair or delete `~/.paperwall/budget.json`, then set the limits again.
 
 ---
 
@@ -512,7 +512,7 @@ Current budget limits, spending totals, and remaining amounts.
 }
 ```
 
-Remaining values are clamped to `"0.00"` if spending exceeds the limit. Returns `{"configured": false, "message": "..."}` if no budget is set. If a stored limit is malformed, returns `{"configured": true, "valid": false, "error": "invalid_budget", "invalidKeys": [...], "message": "...", "spending": {...}}` without `limits` or `remaining`.
+Remaining values are clamped to `"0.00"` if spending exceeds the limit. Returns `{"configured": false, "message": "..."}` if no budget is set. If a stored limit is malformed, or `budget.json` cannot be parsed or is not a JSON object (`invalidKeys` is then `["budget.json"]`), returns `{"configured": true, "valid": false, "error": "invalid_budget", "invalidKeys": [...], "message": "...", "spending": {...}}` without `limits` or `remaining`.
 
 ### `paperwall://history/recent`
 
@@ -566,8 +566,8 @@ All tool errors set `isError: true` on the MCP result and return a JSON payload 
 | `invalid_input` | Invalid `set_budget` parameters (missing, or not a valid amount; the message names the parameter) | No | Fix the input |
 | `invalid_url` | `fetch_url` URL is not an absolute `http://` or `https://` URL | No | Fix the input |
 | `invalid_max_price` | `maxPrice` is not a valid [amount](#amount-format) | No | Fix the input |
-| `invalid_budget` | `~/.paperwall/budget.json` is unreadable or holds a malformed limit (`invalidKeys` names it); every payment is refused | No | Fix the config: replace the limit with `set_budget` or `paperwall budget set` |
-| `budget_error` | `set_budget` could not read or write `budget.json` (e.g. unparseable file, permissions) | No | Fix or delete the file, then retry |
+| `invalid_budget` | `~/.paperwall/budget.json` is unreadable or holds a malformed limit (`invalidKeys` names it); every payment is refused | No | Fix the config: replace the limit with `set_budget` or `paperwall budget set`; if `invalidKeys` is `["budget.json"]`, repair or delete the file |
+| `budget_error` | `set_budget` could not write `budget.json` (e.g. permissions) | No | Fix the file or directory permissions, then retry |
 
 ---
 
@@ -630,7 +630,7 @@ For clients with existing config files, the wizard merges the Paperwall entry in
 | `fetch_url` returns `no_wallet` | Wallet missing or env var not set | Run `paperwall wallet create` or set `PAPERWALL_PRIVATE_KEY` |
 | `fetch_url` returns `budget_exceeded` | Spending limit hit | Use `set_budget` tool or run `paperwall budget set` with higher limits |
 | `fetch_url` returns `no_budget` | No budget set and no `maxPrice` | Either set a budget first or pass `maxPrice` in the tool call |
-| `fetch_url` returns `invalid_budget` | `budget.json` has a malformed limit (e.g. written by an older version) | Replace the limit named in `invalidKeys` with `set_budget` or `paperwall budget set` |
+| `fetch_url` returns `invalid_budget` | `budget.json` has a malformed limit (e.g. written by an older version), or cannot be parsed | Replace the limit named in `invalidKeys` with `set_budget` or `paperwall budget set`; if `invalidKeys` is `["budget.json"]`, repair or delete the file |
 | Balance resource shows error | RPC node unreachable | Check internet connection; SKALE RPC may be temporarily down |
 | Codex shows "invalid TOML" | Syntax error in `config.toml` | Check for mismatched quotes or brackets in `~/.codex/config.toml` |
 | OpenCode ignores the server | Wrong JSON structure | Ensure you use `"mcp"` key (not `"mcpServers"`) and `"command"` as array |

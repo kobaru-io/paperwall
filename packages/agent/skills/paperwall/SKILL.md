@@ -80,7 +80,9 @@ decimal places (`0`, `0.05`, `5`). Signs, exponents, hex, `.5`, `5.`, padded
 or empty values are rejected (`invalid_args` / `invalid_max_price`, exit 1).
 If `budget status` or `fetch` returns `invalid_budget` (exit 2), the stored
 budget file has a malformed limit and every payment is refused: ask the user
-to replace it with `budget set` (the `invalidKeys` field names the limit).
+to replace it with `budget set` (the `invalidKeys` field names the limit). If
+`invalidKeys` is `["budget.json"]`, the file itself is unreadable: ask the user
+to repair or delete `~/.paperwall/budget.json`.
 
 ### History
 
@@ -154,7 +156,7 @@ Error example:
 |-------|----------|
 | "No wallet configured" (exit 3) | Run `wallet create` |
 | "Budget exceeded" (exit 2) | Increase limits with `budget set` |
-| `invalid_budget` (exit 2) | Replace the malformed limit named in `invalidKeys` with `budget set` |
+| `invalid_budget` (exit 2) | Replace the malformed limit named in `invalidKeys` with `budget set`; if it is `budget.json`, repair or delete the file |
 | "Insufficient balance" | Fund wallet with USDC on SKALE |
 
 See [cli-reference.md](references/cli-reference.md) for full command details,

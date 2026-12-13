@@ -347,7 +347,7 @@ The command merges new limits with your existing config -- you can update one li
 
 Amounts must be plain decimals with at most 6 decimal places (USDC precision), such as `0`, `0.05` or `50.00`. Negative numbers, `+` signs, scientific notation (`1e2`), hex (`0x10`), `Infinity`, a missing leading or trailing digit (`.5`, `5.`), surrounding whitespace, empty strings and extra decimals (`0.0000001`) are rejected with an `invalid_args` JSON error and exit code 1, and `budget.json` is left unchanged. A limit of `0` is valid and blocks every paid request for that scope.
 
-If `budget.json` already holds a malformed limit (for example one written by an older version or by hand), `budget set` refuses to keep it: unless the same command replaces that limit, it fails with `invalid_budget` (exit code 2), names the bad key, and writes nothing. Pass the flag for that limit (`--per-request`, `--daily` or `--total`) to overwrite it.
+If `budget.json` already holds a malformed limit (for example one written by an older version or by hand), `budget set` refuses to keep it: unless the same command replaces that limit, it fails with `invalid_budget` (exit code 2), names the bad key, and writes nothing. Pass the flag for that limit (`--per-request`, `--daily` or `--total`) to overwrite it. If the file itself cannot be parsed or is not a JSON object (`invalidKeys` is `["budget.json"]`), `budget set` also fails with `invalid_budget` and leaves the file untouched: repair or delete `~/.paperwall/budget.json`, then set your limits again.
 
 **Output:**
 ```json
@@ -390,7 +390,7 @@ Shows current limits, spending totals, and remaining budget.
 }
 ```
 
-If a stored limit is malformed, the command reports it instead of computing the remaining budget, and exits with code 2:
+If a stored limit is malformed, or `budget.json` cannot be parsed or is not a JSON object (`invalidKeys` is then `["budget.json"]`), the command reports it instead of computing the remaining budget, and exits with code 2:
 
 ```json
 {
@@ -405,7 +405,7 @@ If a stored limit is malformed, the command reports it instead of computing the 
 
 ### How budget checks work
 
-When a payment is requested, the agent first validates the stored limits. If `budget.json` cannot be parsed, or any limit in it is present but not a valid amount string (including numbers such as `0`, empty strings and values like `"0x10"` or `"+1"`), every payment is declined with `invalid_budget` (exit code 2) until you fix it with `budget set` -- even when `--max-price` is given. Free pages are still fetched.
+When a payment is requested, the agent first validates the stored limits. If `budget.json` cannot be parsed, or any limit in it is present but not a valid amount string (including numbers such as `0`, empty strings and values like `"0x10"` or `"+1"`), every payment is declined with `invalid_budget` (exit code 2) until you fix it -- even when `--max-price` is given. Replace a malformed limit with `budget set`; repair or delete a file that cannot be parsed or is not a JSON object (`budget set` will not overwrite it). Free pages are still fetched.
 
 Then it checks limits in this order:
 
@@ -553,7 +553,7 @@ Always check the `ok` field in the JSON response before processing results.
 |------|---------|--------|
 | 0 | Success | Content fetched and returned |
 | 1 | Operational error | Network failure, facilitator error (may be retried), or invalid input: `invalid_args`, `invalid_url`, `invalid_max_price` (not retryable -- fix the input first). |
-| 2 | Payment declined | `budget_exceeded`, `max_price_exceeded`, `no_budget`, `unsupported_network`, or `invalid_budget` (malformed `budget.json`; fix it with `budget set`). **Do not retry the same URL.** |
+| 2 | Payment declined | `budget_exceeded`, `max_price_exceeded`, `no_budget`, `unsupported_network`, or `invalid_budget` (malformed `budget.json`; run `budget status` to see the bad key). **Do not retry the same URL.** |
 | 3 | No wallet | Run `paperwall wallet create` first |
 
 ---

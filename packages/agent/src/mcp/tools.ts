@@ -64,7 +64,8 @@ Common failures:
 - invalid_url: URL is not an absolute http:// or https:// URL. Not retryable; fix the input.
 - invalid_max_price: maxPrice is not a valid amount. Not retryable; fix the input.
 - invalid_budget: Stored budget (~/.paperwall/budget.json) has a malformed limit, so all payments
-  are refused. Not retryable; ask the user to replace it with set_budget or "paperwall budget set".
+  are refused. Not retryable; ask the user to replace the limit named in invalidKeys with
+  set_budget or "paperwall budget set" (if invalidKeys is ["budget.json"], to repair or delete the file).
 
 Amounts are in USDC (1 USDC = $1 USD). Typical article costs: $0.01 - $0.10.`,
     {
@@ -145,7 +146,8 @@ its current value; an empty string is rejected (same as the CLI).
 Failures (not retryable, fix the input):
 - invalid_input: no limit given, or a limit is not a valid amount (the message names the parameter).
 - invalid_budget: the stored budget has a malformed limit this call does not replace;
-  include that limit in the call to overwrite it.
+  include that limit in the call to overwrite it. If invalidKeys is ["budget.json"], the
+  file is unreadable: ask the user to repair or delete it.
 
 Use this when the user wants to control spending or before using fetch_url for the first time.`,
     {

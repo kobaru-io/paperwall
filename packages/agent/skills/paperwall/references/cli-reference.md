@@ -22,7 +22,7 @@ paperwall fetch <url> [options]
 |------|---------|-------------|
 | `--max-price <amount>` | - | Maximum USDC to pay (e.g., "0.05" for 5 cents). Required if no budget is configured. Same [amount format](#amount-format) as `budget set`; a malformed value fails with `invalid_max_price` (exit 1, no request made). An empty value means no cap. |
 | `--no-optimistic` | - | Disable optimistic settlement. By default, the agent returns content immediately after signing, while settlement continues in the background. Use this flag to wait for on-chain confirmation before returning. Overrides `PAPERWALL_OPTIMISTIC`. |
-| `--timeout <ms>` | 30000 | Request timeout in milliseconds. Must be a positive integer, otherwise `invalid_args` (exit 1). |
+| `--timeout <ms>` | 30000 | Request timeout in milliseconds. Must be a positive integer no larger than 2147483647, otherwise `invalid_args` (exit 1). |
 
 Optimistic settlement precedence: `--no-optimistic` flag > `PAPERWALL_OPTIMISTIC` env (`"false"` or `"0"`, case-insensitive, disables it) > enabled by default.
 
@@ -75,7 +75,7 @@ If no payment was required, `payment` will be `null`.
 | `budget_exceeded` | 2 | A per-request, daily or total limit would be exceeded. Do not retry. |
 | `max_price_exceeded` | 2 | Price is above `--max-price`. Do not retry with the same cap. |
 | `no_budget` | 2 | No budget configured and no `--max-price`. |
-| `invalid_budget` | 2 | `~/.paperwall/budget.json` is unreadable or holds a malformed limit (`invalidKeys` names it). All payments are refused until it is replaced with `budget set`. Do not retry. |
+| `invalid_budget` | 2 | `~/.paperwall/budget.json` is unreadable or holds a malformed limit (`invalidKeys` names it). All payments are refused until it is fixed: replace a malformed limit with `budget set`; if `invalidKeys` is `["budget.json"]`, the file must be repaired or deleted. Do not retry. |
 | `invalid_url` | 1 | URL is not absolute `http(s)`. Fix the input; retrying unchanged will not help. |
 | `invalid_max_price` | 1 | `--max-price` is not a valid amount. Fix the input. |
 | `invalid_args` | 1 | Invalid flag value (e.g. `--timeout`). Fix the input. |
@@ -173,7 +173,7 @@ paperwall budget set --per-request 0.10 --daily 5.00 --total 50.00
 
 Plain decimal with at most 6 decimal places: `0`, `0.05`, `5`, `50.00`. Rejected with `invalid_args` (exit 1, nothing written): signs (`-1`, `+1`), exponents (`1e2`), hex (`0x10`), `.5`, `5.`, more than 6 decimals (`0.0000001`), padded values (`" 5"`), empty strings, `Infinity`. `0` is valid and blocks every paid request for that scope.
 
-If `budget.json` already contains a malformed limit, `budget set` fails with `invalid_budget` (exit 2) unless the same command replaces that limit.
+If `budget.json` already contains a malformed limit, `budget set` fails with `invalid_budget` (exit 2) unless the same command replaces that limit. If the file cannot be parsed or is not a JSON object (`invalidKeys: ["budget.json"]`), `budget set` fails the same way and leaves it untouched: repair or delete the file first.
 
 ### budget status
 
@@ -202,7 +202,7 @@ Response:
 }
 ```
 
-If a stored limit is malformed, the response is `{"ok": false, "error": "invalid_budget", "invalidKeys": [...], ...}` with exit code 2 instead.
+If a stored limit is malformed, or `budget.json` cannot be parsed or is not a JSON object (`invalidKeys: ["budget.json"]`), the response is `{"ok": false, "error": "invalid_budget", "invalidKeys": [...], ...}` with exit code 2 instead.
 
 Budget arithmetic uses BigInt internally for precision.
 
