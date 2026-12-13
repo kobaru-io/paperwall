@@ -294,4 +294,16 @@ describe('history', () => {
       expect(records.map((r) => r.requestId)).toEqual(['after-clear']);
     });
   });
+
+  describe('updatePaymentStatus on missing records', () => {
+    it('does not recreate the history key after a clear', async () => {
+      await addPayment(makeRecord({ requestId: 'gone', status: 'pending', txHash: '' }));
+      await clearHistory();
+
+      await updatePaymentStatus('gone', 'failed', { error: 'Settlement timeout' });
+
+      expect('paymentHistory' in localStorageMock._getStore()).toBe(false);
+      expect(localStorageMock.set).not.toHaveBeenCalledWith({ paymentHistory: [] });
+    });
+  });
 });

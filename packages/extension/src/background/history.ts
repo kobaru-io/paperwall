@@ -57,6 +57,7 @@ export function addPayment(record: PaymentRecord): Promise<void> {
 
 /**
  * Updates the status of a payment record by requestId.
+ * Does nothing when no record has that requestId (cleared or never recorded).
  */
 export function updatePaymentStatus(
   requestId: string,
@@ -66,6 +67,8 @@ export function updatePaymentStatus(
   return enqueueWrite(async () => {
     const data = await chrome.storage.local.get(STORAGE_KEY);
     const records = (data[STORAGE_KEY] as PaymentRecord[] | undefined) ?? [];
+
+    if (!records.some((record) => record.requestId === requestId)) return;
 
     const updated = records.map((record) =>
       record.requestId === requestId
