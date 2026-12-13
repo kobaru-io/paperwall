@@ -2,7 +2,8 @@ import { Command } from 'commander';
 import { createWallet, importWallet, getAddress, getBalance, getKeyStorage, migrateToKeychain, migrateToFile } from './wallet.js';
 import { EncryptionModeDetector } from './modes.js';
 import type { EncryptionModeName } from './modes.js';
-import { setBudget, getBudget, smallestToUsdc, usdcToSmallest } from './budget.js';
+import { setBudget, readStoredBudget, smallestToUsdc, usdcToSmallest, USDC_AMOUNT_FORMAT_HINT, describeInvalidBudget, InvalidStoredBudgetError, InvalidBudgetAmountError } from './budget.js';
+import type { BudgetConfig, BudgetLimitKey } from './budget.js';
 import { getRecent, getSpendingTotals } from './history.js';
 import { readJsonFile } from './storage.js';
 import { outputJson, outputError } from './output.js';
@@ -11,6 +12,18 @@ import { fetchWithPayment, flushPendingSettlements } from './payment-engine.js';
 import { VERSION } from './version.js';
 
 import type { WalletFile } from './wallet.js';
+
+// -- Constants ---
+
+/** Largest delay setTimeout honours; above it Node fires the timer after 1 ms. */
+const MAX_TIMEOUT_MS = 2_147_483_647;
+
+/** `budget set` flag for each budget.json limit key, for error messages. */
+const BUDGET_SET_FLAGS: Readonly<Record<BudgetLimitKey, string>> = {
+  perRequestMax: '--per-request',
+  dailyMax: '--daily',
+  totalMax: '--total',
+};
 
 // -- Internal Helpers ---
 
@@ -300,26 +313,37 @@ export function buildProgram(): Command {
     .option('--total <amount>', 'Lifetime max USDC')
     .action((options: { perRequest?: string; daily?: string; total?: string }) => {
       try {
-        const partial: Record<string, string> = {};
-
-        if (options.perRequest) {
-          partial['perRequestMax'] = options.perRequest;
-        }
-        if (options.daily) {
-          partial['dailyMax'] = options.daily;
-        }
-        if (options.total) {
-          partial['totalMax'] = options.total;
-        }
-
-        if (Object.keys(partial).length === 0) {
+        const partial: Partial<BudgetConfig> = {
+          perRequestMax: options.perRequest,
+          dailyMax: options.daily,
+          totalMax: options.total,
+        };
+        if (Object.values(partial).every((value) => value === undefined)) {
           outputError('invalid_args', 'At least one limit must be provided: --per-request, --daily, or --total', 1);
           return;
         }
 
+        // setBudget validates every provided limit before writing anything
         const result = setBudget(partial);
         outputJson({ ok: true, budget: result });
       } catch (error: unknown) {
+        if (error instanceof InvalidBudgetAmountError) {
+          outputError('invalid_args', `Invalid ${BUDGET_SET_FLAGS[error.key]} amount "${error.value}": ${USDC_AMOUNT_FORMAT_HINT}`, 1);
+          return;
+        }
+        if (error instanceof InvalidStoredBudgetError) {
+          // Name the CLI flags that replace the malformed limits (the shared message names JSON keys)
+          const flags = error.invalidKeys.flatMap((key) =>
+            Object.hasOwn(BUDGET_SET_FLAGS, key) ? [BUDGET_SET_FLAGS[key as BudgetLimitKey]] : [],
+          );
+          const message = flags.length > 0
+            ? `${error.message} Pass ${flags.join(', ')} to do so.`
+            : error.message;
+          outputJson({ ok: false, error: 'invalid_budget', message, invalidKeys: error.invalidKeys });
+          process.stderr.write(`[paperwall] Error: ${message}\n`);
+          process.exit(getExitCode('invalid_budget'));
+          return;
+        }
         handleError(error, 'budget_set_failed', 1);
       }
     });
@@ -329,9 +353,9 @@ export function buildProgram(): Command {
     .description('Show budget status and spending summary')
     .action(() => {
       try {
-        const budgetConfig = getBudget();
+        const { raw, budget: budgetConfig, invalid } = readStoredBudget();
 
-        if (!budgetConfig) {
+        if (budgetConfig === null && invalid.length === 0) {
           outputJson({
             ok: false,
             error: 'no_budget',
@@ -345,15 +369,35 @@ export function buildProgram(): Command {
         const todayUsdc = smallestToUsdc(totals.today);
         const totalUsdc = smallestToUsdc(totals.lifetime);
 
+        // budget.json exists but is unreadable, not an object (0, false, "", [] ...)
+        // or has a malformed limit: every payment is blocked (fail closed), so
+        // report it instead of computing "remaining" from it.
+        if (budgetConfig === null) {
+          outputJson({
+            ok: false,
+            error: 'invalid_budget',
+            message: describeInvalidBudget(invalid),
+            invalidKeys: invalid.map((entry) => entry.key),
+            budget: raw,
+            spent: {
+              today: todayUsdc,
+              total: totalUsdc,
+              transactionCount: totals.count,
+            },
+          });
+          process.exitCode = getExitCode('invalid_budget');
+          return;
+        }
+
         // Compute remaining for daily and total (clamped to 0)
-        const dailyRaw = budgetConfig.dailyMax
+        const dailyRaw = budgetConfig.dailyMax !== undefined
           ? BigInt(usdcToSmallest(budgetConfig.dailyMax)) - BigInt(totals.today)
           : null;
         const dailyRemaining = dailyRaw !== null
           ? smallestToUsdc((dailyRaw < 0n ? 0n : dailyRaw).toString())
           : undefined;
 
-        const totalRaw = budgetConfig.totalMax
+        const totalRaw = budgetConfig.totalMax !== undefined
           ? BigInt(usdcToSmallest(budgetConfig.totalMax)) - BigInt(totals.lifetime)
           : null;
         const totalRemaining = totalRaw !== null
@@ -386,7 +430,11 @@ export function buildProgram(): Command {
     .option('--last <count>', 'Show only last N entries', '20')
     .action((options: { last: string }) => {
       try {
-        const count = parseInt(options.last, 10);
+        if (!/^\d+$/.test(options.last)) {
+          outputError('invalid_args', `Invalid --last count "${options.last}": expected a non-negative integer`, 1);
+          return;
+        }
+        const count = Number(options.last);
         const totals = getSpendingTotals();
         const entries = getRecent(count);
 
@@ -420,14 +468,24 @@ export function buildProgram(): Command {
     .option('-m, --max-price <amount>', 'Maximum USDC to pay per request')
     .option('-n, --network <caip2>', 'Force specific network (CAIP-2)')
     .option('-t, --timeout <ms>', 'Request timeout in milliseconds', '30000')
-    .option('--no-optimistic', 'Wait for settlement before returning content')
-    .action(async (url: string, options: { maxPrice?: string; network?: string; timeout: string; optimistic?: boolean }) => {
+    .option('--no-optimistic', 'Wait for settlement before returning content (overrides PAPERWALL_OPTIMISTIC)')
+    .action(async (url: string, options: { maxPrice?: string; network?: string; timeout: string; optimistic: boolean }, command: Command) => {
       try {
+        // Commander always sets `optimistic` (true by default), so only forward it
+        // when --no-optimistic was actually passed; otherwise fetchWithPayment
+        // falls back to PAPERWALL_OPTIMISTIC, then to true.
+        const optimisticFromFlag = command.getOptionValueSource('optimistic') === 'cli'
+          ? options.optimistic
+          : undefined;
+        if (!/^\d+$/.test(options.timeout) || Number(options.timeout) <= 0 || Number(options.timeout) > MAX_TIMEOUT_MS) {
+          outputError('invalid_args', `Invalid --timeout "${options.timeout}": expected a positive integer number of milliseconds (at most ${MAX_TIMEOUT_MS})`, 1);
+          return;
+        }
         const result = await fetchWithPayment(url, {
           maxPrice: options.maxPrice,
           network: options.network,
-          timeout: Number.isNaN(parseInt(options.timeout, 10)) ? 30000 : parseInt(options.timeout, 10),
-          optimistic: options.optimistic ?? (process.env['PAPERWALL_OPTIMISTIC'] !== '0' && process.env['PAPERWALL_OPTIMISTIC'] !== 'false'),
+          timeout: Number(options.timeout),
+          optimistic: optimisticFromFlag,
         });
 
         if (result.ok) {
@@ -596,6 +654,9 @@ function getExitCode(errorCode: string): number {
     case 'max_price_exceeded':
     case 'unsupported_network':
     case 'no_budget':
+    // Malformed budget.json: payment refused until the user fixes the config,
+    // so retrying is pointless (2), and it is not a wallet problem (3)
+    case 'invalid_budget':
       return 2;
     case 'no_wallet':
     case 'decrypt_failed':

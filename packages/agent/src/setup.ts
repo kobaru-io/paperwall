@@ -5,7 +5,7 @@ import confirm from '@inquirer/confirm';
 import { existsSync } from 'node:fs';
 import { createWallet, importWallet, getKeyStorage } from './wallet.js';
 import { detectKeychainAvailability } from './keychain.js';
-import { setBudget, usdcToSmallest } from './budget.js';
+import { setBudget, isValidUsdcAmount, USDC_AMOUNT_FORMAT_HINT } from './budget.js';
 import { readJsonFile } from './storage.js';
 import { getConfigPaths, getMcpCommand } from './setup/platform.js';
 import { writeMcpConfig, writeCodexConfig, writeOpenCodeConfig, writeInstructionsBlock, installSkill, printManualConfig } from './setup/config-writers.js';
@@ -259,10 +259,11 @@ async function setupBudget(): Promise<void> {
   const daily = await input({ message: 'Max USDC per day (e.g. 1.00):', default: '' });
   const total = await input({ message: 'Max USDC total (e.g. 10.00):', default: '' });
 
+  // Surrounding whitespace is a typing slip, not part of the amount
   const entries: [string, string][] = [
-    ['perRequestMax', perRequest],
-    ['dailyMax', daily],
-    ['totalMax', total],
+    ['perRequestMax', perRequest.trim()],
+    ['dailyMax', daily.trim()],
+    ['totalMax', total.trim()],
   ].filter((e): e is [string, string] => e[1] !== '');
 
   if (entries.length === 0) {
@@ -272,15 +273,20 @@ async function setupBudget(): Promise<void> {
 
   const partial: Record<string, string> = {};
   for (const [key, value] of entries) {
-    try {
-      usdcToSmallest(value);
-    } catch {
-      console.error(`  Invalid amount "${value}" — must be a number (e.g. 0.10). Skipping budget.`);
+    if (!isValidUsdcAmount(value)) {
+      console.error(`  Invalid amount "${value}" — ${USDC_AMOUNT_FORMAT_HINT}. Skipping budget.`);
       return;
     }
     partial[key] = value;
   }
 
-  setBudget(partial);
+  try {
+    setBudget(partial);
+  } catch (error: unknown) {
+    // e.g. a malformed limit already stored in budget.json that was left blank here
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(`  Could not save budget: ${message}`);
+    return;
+  }
   console.log('  ✓ Budget configured.');
 }

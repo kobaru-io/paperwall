@@ -345,6 +345,10 @@ Sets one or more spending limits. All amounts are in USDC. You must provide at l
 
 The command merges new limits with your existing config -- you can update one limit without resetting the others.
 
+Amounts must be plain decimals with at most 6 decimal places (USDC precision), such as `0`, `0.05` or `50.00`. Negative numbers, `+` signs, scientific notation (`1e2`), hex (`0x10`), `Infinity`, a missing leading or trailing digit (`.5`, `5.`), surrounding whitespace, empty strings and extra decimals (`0.0000001`) are rejected with an `invalid_args` JSON error and exit code 1, and `budget.json` is left unchanged. A limit of `0` is valid and blocks every paid request for that scope.
+
+If `budget.json` already holds a malformed limit (for example one written by an older version or by hand), `budget set` refuses to keep it: unless the same command replaces that limit, it fails with `invalid_budget` (exit code 2), names the bad key, and writes nothing. Pass the flag for that limit (`--per-request`, `--daily` or `--total`) to overwrite it. If the file itself cannot be parsed or is not a JSON object (`invalidKeys` is `["budget.json"]`), `budget set` also fails with `invalid_budget` and leaves the file untouched: repair or delete `~/.paperwall/budget.json`, then set your limits again.
+
 **Output:**
 ```json
 {
@@ -386,9 +390,24 @@ Shows current limits, spending totals, and remaining budget.
 }
 ```
 
+If a stored limit is malformed, or `budget.json` cannot be parsed or is not a JSON object (`invalidKeys` is then `["budget.json"]`), the command reports it instead of computing the remaining budget, and exits with code 2:
+
+```json
+{
+  "ok": false,
+  "error": "invalid_budget",
+  "message": "Stored budget is invalid (dailyMax=\"0x10\"): expected a non-negative USDC amount with at most 6 decimal places (e.g. 0.05). Replace the invalid limit(s) with \"paperwall budget set\" (or the set_budget MCP tool).",
+  "invalidKeys": ["dailyMax"],
+  "budget": { "perRequestMax": "0.10", "dailyMax": "0x10" },
+  "spent": { "today": "0.00", "total": "0.00", "transactionCount": 0 }
+}
+```
+
 ### How budget checks work
 
-When a payment is requested, the agent checks limits in this order:
+When a payment is requested, the agent first validates the stored limits. If `budget.json` cannot be parsed, or any limit in it is present but not a valid amount string (including numbers such as `0`, empty strings and values like `"0x10"` or `"+1"`), every payment is declined with `invalid_budget` (exit code 2) until you fix it -- even when `--max-price` is given. Replace a malformed limit with `budget set`; repair or delete a file that cannot be parsed or is not a JSON object (`budget set` will not overwrite it). Free pages are still fetched.
+
+Then it checks limits in this order:
 
 1. **Per-request limit** -- Is this single payment within `perRequestMax`?
 2. **`--max-price` flag** -- If provided on the `fetch` command, is the amount within that cap?
@@ -402,18 +421,21 @@ If any check fails, the payment is declined with exit code 2. If no budget is co
 ## Fetch command
 
 ```bash
-paperwall fetch <url> [--max-price <amount>] [--network <caip2>] [--timeout <ms>]
+paperwall fetch <url> [--max-price <amount>] [--network <caip2>] [--timeout <ms>] [--no-optimistic]
 ```
 
 Fetches a URL and automatically handles payment if the page is paywalled.
 
 **Arguments:**
-- `<url>` -- The URL to fetch (required)
+- `<url>` -- The URL to fetch (required). Must be an absolute `http://` or `https://` URL; anything else fails with `invalid_url` (exit code 1) without making a request.
 
 **Options:**
-- `--max-price <amount>` -- Maximum USDC to pay for this request (e.g., `0.05`). Overrides per-request budget limit if more restrictive. Required if no budget is configured.
+- `--max-price <amount>` -- Maximum USDC to pay for this request (e.g., `0.05`). Overrides per-request budget limit if more restrictive. Required if no budget is configured. Uses the same amount format as `budget set`; a malformed value fails with `invalid_max_price` (exit code 1) before any request is made. An empty value (`--max-price ""`) means no cap, as if the flag were omitted.
 - `--network <caip2>` -- Force a specific blockchain network
-- `--timeout <ms>` -- Request timeout in milliseconds (default: `30000`)
+- `--timeout <ms>` -- Request timeout in milliseconds (default: `30000`). Must be a positive integer no larger than `2147483647`; anything else fails with `invalid_args` (exit code 1) without making a request.
+- `--no-optimistic` -- Wait for on-chain settlement before returning content. By default, content is returned right after signing and settlement finishes in the background (the command still waits for it before exiting).
+
+Optimistic settlement is resolved in this order: `--no-optimistic` flag, then the `PAPERWALL_OPTIMISTIC` environment variable, then the default (enabled). The same environment variable applies to the MCP and A2A servers.
 
 ### Successful fetch with payment
 
@@ -488,7 +510,7 @@ paperwall history [--last <count>]
 Shows recent payment history. History is stored as append-only JSONL at `~/.paperwall/history.jsonl`.
 
 **Options:**
-- `--last <count>` -- Number of recent entries to show (default: `20`)
+- `--last <count>` -- Number of recent entries to show (default: `20`). Must be a non-negative integer; anything else fails with `invalid_args` (exit code 1).
 
 **Output:**
 ```json
@@ -530,8 +552,8 @@ Always check the `ok` field in the JSON response before processing results.
 | Code | Meaning | Action |
 |------|---------|--------|
 | 0 | Success | Content fetched and returned |
-| 1 | Operational error | Network failure, invalid arguments, facilitator error. May be retried. |
-| 2 | Payment declined | Budget exceeded or `--max-price` exceeded. **Do not retry the same URL.** |
+| 1 | Operational error | Network failure, facilitator error (may be retried), or invalid input: `invalid_args`, `invalid_url`, `invalid_max_price` (not retryable -- fix the input first). |
+| 2 | Payment declined | `budget_exceeded`, `max_price_exceeded`, `no_budget`, `unsupported_network`, or `invalid_budget` (malformed `budget.json`; run `budget status` to see the bad key). **Do not retry the same URL.** |
 | 3 | No wallet | Run `paperwall wallet create` first |
 
 ---
@@ -543,6 +565,7 @@ Always check the `ok` field in the JSON response before processing results.
 | `PAPERWALL_PRIVATE_KEY` | Private key as `0x`-prefixed hex. For automation and CI. Bypasses wallet file entirely. |
 | `PAPERWALL_WALLET_KEY` | Base64-encoded 32-byte encryption key for environment-injected wallet mode. For container deployments where wallet is encrypted at rest. |
 | `PAPERWALL_NETWORK` | Blockchain network as CAIP-2 ID (default: `eip155:324705682`) |
+| `PAPERWALL_OPTIMISTIC` | Set to `false` (or `0`, case-insensitive) to disable optimistic settlement for `fetch`, MCP and A2A. Any other value, or unset, keeps it enabled. The `--no-optimistic` flag always disables it. |
 
 Server-specific variables (`PAPERWALL_PORT`, `PAPERWALL_HOST`, `PAPERWALL_ACCESS_KEYS`) are documented in the [A2A server guide](a2a-server-guide.md#configuration).
 

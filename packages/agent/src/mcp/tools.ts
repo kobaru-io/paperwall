@@ -2,8 +2,28 @@ import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { orchestrateFetch } from '../server/request-orchestrator.js';
-import { setBudget } from '../budget.js';
+import { setBudget, USDC_AMOUNT_FORMAT_HINT, InvalidStoredBudgetError, InvalidBudgetAmountError } from '../budget.js';
+import type { BudgetConfig, BudgetLimitKey } from '../budget.js';
 import { log } from '../logger.js';
+
+// -- Types ---
+
+/**
+ * Accepted USDC amount format, shown in tool and parameter descriptions.
+ * Validation itself is done by isValidUsdcAmount (single source of truth) in
+ * setBudget / the payment engine, so failures come back as the documented JSON
+ * error codes instead of a generic schema-validation error.
+ */
+const AMOUNT_FORMAT_DOC =
+  'Plain decimal USDC string with at most 6 decimal places (e.g. "0.05", "5", "0"). ' +
+  'Rejected: signs, spaces, exponents, hex, ".5", "5.", more than 6 decimals.';
+
+/** set_budget parameter for each budget.json limit key, for error messages. */
+const SET_BUDGET_PARAMS: Readonly<Record<BudgetLimitKey, string>> = {
+  perRequestMax: 'perRequest',
+  dailyMax: 'daily',
+  totalMax: 'total',
+};
 
 // -- Public API ---
 
@@ -26,8 +46,9 @@ Use this tool when:
 - The user asks you to fetch or read a paid article
 
 Input:
-- url (required): The full URL to fetch
-- maxPrice (optional): Maximum USDC willing to pay (e.g., "0.10" for 10 cents)
+- url (required): The full URL to fetch (http:// or https://)
+- maxPrice (optional): Maximum USDC willing to pay (e.g., "0.10" for 10 cents).
+  ${AMOUNT_FORMAT_DOC} An empty string means no price cap.
 
 Returns JSON with:
 - ok: true/false
@@ -37,8 +58,14 @@ Returns JSON with:
 
 Common failures:
 - budget_exceeded: Spending limit reached. User needs to increase budget.
+- max_price_exceeded: Price is above maxPrice. Do not retry with the same maxPrice.
 - no_wallet: No wallet configured. User needs to run "paperwall wallet create".
 - no_budget: No budget set and no maxPrice given. Provide maxPrice or ask user to set budget.
+- invalid_url: URL is not an absolute http:// or https:// URL. Not retryable; fix the input.
+- invalid_max_price: maxPrice is not a valid amount. Not retryable; fix the input.
+- invalid_budget: Stored budget (~/.paperwall/budget.json) has a malformed limit, so all payments
+  are refused. Not retryable; ask the user to replace the limit named in invalidKeys with
+  set_budget or "paperwall budget set" (if invalidKeys is ["budget.json"], to repair or delete the file).
 
 Amounts are in USDC (1 USDC = $1 USD). Typical article costs: $0.01 - $0.10.`,
     {
@@ -47,7 +74,8 @@ Amounts are in USDC (1 USDC = $1 USD). Typical article costs: $0.01 - $0.10.`,
       ),
       maxPrice: z.string().optional().describe(
         'Maximum USDC amount willing to pay (e.g., "0.10" for 10 cents). ' +
-        'If omitted, uses the per-request budget limit.',
+        `${AMOUNT_FORMAT_DOC} ` +
+        'If omitted or empty, only the stored budget limits apply.',
       ),
     },
     {
@@ -85,48 +113,17 @@ Amounts are in USDC (1 USDC = $1 USD). Typical article costs: $0.01 - $0.10.`,
           };
         }
 
-        return {
-          isError: true,
-          content: [{
-            type: 'text' as const,
-            text: JSON.stringify({
-              ok: false,
-              error: result.error,
-              message: result.message,
-              url,
-            }),
-          }],
-        };
+        // invalidKeys is only set for "invalid_budget" (JSON.stringify drops it otherwise)
+        return toolError(result.error, result.message, { url, invalidKeys: result.invalidKeys });
       } catch (error: unknown) {
         const message = error instanceof Error ? error.message : String(error);
         log(`fetch_url error: ${message}`);
 
         if (message.includes('No wallet configured')) {
-          return {
-            isError: true,
-            content: [{
-              type: 'text' as const,
-              text: JSON.stringify({
-                ok: false,
-                error: 'no_wallet',
-                message: 'No wallet configured. Run: paperwall wallet create',
-              }),
-            }],
-          };
+          return toolError('no_wallet', 'No wallet configured. Run: paperwall wallet create');
         }
 
-        return {
-          isError: true,
-          content: [{
-            type: 'text' as const,
-            text: JSON.stringify({
-              ok: false,
-              error: 'network_error',
-              message: `Failed to fetch: ${message}`,
-              url,
-            }),
-          }],
-        };
+        return toolError('network_error', `Failed to fetch: ${message}`, { url });
       }
     },
   );
@@ -143,16 +140,26 @@ Input:
 - daily (optional): Max USDC per day, resets at midnight UTC (e.g., "5.00")
 - total (optional): Max USDC lifetime, never resets (e.g., "50.00")
 
+Amounts: ${AMOUNT_FORMAT_DOC} "0" blocks all paid requests. Omit a parameter to keep
+its current value; an empty string is rejected (same as the CLI).
+
+Failures (not retryable, fix the input):
+- invalid_input: no limit given, or a limit is not a valid amount (the message names the parameter).
+- invalid_budget: the stored budget has a malformed limit this call does not replace;
+  include that limit in the call to overwrite it. If invalidKeys is ["budget.json"], the
+  file is unreadable: ask the user to repair or delete it.
+
 Use this when the user wants to control spending or before using fetch_url for the first time.`,
     {
       perRequest: z.string().optional().describe(
-        'Maximum USDC per single payment (e.g., "0.10"). Prevents any individual payment above this.',
+        'Maximum USDC per single payment (e.g., "0.10"). Prevents any individual payment above this. ' +
+        AMOUNT_FORMAT_DOC,
       ),
       daily: z.string().optional().describe(
-        'Maximum USDC to spend per day (e.g., "5.00"). Resets at midnight UTC.',
+        'Maximum USDC to spend per day (e.g., "5.00"). Resets at midnight UTC. ' + AMOUNT_FORMAT_DOC,
       ),
       total: z.string().optional().describe(
-        'Maximum USDC to spend lifetime (e.g., "50.00"). Never resets.',
+        'Maximum USDC to spend lifetime (e.g., "50.00"). Never resets. ' + AMOUNT_FORMAT_DOC,
       ),
     },
     {
@@ -163,25 +170,13 @@ Use this when the user wants to control spending or before using fetch_url for t
     },
     async ({ perRequest, daily, total }): Promise<CallToolResult> => {
       try {
-        const partial: Record<string, string> = {};
-        if (perRequest) partial['perRequestMax'] = perRequest;
-        if (daily) partial['dailyMax'] = daily;
-        if (total) partial['totalMax'] = total;
-
-        if (Object.keys(partial).length === 0) {
-          return {
-            isError: true,
-            content: [{
-              type: 'text' as const,
-              text: JSON.stringify({
-                ok: false,
-                error: 'invalid_input',
-                message: 'At least one limit must be provided: perRequest, daily, or total',
-              }),
-            }],
-          };
+        // An empty string is a provided (invalid) value, not "omitted" — same rule as the CLI
+        const partial: Partial<BudgetConfig> = { perRequestMax: perRequest, dailyMax: daily, totalMax: total };
+        if (Object.values(partial).every((value) => value === undefined)) {
+          return toolError('invalid_input', 'At least one limit must be provided: perRequest, daily, or total');
         }
 
+        // setBudget validates every provided limit before writing anything
         const result = setBudget(partial);
         log(`set_budget: ${JSON.stringify(result)}`);
 
@@ -203,18 +198,35 @@ Use this when the user wants to control spending or before using fetch_url for t
         const message = error instanceof Error ? error.message : String(error);
         log(`set_budget error: ${message}`);
 
-        return {
-          isError: true,
-          content: [{
-            type: 'text' as const,
-            text: JSON.stringify({
-              ok: false,
-              error: 'budget_error',
-              message,
-            }),
-          }],
-        };
+        if (error instanceof InvalidBudgetAmountError) {
+          return toolError(
+            'invalid_input',
+            `Invalid ${SET_BUDGET_PARAMS[error.key]} amount ${JSON.stringify(error.value)}: ${USDC_AMOUNT_FORMAT_HINT}`,
+          );
+        }
+        if (error instanceof InvalidStoredBudgetError) {
+          return toolError('invalid_budget', message, { invalidKeys: error.invalidKeys });
+        }
+
+        return toolError('budget_error', message);
       }
     },
   );
+}
+
+/**
+ * Build an isError tool result carrying the standard JSON error shape.
+ */
+function toolError(
+  error: string,
+  message: string,
+  extra: Readonly<Record<string, unknown>> = {},
+): CallToolResult {
+  return {
+    isError: true,
+    content: [{
+      type: 'text' as const,
+      text: JSON.stringify({ ok: false, error, message, ...extra }),
+    }],
+  };
 }

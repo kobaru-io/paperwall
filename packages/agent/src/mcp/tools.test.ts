@@ -13,7 +13,6 @@ vi.mock('../budget.js', async (importOriginal) => {
   return {
     ...actual,
     setBudget: vi.fn(),
-    getBudget: vi.fn(),
     getTodayTotal: vi.fn().mockReturnValue('0'),
     getLifetimeTotal: vi.fn().mockReturnValue('0'),
   };
@@ -42,7 +41,8 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createMcpServer } from './index.js';
 import { orchestrateFetch } from '../server/request-orchestrator.js';
-import { setBudget } from '../budget.js';
+import { setBudget, USDC_AMOUNT_FORMAT_HINT } from '../budget.js';
+import { readJsonFile } from '../storage.js';
 import type { OrchestrateResult } from '../server/request-orchestrator.js';
 
 const BASE_RECEIPT = {
@@ -253,5 +253,103 @@ describe('set_budget tool', () => {
     const parsed = JSON.parse((result.content as Array<{ text: string }>)[0]!.text);
     expect(parsed.error).toBe('invalid_input');
     expect(parsed.message).toContain('At least one limit');
+  });
+
+  describe('amount validation (real setBudget, not mocked away)', () => {
+    const budgetFile = (): string => path.join(tmpDir, '.paperwall', 'budget.json');
+
+    beforeEach(async () => {
+      const actual = await vi.importActual<typeof import('../budget.js')>('../budget.js');
+      vi.mocked(setBudget).mockImplementation(actual.setBudget);
+    });
+
+    afterEach(() => {
+      // Don't leak the real implementation into tests that expect the bare mock
+      vi.mocked(setBudget).mockReset();
+    });
+
+    function parse(result: Awaited<ReturnType<Client['callTool']>>): { ok: boolean; error?: string; message: string; invalidKeys?: string[] } {
+      return JSON.parse((result.content as Array<{ text: string }>)[0]!.text);
+    }
+
+    it.each([
+      ['perRequest', 'abc'],
+      ['daily', '0x10'],
+      ['total', '-1'],
+      ['perRequest', '1e2'],
+      ['daily', '.5'],
+      ['total', '0.0000001'],
+      ['perRequest', ' 0.10'],
+      ['daily', '+1'],
+      // Empty string is a provided (invalid) value, same as the CLI
+      ['perRequest', ''],
+      ['total', ''],
+    ])('rejects %s=%j with invalid_input naming the parameter, and writes nothing', async (param, value) => {
+      const result = await client.callTool({ name: 'set_budget', arguments: { [param]: value } });
+
+      expect(result.isError).toBe(true);
+      const parsed = parse(result);
+      expect(parsed.ok).toBe(false);
+      expect(parsed.error).toBe('invalid_input');
+      expect(parsed.message).toContain(`Invalid ${param} amount ${JSON.stringify(value)}`);
+      expect(parsed.message).toContain(USDC_AMOUNT_FORMAT_HINT);
+      expect(fs.existsSync(budgetFile())).toBe(false);
+    });
+
+    it('rejects the whole call when one of several limits is invalid', async () => {
+      fs.writeFileSync(budgetFile(), JSON.stringify({ dailyMax: '5.00' }));
+
+      const result = await client.callTool({ name: 'set_budget', arguments: { perRequest: '0.10', total: '' } });
+
+      expect(parse(result).error).toBe('invalid_input');
+      expect(JSON.parse(fs.readFileSync(budgetFile(), 'utf-8'))).toEqual({ dailyMax: '5.00' });
+    });
+
+    it('accepts valid amounts and persists them', async () => {
+      const result = await client.callTool({ name: 'set_budget', arguments: { perRequest: '0', daily: '0.000001' } });
+
+      expect(result.isError).toBeFalsy();
+      expect(JSON.parse(fs.readFileSync(budgetFile(), 'utf-8'))).toEqual({ perRequestMax: '0', dailyMax: '0.000001' });
+    });
+
+    it('returns invalid_budget when a malformed stored limit would be kept', async () => {
+      fs.writeFileSync(budgetFile(), JSON.stringify({ dailyMax: 0 }));
+      // storage.readJsonFile is mocked in this file: serve the stored budget through it
+      vi.mocked(readJsonFile).mockReturnValueOnce({ dailyMax: 0 });
+
+      const result = await client.callTool({ name: 'set_budget', arguments: { perRequest: '0.10' } });
+
+      expect(result.isError).toBe(true);
+      const parsed = parse(result);
+      expect(parsed.error).toBe('invalid_budget');
+      expect(parsed.invalidKeys).toEqual(['dailyMax']);
+      expect(parsed.message).toContain('dailyMax=0');
+      expect(JSON.parse(fs.readFileSync(budgetFile(), 'utf-8'))).toEqual({ dailyMax: 0 });
+    });
+  });
+});
+
+describe('tool descriptions', () => {
+  it('document the amount format and the input/config error codes', async () => {
+    const server = createMcpServer();
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: 'test', version: '1.0.0' });
+    await server.connect(serverTransport);
+    await client.connect(clientTransport);
+    try {
+      const { tools } = await client.listTools();
+      const fetchTool = tools.find((tool) => tool.name === 'fetch_url');
+      const budgetTool = tools.find((tool) => tool.name === 'set_budget');
+
+      for (const code of ['invalid_url', 'invalid_max_price', 'invalid_budget', 'max_price_exceeded']) {
+        expect(fetchTool?.description).toContain(code);
+      }
+      expect(fetchTool?.description).toContain('at most 6 decimal places');
+      expect(JSON.stringify(fetchTool?.inputSchema)).toContain('at most 6 decimal places');
+      expect(budgetTool?.description).toContain('invalid_input');
+      expect(budgetTool?.description).toContain('at most 6 decimal places');
+    } finally {
+      await client.close();
+    }
   });
 });

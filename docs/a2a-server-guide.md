@@ -77,7 +77,7 @@ Every request through the A2A server produces an AP2 receipt that tracks the pay
 
 - **settled** -- Payment completed on-chain and content was delivered. The receipt includes transaction hash (`txHash`), network identifier (CAIP-2 format), payer and payee addresses, amount paid (both raw smallest-unit and human-readable), and block explorer verification URL.
 
-- **declined** -- A budget check failed before payment was attempted. The receipt includes decline reason (`budget_exceeded` or `max_price_exceeded`), which limit was hit (`per_request`, `daily`, `total`, or `max_price`), the limit value that was exceeded, and the requested amount.
+- **declined** -- A budget check failed before payment was attempted. The receipt includes decline reason (`budget_exceeded`, `max_price_exceeded`, or `invalid_budget`), which limit was hit (`per_request`, `daily`, `total`, `max_price`, or `invalid_budget` when the stored budget itself is malformed), the limit value that was exceeded, and the requested amount.
 
 Receipts are stored as append-only JSONL at `~/.paperwall/receipts.jsonl`. Each line is a self-contained JSON object, making the file easy to parse, stream, and back up.
 
@@ -101,7 +101,7 @@ Blockchain-native with direct wallet usage. The wallet IS the payment method (EV
 EVM addresses captured in receipts. On-chain verification via CAIP-2 network identifiers and block explorer URLs. Every payment is publicly verifiable on the blockchain.
 
 **Decline reasons and accountability**
-Structured decline context maps to budget violations: `budget_exceeded` (which limit: per_request, daily, total) or `max_price_exceeded`. Agents know exactly why requests fail and can adjust behavior.
+Structured decline context maps to budget violations: `budget_exceeded` (which limit: per_request, daily, total), `max_price_exceeded`, or `invalid_budget` (the stored budget is malformed, so every payment is refused). Agents know exactly why requests fail and can adjust behavior.
 
 **Agent activity tracking and risk signals**
 Receipts include request source (`a2a-rpc`, `cli`, `direct-api`), agent first-seen timestamp, and historical request count. Enables fraud detection (unusual request spikes, new agent sudden high volume) without collecting IP addresses or user agents.
@@ -253,6 +253,7 @@ PAPERWALL_WALLET_KEY=base64-32bytes   # 32-byte encryption key for wallet (recom
 PAPERWALL_ACCESS_KEYS=key1,key2       # Bearer tokens for auth (optional)
 PAPERWALL_AUTH_TTL=600                # Authorization TTL in seconds (default: 300)
 PAPERWALL_NETWORK=eip155:324705682    # Network (default: SKALE testnet)
+PAPERWALL_OPTIMISTIC=false            # Wait for on-chain settlement before returning content (default: optimistic)
 ```
 
 **Recommended approach:** Use environment-injected encryption (`PAPERWALL_WALLET_KEY`) instead of `PAPERWALL_PRIVATE_KEY` for better security (wallet encrypted at rest).
@@ -337,6 +338,7 @@ Config values are resolved with the following precedence (highest to lowest):
 | Network | `--network` | `PAPERWALL_NETWORK` | `server.json` | `eip155:324705682` |
 | Auth TTL | `--auth-ttl` | `PAPERWALL_AUTH_TTL` | `server.json` | `300` (5 minutes) |
 | Access keys | -- | `PAPERWALL_ACCESS_KEYS` (comma-separated) | `server.json` | none (open access) |
+| Optimistic settlement | -- | `PAPERWALL_OPTIMISTIC` (`false` or `0`, case-insensitive, disables it; any other value keeps it on) | -- | enabled |
 
 **Wallet encryption (for key resolution):**
 
@@ -533,7 +535,7 @@ The A2A JSON-RPC 2.0 endpoint. The supported method is `message/send`.
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
 | `url` | string | Yes | The URL to fetch |
-| `maxPrice` | string | No | Maximum USDC to pay for this request (human-readable, e.g. `"0.10"`) |
+| `maxPrice` | string | No | Maximum USDC to pay for this request (human-readable, e.g. `"0.10"`). Plain decimal with at most 6 decimal places; signs, exponents, hex, `".5"`, `"5."` and padded values fail with `invalid_max_price`. Empty or omitted means only the stored budget limits apply. |
 | `agentId` | string | No | Identifier for the calling agent (included in receipts) |
 
 The executor also accepts a text part containing a URL as a fallback, but structured `data` parts are preferred.
@@ -1340,6 +1342,8 @@ if (data?.ok) {
 | 401 on `/rpc` or `/receipts` | Access keys are configured but request has no `Authorization` header | Add `Authorization: Bearer <key>` header matching one of the configured keys |
 | `message/send` returns `"error": "url parameter is required"` | The message parts do not contain a `data` part with a `url` field | Send a `data` part with `{ "url": "https://..." }` (see request format above) |
 | Receipt shows `ap2Stage: "declined"` with `budget_exceeded` | A budget limit was hit | Check budget with `paperwall budget status` and increase limits with `budget set` |
+| Request fails with `invalid_budget` | `~/.paperwall/budget.json` is unreadable or holds a malformed limit (e.g. written by an older version); all payments are refused | Run `paperwall budget status` to see the bad key, then replace it with `paperwall budget set`. If the key is `budget.json`, the file itself cannot be parsed or is not a JSON object: repair or delete it |
+| Request fails with `invalid_max_price` or `invalid_url` | The request's `maxPrice` or `url` is malformed | Fix the request data; retrying it unchanged will not help |
 | Receipt shows `ap2Stage: "declined"` with `max_price_exceeded` | The content price exceeds the `maxPrice` in the request | Increase the `maxPrice` value in the request data, or omit it to use the per-request budget limit |
 | Content returned but no payment in response | The page was not paywalled | This is normal. Free content returns `"payment": null` with an `intent` receipt |
 | Port already in use | Another process is listening on the configured port | Use `--port` to specify a different port, or stop the conflicting process |

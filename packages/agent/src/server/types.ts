@@ -32,9 +32,19 @@ export interface SettlementContext {
   readonly payee: string;
 }
 
+const DECLINE_REASONS = ['budget_exceeded', 'max_price_exceeded', 'invalid_budget'] as const;
+
+export type DeclineReason = (typeof DECLINE_REASONS)[number];
+
+/** True for the error codes that mean the payment was refused rather than failed. */
+export function isDeclineReason(error: string): error is DeclineReason {
+  return (DECLINE_REASONS as readonly string[]).includes(error);
+}
+
 export interface DeclineContext {
-  readonly reason: 'budget_exceeded' | 'max_price_exceeded';
-  readonly limit: 'per_request' | 'daily' | 'total' | 'max_price';
+  readonly reason: DeclineReason;
+  /** The limit that refused the payment; "invalid_budget" when the stored budget itself is unusable. */
+  readonly limit: 'per_request' | 'daily' | 'total' | 'max_price' | 'invalid_budget';
   readonly limitValue: string;
   readonly requestedAmount: string | null;
 }
