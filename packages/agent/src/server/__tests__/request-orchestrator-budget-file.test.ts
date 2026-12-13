@@ -51,7 +51,8 @@ describe('orchestrateFetch with an unparseable budget.json', () => {
   });
 
   afterEach(() => {
-    process.env['HOME'] = originalHome;
+    if (originalHome === undefined) delete process.env['HOME'];
+    else process.env['HOME'] = originalHome;
     if (originalPrivateKey !== undefined) {
       process.env['PAPERWALL_PRIVATE_KEY'] = originalPrivateKey;
     } else {
