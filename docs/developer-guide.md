@@ -589,17 +589,19 @@ All packages use **Vitest**. Tests are co-located with source files (agent) or i
 - `signal.test.ts` -- Meta tag emission and removal
 - `badge.test.ts` -- Badge DOM insertion and removal
 
-**Extension tests** -- 181 tests across 17 files:
+**Extension tests** -- 579 tests across 36 files:
 
 Background tests (`packages/extension/__tests__/`):
 - `message-router.test.ts` -- All message types, auth checks, error paths
+- `message-router-history.test.ts` -- History message handlers (8 tests). Covers `GET_HISTORY_SETTINGS` default, `SET_HISTORY_RECORDING` update and non-boolean rejection, `CLEAR_HISTORY` keeping wallet, trusted sites and budget counters, clear storage failure, and rejecting the three history messages from a web page
 - `payment-flow.test.ts` -- Full payment orchestration
 - `key-manager.test.ts` -- Key generation, encryption, decryption
 - `facilitator.test.ts` -- HTTP client, URL validation, SSRF protection
 - `balance.test.ts` -- Balance fetching with caching
 - `bridge.test.ts` -- Content script bridge behavior
 - `detector.test.ts` -- Meta tag scanning and observation
-- `history.test.ts` -- Payment history storage
+- `history.test.ts` -- Payment history storage (10 tests). Covers adding, paging, status updates and the 1000-record cap
+- `history-writes.test.ts` -- Payment history write queue (18 tests). Covers concurrent writes, `clearHistory` racing pending writes, status updates on cleared records, and the history recording setting
 - `x402-compliance.test.ts` -- x402 protocol compliance
 
 Auto-pay tests (`packages/extension/__tests__/`):
@@ -613,7 +615,8 @@ Background tests (`packages/extension/src/background/__tests__/`):
 Popup tests (`packages/extension/src/popup/__tests__/`):
 - `history-cache.test.ts` -- Singleton history cache with pending-promise deduplication (6 tests). Covers first call sends GET_HISTORY, cached second call, failure returns empty array, re-fetch after clearHistoryCache(), concurrent callers share single in-flight request, sendMessage throws returns empty array
 - `settings.test.ts` -- DOM tests for the settings screen (9 tests). Covers address truncation, button rendering, export three-step flow (warning, password input, key reveal), import destructive gate (disabled button, checkbox enable, password mismatch error), about section version
-- `settings-history.test.ts` -- DOM tests for the Payment History section of Settings (28 tests). Covers section order and scope copy, switch state from `GET_HISTORY_SETTINGS` (loading, on, off, hidden on load failure), toggle success, failure and retry, clear confirmation, cancel, clear success with cache refresh, clear failure and retry, controls disabled while a request is in flight, unreachable service worker, responses without usable fields, and keyboard focus after each request
+- `settings-history.test.ts` -- DOM tests for the Payment History section of Settings (13 tests). Covers section order and scope copy, switch state from `GET_HISTORY_SETTINGS` (loading, on, off, hidden on load failure), toggle success, failure and retry, clear confirmation, cancel, clear success with cache refresh, and clear failure
+- `settings-history-edge-cases.test.ts` -- Edge cases for the same section (15 tests). Covers controls disabled while a request is in flight, unreachable service worker, responses without usable fields, and keyboard focus after each request. Both files share `helpers/settings-history-harness.ts`
 - `tab-content.test.ts` -- Tab renderer tests (9 tests). Covers clearing the content area, passing records to the History and Stats tabs, emptying them after Settings clears the history, redrawing an open History, Stats or Home tab (but not Settings or Budget) when the clear finishes, and the Home tab's "View all" link
 - `stats-aggregations.test.ts` -- Pure function tests for stats helpers (11 tests). Covers filterByDays, sumAmountFormatted, topSites, groupByMonth, groupByDay (bucket count, accumulation, window exclusion)
 - `history-full.test.ts` -- Full history screen rendering
