@@ -914,6 +914,58 @@ describe('fetchWithPayment', () => {
       expect(result.payment?.network).toBe('eip155:324705682');
     });
 
+    describe('paid retry timeout timer', () => {
+      function payment402Response(): Response {
+        return new Response('Payment Required', {
+          status: 402,
+          headers: {
+            'Content-Type': 'text/plain',
+            'PAYMENT-REQUIRED': encodePaymentRequired(PAYMENT_REQUIRED_HEADER_PAYLOAD),
+          },
+        });
+      }
+
+      function writeBudget(): void {
+        const budgetDir = path.join(tmpDir, '.paperwall');
+        fs.mkdirSync(budgetDir, { recursive: true });
+        fs.writeFileSync(path.join(budgetDir, 'budget.json'), JSON.stringify({ perRequestMax: '1.00' }));
+      }
+
+      it('is cleared when the paid retry returns 200', async () => {
+        vi.useFakeTimers();
+        try {
+          globalThis.fetch = vi.fn()
+            .mockResolvedValueOnce(payment402Response())
+            .mockResolvedValueOnce(new Response('paid', { status: 200, headers: { 'Content-Type': 'text/plain' } }));
+          writeBudget();
+
+          const result = await fetchWithPayment('https://api.example.com/paid-data', { timeout: 60_000, optimistic: false });
+
+          expect(result.ok).toBe(true);
+          expect(vi.getTimerCount()).toBe(0);
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it('is cleared when the paid retry rejects', async () => {
+        vi.useFakeTimers();
+        try {
+          globalThis.fetch = vi.fn()
+            .mockResolvedValueOnce(payment402Response())
+            .mockRejectedValueOnce(new TypeError('fetch failed'));
+          writeBudget();
+
+          const result = await fetchWithPayment('https://api.example.com/paid-data', { timeout: 60_000, optimistic: false });
+
+          expect(result.ok).toBe(false);
+          expect(vi.getTimerCount()).toBe(0);
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+    });
+
     it('should decline 402 payment when budget is exceeded', async () => {
       const fetchSpy = vi.fn().mockResolvedValueOnce(
         new Response('Payment Required', {
