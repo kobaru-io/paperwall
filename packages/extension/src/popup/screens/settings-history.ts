@@ -1,16 +1,13 @@
 import { clearHistoryCache } from '../history-cache.js';
 import { buildActionButton } from '../components/action-button.js';
 
-// ── Types ─────────────────────────────────────────────────────────
-
-export interface SettingsOptions {
-  /** Called after the service worker confirms the payment history was cleared. */
-  readonly onHistoryCleared?: () => void;
-}
-
 // ── Public API ────────────────────────────────────────────────────
 
-export function buildHistorySection(options: SettingsOptions): HTMLElement {
+/**
+ * Builds the Payment History section of the Settings tab.
+ * `onHistoryCleared` runs after the service worker confirms the clear.
+ */
+export function buildHistorySection(onHistoryCleared?: () => void): HTMLElement {
   const section = document.createElement('section');
   section.className = 'settings-history-section';
 
@@ -117,7 +114,7 @@ export function buildHistorySection(options: SettingsOptions): HTMLElement {
   clearFlow.className = 'settings-flow-container';
 
   const clearBtn = buildActionButton('Clear Payment History', 'btn-danger', () => {
-    renderClearHistoryConfirm(clearFlow, clearBtn, options);
+    renderClearHistoryConfirm(clearFlow, clearBtn, onHistoryCleared);
   });
 
   section.append(heading, intro, scope, toggleWrap, toggleStatus, toggleError, clearBtn, clearFlow);
@@ -132,7 +129,7 @@ export function buildHistorySection(options: SettingsOptions): HTMLElement {
 function renderClearHistoryConfirm(
   flowContainer: HTMLElement,
   clearBtn: HTMLButtonElement,
-  options: SettingsOptions,
+  onHistoryCleared: (() => void) | undefined,
 ): void {
   flowContainer.innerHTML = '';
 
@@ -188,7 +185,7 @@ function renderClearHistoryConfirm(
       const response = await chrome.runtime.sendMessage({ type: 'CLEAR_HISTORY' });
       if (response?.success === true) {
         clearHistoryCache();
-        options.onHistoryCleared?.();
+        onHistoryCleared?.();
         clearBtn.disabled = false;
         renderClearHistoryDone(flowContainer);
         return;

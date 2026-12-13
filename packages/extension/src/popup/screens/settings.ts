@@ -1,11 +1,14 @@
 import { renderUnlock } from './unlock.js';
 import { renderSetup } from './setup.js';
 import { buildActionButton } from '../components/action-button.js';
-import { buildHistorySection, type SettingsOptions } from './settings-history.js';
+import { buildHistorySection } from './settings-history.js';
 
 // ── Types ─────────────────────────────────────────────────────────
 
-export type { SettingsOptions } from './settings-history.js';
+export interface SettingsOptions {
+  /** Called after the service worker confirms the payment history was cleared. */
+  readonly onHistoryCleared?: () => void;
+}
 
 // ── Public API ────────────────────────────────────────────────────
 
@@ -58,7 +61,7 @@ export function renderSettings(
   actionsSection.append(exportBtn, importBtn, createNewBtn, flowContainer);
 
   // Payment history section
-  const historySection = buildHistorySection(options);
+  const historySection = buildHistorySection(options.onHistoryCleared);
 
   // About section
   const aboutSection = buildAboutSection();
