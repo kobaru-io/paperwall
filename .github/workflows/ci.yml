@@ -1,0 +1,113 @@
+# CI for the npm workspaces (sdk, extension, agent, integration tests) and the
+# website (separate lockfile).
+#
+# Security notes for a public repository:
+# - Runs on `pull_request`, never `pull_request_target`: a fork PR gets a
+#   read-only token and no secrets.
+# - The token is read-only for every job (`permissions` below).
+# - Third-party actions are pinned by commit SHA; Dependabot keeps them fresh.
+# - `npm ci --ignore-scripts`: no dependency install script runs in CI. The
+#   only one in the tree is esbuild's postinstall, which only re-checks the
+#   platform binary that npm already installs as an optional dependency.
+#
+# The ruleset on `main` requires the `ci-ok` check, which passes only when
+# every other job passed. Require that one job instead of each matrix entry,
+# so changing the matrix does not need a ruleset change.
+
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NEXT_TELEMETRY_DISABLED: "1"
+
+jobs:
+  packages:
+    name: Packages (Node ${{ matrix.node }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Build
+        run: npm run build
+
+      - name: Type check
+        run: npm run lint
+
+      - name: Unit tests
+        run: npm run test:unit
+
+      # 05-end-to-end needs a funded testnet wallet (.env.test). CI has no
+      # such credentials, so the file skips itself.
+      - name: Integration tests
+        run: npm run test:integration
+
+      - name: Lint Firefox build
+        run: npm run lint:firefox --workspace=@paperwall/extension
+
+  website:
+    name: Website
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: website
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Type check
+        run: npx tsc --noEmit
+
+      - name: Build
+        run: npm run build
+
+  ci-ok:
+    name: ci-ok
+    if: always()
+    needs: [packages, website]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: All jobs passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Job results: $RESULTS"
+          for result in $RESULTS; do
+            [ "$result" = success ] || exit 1
+          done

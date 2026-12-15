@@ -97,6 +97,8 @@ In your PR description:
 - How to test the change
 - Screenshots for UI changes (extension popup)
 
+Every PR runs the CI workflow (`.github/workflows/ci.yml`): build, type check, unit and integration tests on Node 22 and 24, the Firefox lint of the extension, and the website type check and build. The `ci-ok` check must pass before merge. A PR from a fork waits for a maintainer to approve the workflow run before CI starts.
+
 ---
 
 ## Code style
