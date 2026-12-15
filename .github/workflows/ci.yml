@@ -93,8 +93,9 @@ jobs:
       - name: Type check
         run: npx tsc --noEmit
 
-      - name: Build
-        run: npm run build
+      # next build plus the OpenNext bundle for Workers, as the deploy does.
+      - name: Build for Workers
+        run: npm run build:cf
 
   ci-ok:
     name: ci-ok

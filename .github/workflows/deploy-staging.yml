@@ -1,0 +1,50 @@
+# On push to main with a website change: deploy the website to staging.
+# All deploy logic lives in scripts/deploy.sh.
+#
+# Cloudflare: the "Kobaru Labs" account, never the Kobaru one. The token
+# (CLOUDFLARE_API_TOKEN) is a secret of the `staging` environment, which only
+# main can deploy to. The account ID is a repository variable; until it is set
+# the job is skipped, so nothing runs before the Labs account exists.
+name: Deploy staging
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'website/**'
+      - '!website/**/*.md'
+      - 'scripts/deploy.sh'
+      - '.github/workflows/deploy-staging.yml'
+  # Manual redeploy, e.g. when a queued push was superseded.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false
+
+jobs:
+  website:
+    # workflow_dispatch can target any branch; staging only deploys main.
+    if: github.ref == 'refs/heads/main' && vars.CLOUDFLARE_ACCOUNT_ID != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: staging
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+
+      - run: scripts/deploy.sh website staging
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}

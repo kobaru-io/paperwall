@@ -1,0 +1,41 @@
+#:schema node_modules/wrangler/config-schema.json
+# Runs in the "Kobaru Labs" Cloudflare account, never in the Kobaru account.
+# Deploys go through scripts/deploy.sh with --env; the top level only serves
+# local `npm run preview:cf`.
+name = "paperwall-website"
+main = "worker.ts"
+compatibility_date = "2026-12-01"
+# global_fetch_strictly_public: a fetch() to a host on the same zone goes out
+# to the internet instead of straight to the origin.
+compatibility_flags = ["nodejs_compat", "global_fetch_strictly_public"]
+
+# OpenNext copies public/ here, so public/_headers applies to static files.
+[assets]
+directory = ".open-next/assets"
+binding = "ASSETS"
+
+[observability]
+enabled = true
+
+# =============================================================================
+# Environments
+# =============================================================================
+
+# workers.dev only until paperwall.app moves to the Labs account; then a zone
+# route on staging.paperwall.app, the same way as production below.
+[env.staging]
+name = "paperwall-website-staging"
+workers_dev = true
+preview_urls = false
+
+# Zone routes on proxied placeholder records (AAAA 100::), not custom domains:
+# a custom domain replaces DNS records, which the CI token cannot edit. The
+# apex redirect to www is in worker.ts.
+[env.production]
+name = "paperwall-website-production"
+workers_dev = false
+preview_urls = false
+routes = [
+	{ pattern = "www.paperwall.app/*", zone_name = "paperwall.app" },
+	{ pattern = "paperwall.app/*", zone_name = "paperwall.app" }
+]
