@@ -56,8 +56,9 @@ export function renderSettings(
     renderDestructiveGate(flowContainer, () => {
       renderSetup(container, (newAddress: string) => {
         options.onWalletChanged?.(newAddress);
-        renderSettings(container, newAddress, options);
-      }, { replaceExisting: true });
+        // The reader may have opened another tab of the popup in the meantime
+        if (container.querySelector('#pw-setup-password')) renderSettings(container, newAddress, options);
+      }, { replaceAddress: address });
     });
   });
 
@@ -341,6 +342,7 @@ function renderImportForm(
 
     if (response.success) {
       options.onWalletChanged?.(response.address as string);
+      if (!pageContainer.contains(form)) return;
       // Re-lock: route to unlock screen
       renderUnlock(pageContainer, async () => {
         const updated = await chrome.runtime.sendMessage({ type: 'GET_WALLET_STATE' });

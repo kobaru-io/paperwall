@@ -59,5 +59,13 @@ export function createTabContentRenderer(
     }
   }
 
+  // Another view of the extension, such as the full tab, can replace the wallet
+  chrome.storage.onChanged.addListener((changes) => {
+    const wallet = changes['wallet']?.newValue as { address?: string } | undefined;
+    if (!wallet?.address || wallet.address === address) return;
+    address = wallet.address;
+    if (activeTab === 'dashboard') renderTab(activeTab);
+  });
+
   return renderTab;
 }

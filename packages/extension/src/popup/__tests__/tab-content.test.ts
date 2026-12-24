@@ -37,8 +37,14 @@ describe('createTabContentRenderer', () => {
   let content: HTMLElement;
   const records = [makeRecord()];
 
+  type ChangeListener = (changes: Record<string, { newValue?: unknown }>) => void;
+  let storageListener: ChangeListener;
+
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.stubGlobal('chrome', {
+      storage: { onChanged: { addListener: (listener: ChangeListener) => { storageListener = listener; } } },
+    });
     content = document.createElement('div');
   });
 
@@ -58,6 +64,18 @@ describe('createTabContentRenderer', () => {
 
     expect(vi.mocked(renderDashboard).mock.calls.at(-1)?.[1]).toBe('0xNEW');
     expect(vi.mocked(renderSettings).mock.calls.at(-1)?.[1]).toBe('0xNEW');
+  });
+
+  it('redraws Home when another view replaced the wallet', () => {
+    const renderTab = createTabContentRenderer(content, '0xOLD', records, vi.fn());
+    renderTab('dashboard');
+
+    storageListener({ paymentHistory: { newValue: [] } });
+    expect(renderDashboard).toHaveBeenCalledTimes(1);
+
+    storageListener({ wallet: { newValue: { address: '0xNEW' } } });
+    expect(renderDashboard).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(renderDashboard).mock.calls.at(-1)?.[1]).toBe('0xNEW');
   });
 
   it('clears the content before rendering a tab', () => {

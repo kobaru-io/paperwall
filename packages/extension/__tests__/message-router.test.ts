@@ -81,11 +81,11 @@ describe('message-router', () => {
       expect(typeof sessionData['privateKey']).toBe('string');
     });
 
-    it.each([undefined, false, 'true'])('keeps the existing wallet when replaceExisting is %j', async (replaceExisting) => {
+    it.each([undefined, true, '0xanother'])('keeps the existing wallet when replaceAddress is %j', async (replaceAddress) => {
       const first = await sendMessage({ type: 'CREATE_WALLET', password: 'test-password-123' });
       const stored = localStorageMock._getStore()['wallet'];
 
-      const second = await sendMessage({ type: 'CREATE_WALLET', password: 'other-password-123', replaceExisting });
+      const second = await sendMessage({ type: 'CREATE_WALLET', password: 'other-password-123', replaceAddress });
 
       expect(second.success).toBe(false);
       expect(localStorageMock._getStore()['wallet']).toEqual(stored);
@@ -96,12 +96,30 @@ describe('message-router', () => {
       const first = await sendMessage({ type: 'CREATE_WALLET', password: 'test-password-123' });
       const oldKey = sessionStorageMock._getStore()['privateKey'];
 
-      const second = await sendMessage({ type: 'CREATE_WALLET', password: 'other-password-123', replaceExisting: true });
+      const second = await sendMessage({ type: 'CREATE_WALLET', password: 'other-password-123', replaceAddress: first.address });
 
       expect(second.success).toBe(true);
       expect(second.address).not.toBe(first.address);
       expect((localStorageMock._getStore()['wallet'] as { address: string }).address).toBe(second.address);
       expect(sessionStorageMock._getStore()['privateKey']).not.toBe(oldKey);
+    });
+
+    it('does not carry the lockout of the old wallet over', async () => {
+      const first = await sendMessage({ type: 'CREATE_WALLET', password: 'test-password-123' });
+      sessionStorageMock._getStore()['lockedUntil'] = Date.now() + 60_000;
+      await sendMessage({ type: 'CREATE_WALLET', password: 'other-password-123', replaceAddress: first.address });
+
+      expect((await sendMessage({ type: 'EXPORT_PRIVATE_KEY', password: 'other-password-123' })).success).toBe(true);
+    });
+
+    it('does not let a running unlock bring the old key back', async () => {
+      const first = await sendMessage({ type: 'CREATE_WALLET', password: 'test-password-123' });
+      const unlock = sendMessage({ type: 'UNLOCK_WALLET', password: 'test-password-123' });
+      const replace = await sendMessage({ type: 'CREATE_WALLET', password: 'other-password-123', replaceAddress: first.address });
+      await unlock;
+
+      expect(replace.success).toBe(false);
+      expect((localStorageMock._getStore()['wallet'] as { address: string }).address).toBe(first.address);
     });
   });
 

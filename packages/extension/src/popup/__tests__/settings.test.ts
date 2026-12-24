@@ -156,10 +156,22 @@ describe('renderSettings', () => {
     await new Promise((r) => setTimeout(r, 0));
 
     expect(chrome.runtime.sendMessage).toHaveBeenCalledWith({
-      type: 'CREATE_WALLET', password: 'Str0ng-password', replaceExisting: true,
+      type: 'CREATE_WALLET', password: 'Str0ng-password', replaceAddress: '0xOLD',
     });
     expect(onWalletChanged).toHaveBeenCalledWith('0xNEW');
     expect(container.querySelector<HTMLElement>('.address-display')?.title).toBe('0xNEW');
+  });
+
+  it('does not draw Settings over another tab opened during the creation', async () => {
+    (chrome.runtime.sendMessage as any).mockResolvedValue({ success: true, address: '0xNEW' });
+    renderSettings(container, '0xOLD');
+    openGate('Create New Wallet');
+    fill(['Str0ng-password', 'Str0ng-password']);
+    Array.from(container.querySelectorAll('button')).find((b) => b.textContent === 'Create Wallet')?.click();
+    container.textContent = 'Home';
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(container.textContent).toBe('Home');
   });
 
   it('reports the address of an imported wallet', async () => {
