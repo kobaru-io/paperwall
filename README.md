@@ -173,20 +173,20 @@ Add this script tag to any page you want to paywall:
 
 ```html
 <!-- Multi-network (recommended): accept payment on whichever network the reader has funds -->
-<script src="https://paperwall.app/publisher-sdk.js"
+<script src="https://www.paperwall.app/publisher-sdk.js"
   data-facilitator-url="https://gateway.kobaru.io"
   data-pay-to="YOUR_EVM_ADDRESS"
   data-price="10000"
   data-accepts='[
-    {"network":"eip155:324705682","token":"0x2e08028E3C4c2356572E096d8EF835cD5C6030bD"},
-    {"network":"eip155:84532","token":"0x036CbD53842c5426634e7929541eC2318f3dCF7e"},
-    {"network":"eip155:1187947933","token":"0x2e08028E3C4c2356572E096d8EF835cD5C6030bD"},
-    {"network":"eip155:8453","token":"0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"}
+    {"network":"eip155:324705682"},
+    {"network":"eip155:84532"},
+    {"network":"eip155:1187947933"},
+    {"network":"eip155:8453"}
   ]'
 ></script>
 
 <!-- Single-network (backwards-compatible): SKALE Testnet only -->
-<script src="https://paperwall.app/publisher-sdk.js"
+<script src="https://www.paperwall.app/publisher-sdk.js"
   data-facilitator-url="https://gateway.kobaru.io"
   data-pay-to="YOUR_EVM_ADDRESS"
   data-price="10000"

@@ -398,7 +398,7 @@ Optimistic settlement includes safety mechanisms:
 Publishers who need confirmed settlement before content delivery can set `data-optimistic="false"`:
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/@paperwall/sdk/dist/index.iife.js"
+<script src="https://cdn.jsdelivr.net/npm/@kobaru/paperwall-sdk/dist/index.iife.js"
   data-optimistic="false"
   ...other attributes...
 ></script>

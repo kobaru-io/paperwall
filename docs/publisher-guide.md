@@ -56,7 +56,7 @@ You can accept payments on a single network (the simplest setup) or on multiple 
 Copy this code and paste it just before the closing `</body>` tag on any page you want to paywall:
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/@paperwall/sdk/dist/index.iife.js"
+<script src="https://cdn.jsdelivr.net/npm/@kobaru/paperwall-sdk/dist/index.iife.js"
   data-facilitator-url="https://gateway.kobaru.io"
   data-pay-to="YOUR_WALLET_ADDRESS"
   data-price="10000"
@@ -99,7 +99,7 @@ For details on client vs server mode and choosing the right trust level for your
 If you want to give readers a choice of networks, use `data-accepts` instead of `data-network`. This attribute takes a JSON array listing the networks you accept:
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/@paperwall/sdk/dist/index.iife.js"
+<script src="https://cdn.jsdelivr.net/npm/@kobaru/paperwall-sdk/dist/index.iife.js"
   data-facilitator-url="https://gateway.kobaru.io"
   data-pay-to="YOUR_WALLET_ADDRESS"
   data-price="10000"
@@ -181,7 +181,7 @@ Here is a minimal HTML page with Paperwall integrated:
   <p>This is premium content powered by Paperwall micropayments...</p>
 
   <!-- Paperwall SDK: loads last, right before </body> -->
-  <script src="https://cdn.jsdelivr.net/npm/@paperwall/sdk/dist/index.iife.js"
+  <script src="https://cdn.jsdelivr.net/npm/@kobaru/paperwall-sdk/dist/index.iife.js"
     data-facilitator-url="https://gateway.kobaru.io"
     data-pay-to="0x1234567890abcdef1234567890abcdef12345678"
     data-price="10000"
@@ -209,7 +209,7 @@ This example accepts payments on both SKALE Mainnet and Base Mainnet, giving rea
   <p>This is premium content powered by Paperwall micropayments...</p>
 
   <!-- Paperwall SDK: accepts payments on multiple networks -->
-  <script src="https://cdn.jsdelivr.net/npm/@paperwall/sdk/dist/index.iife.js"
+  <script src="https://cdn.jsdelivr.net/npm/@kobaru/paperwall-sdk/dist/index.iife.js"
     data-facilitator-url="https://gateway.kobaru.io"
     data-pay-to="0x1234567890abcdef1234567890abcdef12345678"
     data-price="10000"
@@ -227,7 +227,7 @@ This example accepts payments on both SKALE Mainnet and Base Mainnet, giving rea
 If you need more control, you can initialize Paperwall with JavaScript instead of data attributes. This lets you react to payment events -- for example, hiding ads after a successful payment.
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/@paperwall/sdk/dist/index.iife.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@kobaru/paperwall-sdk/dist/index.iife.js"></script>
 <script>
   Paperwall.init({
     facilitatorUrl: 'https://gateway.kobaru.io',
@@ -260,7 +260,7 @@ If you need more control, you can initialize Paperwall with JavaScript instead o
 **Multi-network example** using the `accepts` array:
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/@paperwall/sdk/dist/index.iife.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@kobaru/paperwall-sdk/dist/index.iife.js"></script>
 <script>
   Paperwall.init({
     facilitatorUrl: 'https://gateway.kobaru.io',
@@ -495,7 +495,7 @@ Paperwall serves publishers at different trust levels. A $0.01 page view has dif
 1. Add `data-mode="server"` and `data-payment-url` to your script tag:
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/@paperwall/sdk/dist/index.iife.js"
+<script src="https://cdn.jsdelivr.net/npm/@kobaru/paperwall-sdk/dist/index.iife.js"
   data-facilitator-url="https://gateway.kobaru.io"
   data-pay-to="0x1234567890abcdef1234567890abcdef12345678"
   data-price="50000"
@@ -508,7 +508,7 @@ Paperwall serves publishers at different trust levels. A $0.01 page view has dif
 Or with multiple networks:
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/@paperwall/sdk/dist/index.iife.js"
+<script src="https://cdn.jsdelivr.net/npm/@kobaru/paperwall-sdk/dist/index.iife.js"
   data-facilitator-url="https://gateway.kobaru.io"
   data-pay-to="0x1234567890abcdef1234567890abcdef12345678"
   data-price="50000"
