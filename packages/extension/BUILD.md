@@ -15,10 +15,10 @@ This document provides reproducible build instructions for AMO (addons.mozilla.o
 Run from the **repository root** (`paperwall/`, or the folder where you unzipped `paperwall-source.zip`):
 
 ```bash
-npm install
+npm ci
 ```
 
-The source zip contains only the extension workspace plus the monorepo's root `package.json` and `package-lock.json`, so `npm ci` rejects the lockfile (it lists workspaces that are not in the zip). `npm install` uses the lockfile as a starting point but may re-resolve some dependencies, so the build is functionally reproducible, not guaranteed byte-for-byte. Inside the zip, `npm install` also downloads the published agent CLI `@kobaru/paperwall` from npm, because it is a root dependency; it is not part of the extension bundle.
+The source zip contains the extension workspace, the monorepo's root `package.json` and `package-lock.json`, and only the `package.json` of the other workspaces. Those are not part of the extension; `npm ci` needs them to accept the lockfile. Every dependency is installed at its locked version, and CI checks that the zip rebuilds `dist-firefox/` with no differences.
 
 ### 2. Build the extension
 

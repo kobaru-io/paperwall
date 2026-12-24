@@ -2,7 +2,7 @@
 
 A tag `extension@<version>` on `main` starts the [release workflow](../.github/workflows/release-extension.yml). It builds and checks the extension, waits for the maintainer's approval, submits the version to the Chrome Web Store and Firefox Add-ons, and creates a GitHub release with the packages.
 
-Microsoft Edge has no separate listing: Edge users install from the Chrome Web Store.
+The workflow does not submit to Microsoft Edge Add-ons. Edge users can install from the Chrome Web Store.
 
 ---
 
@@ -20,7 +20,9 @@ Microsoft Edge has no separate listing: Edge users install from the Chrome Web S
 3. When the **Build** job passes, approve the `extension-stores` deployment in the workflow run. One approval covers both stores.
 4. Follow the reviews in the [Chrome developer dashboard](https://chrome.google.com/webstore/devconsole) and the [Firefox developer hub](https://addons.mozilla.org/developers/). Each store publishes the version on its own when its review passes.
 
-To try a build before a release, download the `extension` artifact from any CI run, unzip `paperwall-chrome.zip` and load the folder in `chrome://extensions`.
+To replace a version that still waits for approval, reject its deployment first: the next tag queues behind it.
+
+To try a build before a release, download the `extension` artifact from a CI run of `main` or of a pull request you reviewed, unzip `paperwall-chrome.zip` and load the folder in `chrome://extensions`. Use a separate browser profile and a test wallet.
 
 ### When a store job fails
 
@@ -30,7 +32,13 @@ Use **Re-run failed jobs** in the workflow run, so the store that worked is not 
 |---------|------------|
 | Chrome: another version is waiting | Wait for that review or cancel it in the dashboard, then re-run |
 | Chrome: HTTP 400 on publish | Read the response in the log. The dashboard often needs an answer first, such as the reason for a new permission |
-| Firefox: the version was created but the source upload failed | Upload `paperwall-source.zip` to that version in the developer hub. A re-run fails because the version exists |
+| Firefox: the version was created but the job failed after that | A re-run fails because the version exists. Upload `paperwall-source.zip` to that version in the developer hub, then create the GitHub release by hand (below) |
+
+```bash
+gh run download <run-id> --name extension --dir release
+gh release create extension@0.5.0 release/paperwall-chrome.zip release/paperwall-source.zip \
+  --verify-tag --title "Extension 0.5.0" --generate-notes
+```
 
 ---
 
@@ -63,7 +71,7 @@ gcloud iam workload-identity-pools providers create-oidc github \
   --workload-identity-pool=paperwall-release \
   --issuer-uri=https://token.actions.githubusercontent.com \
   --attribute-mapping='google.subject=assertion.sub,attribute.repository_id=assertion.repository_id' \
-  --attribute-condition="assertion.repository_id == '$REPO_ID' && assertion.environment == 'extension-stores'"
+  --attribute-condition="assertion.repository_id == '$REPO_ID' && assertion.environment == 'extension-stores' && assertion.ref.startsWith('refs/tags/extension@')"
 
 gcloud iam service-accounts add-iam-policy-binding \
   "chrome-web-store@$PROJECT_ID.iam.gserviceaccount.com" \
@@ -71,7 +79,7 @@ gcloud iam service-accounts add-iam-policy-binding \
   --member="principalSet://iam.googleapis.com/projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/paperwall-release/attribute.repository_id/$REPO_ID"
 ```
 
-The attribute condition is what keeps other workflows out: only a job that passed the `extension-stores` approval gets a token.
+The attribute condition is what keeps other workflows out: only a job of this repository that passed the `extension-stores` approval, on an `extension@*` tag, gets a token. The `release tags` ruleset lets only administrators create those tags.
 
 Then, in the Chrome developer dashboard, open **Account**, add the service account email and copy the publisher ID. A publisher accepts one service account.
 

@@ -10,7 +10,7 @@ trap 'rm -rf "$WORK_DIR"' EXIT
 
 unzip -q "$EXT_DIR/releases/paperwall-source.zip" -d "$WORK_DIR"
 cd "$WORK_DIR"
-npm install --ignore-scripts --no-audit --no-fund
+npm ci --ignore-scripts --no-audit --no-fund
 npm run build --workspace=@paperwall/extension
 
 diff -r packages/extension/dist-firefox "$EXT_DIR/dist-firefox"

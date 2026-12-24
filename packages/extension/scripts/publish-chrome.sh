@@ -26,13 +26,14 @@ fail() {
   exit 1
 }
 
-# request <method> <url> [curl args...]: prints the body, fails on HTTP errors.
+# request <method> <url> [curl args...]: prints the body, fails on HTTP errors
+# and on interrupted responses.
 request() {
   local method="$1" url="$2" response status
   shift 2
   # The token goes through stdin so it never shows up in the process list.
   response="$(curl -sS --max-time 300 -X "$method" -w '\n%{http_code}' \
-    -H @- "$@" "$url" <<<"Authorization: Bearer $CWS_ACCESS_TOKEN")"
+    -H @- "$@" "$url" <<<"Authorization: Bearer $CWS_ACCESS_TOKEN")" || return 1
   status="${response##*$'\n'}"
   response="${response%$'\n'*}"
   if [[ "$status" != 2* ]]; then
@@ -56,6 +57,9 @@ revision_has_version() {
 # -- Current state ---
 
 status="$(fetch_status)"
+# An empty answer must not read as "nothing submitted".
+jq -e 'type == "object"' <<<"$status" >/dev/null ||
+  fail "Unreadable status response: ${status:-empty}"
 submitted_state="$(jq -r '.submittedItemRevisionStatus.state // empty' <<<"$status")"
 
 if revision_has_version "$status" publishedItemRevisionStatus; then
@@ -66,6 +70,8 @@ fi
 if [[ "$submitted_state" == PENDING_REVIEW || "$submitted_state" == STAGED ]]; then
   if revision_has_version "$status" submittedItemRevisionStatus; then
     echo "Version $VERSION is already submitted ($submitted_state)."
+    [[ "$submitted_state" != STAGED ]] ||
+      echo "::warning::Version $VERSION is approved but staged. Publish it in the developer dashboard."
     exit 0
   fi
   fail "Another version is waiting on the Chrome Web Store ($submitted_state). Wait for it or cancel it in the developer dashboard, then run this job again."

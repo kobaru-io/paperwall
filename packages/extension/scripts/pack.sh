@@ -20,7 +20,8 @@ rm -f "$RELEASES_DIR/paperwall-firefox.xpi"
 (cd "$EXT_DIR/dist-firefox" && zip -r "$RELEASES_DIR/paperwall-firefox.xpi" .)
 echo "  → releases/paperwall-firefox.xpi"
 
-# AMO source zip
+# AMO source zip. The other workspaces' package.json files are there so that
+# `npm ci` accepts the lockfile and installs only the versions pinned in it.
 echo "Packaging source..."
 rm -f "$RELEASES_DIR/paperwall-source.zip"
 (cd "$REPO_DIR" && zip -r "$RELEASES_DIR/paperwall-source.zip" \
@@ -32,9 +33,13 @@ rm -f "$RELEASES_DIR/paperwall-source.zip"
   packages/extension/package.json \
   packages/extension/tsconfig.json \
   packages/extension/BUILD.md \
+  packages/sdk/package.json \
+  packages/agent/package.json \
+  test/integration/package.json \
   package.json \
   package-lock.json \
   --exclude "*/node_modules/*" \
+  --exclude "*/publish-chrome.test.ts" \
   --exclude "*/.git/*")
 echo "  → releases/paperwall-source.zip"
 

@@ -173,7 +173,6 @@ jobs:
             --no-config-discovery \
             --channel listed \
             --source-dir firefox \
-            --artifacts-dir signed \
             --amo-metadata amo-metadata.json \
             --upload-source-code release/paperwall-source.zip \
             --approval-timeout 0
@@ -181,8 +180,12 @@ jobs:
   github-release:
     name: GitHub release
     needs: [build, chrome, firefox]
-    # Runs when a store job was skipped, not when one failed or was rejected.
-    if: ${{ !cancelled() && !failure() }}
+    # Runs when a store job was skipped, not when one failed, was rejected or
+    # timed out (a timeout counts as cancelled, which failure() does not cover).
+    if: >-
+      ${{ !cancelled() && needs.build.result == 'success'
+      && contains(fromJSON('["success", "skipped"]'), needs.chrome.result)
+      && contains(fromJSON('["success", "skipped"]'), needs.firefox.result) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -206,8 +209,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           VERSION: ${{ needs.build.outputs.version }}
+        # The .xpi stays out: it is unsigned, so Firefox refuses to install it.
+        # Other packages share these releases, so notes start at the previous
+        # extension release instead of the latest one.
         run: |
-          gh release create "$GITHUB_REF_NAME" release/* \
-            --verify-tag \
-            --title "Extension $VERSION" \
-            --generate-notes
+          args=(--verify-tag --title "Extension $VERSION" --generate-notes)
+          previous="$(gh release list --limit 200 --json tagName \
+            --jq '[.[].tagName | select(startswith("extension@"))][0] // empty')"
+          [ -z "$previous" ] || args+=(--notes-start-tag "$previous")
+          gh release create "$GITHUB_REF_NAME" "${args[@]}" \
+            release/paperwall-chrome.zip release/paperwall-source.zip
