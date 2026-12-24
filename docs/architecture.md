@@ -308,7 +308,7 @@ The popup is a vanilla TypeScript application with no framework. It programmatic
 - **Onboarding** -- first-run spending limits setup after wallet creation. Sets daily limit, monthly limit, and default per-site budget.
 - **Unlock** -- password input with brute-force counter display.
 - **Dashboard** -- balance with refresh, truncated address with copy, recent payments, current page status.
-- **Payment** -- site origin, price, network name, three-option prompt (Pay & Auto-approve, Pay once, Reject + Block this site), processing state. Shows alert banner when auto-pay is paused for a trusted site.
+- **Payment** -- site origin, price, network name, prompt (Pay & Auto-approve, Pay once, Reject + Block this site), processing state. Shows alert banner when auto-pay is paused for a trusted site. When a spending limit was reached, Change limits replaces Pay & Auto-approve.
 - **Budget** -- third tab. Daily/monthly progress bars, trusted sites list with per-site budget editing, denylist management, global limit configuration.
 
 ### Message flow
@@ -349,8 +349,8 @@ sequenceDiagram
   "manifest_version": 3,
   "name": "Paperwall",
   "version": "0.1.0",
-  "permissions": ["storage", "activeTab"],
-  "host_permissions": ["<all_urls>"],
+  "permissions": ["storage"],
+  "host_permissions": ["https://gateway.kobaru.io/*", "https://*.skalenodes.com/*", "https://sepolia.base.org/*", "https://mainnet.base.org/*"],
   "background": {
     "service_worker": "background.js",
     "type": "module"
@@ -374,8 +374,8 @@ sequenceDiagram
 | Permission | Why needed |
 |-----------|-----------|
 | `storage` | Persist encrypted wallet and payment history in `chrome.storage.local`; store decrypted key in `chrome.storage.session` |
-| `activeTab` | Query the active tab to determine page state for the popup |
-| `<all_urls>` (host permission) | Content script runs on all pages to detect Paperwall meta tags; service worker fetches SKALE RPC and facilitator endpoints |
+| Host permissions | Service worker calls the default facilitator and the SKALE and Base RPC servers |
+| `<all_urls>` (content script) | Any site can support Paperwall, so the content script looks for its meta tag on every page |
 
 ---
 

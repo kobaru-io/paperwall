@@ -209,10 +209,13 @@ A **TEST** badge appears in the payment history next to transactions that were s
 
 ### Does Paperwall track what I read?
 
-**No.** Paperwall does not collect, store, or sell your browsing data.
+**No.** Paperwall has no accounts, analytics or tracking, and it does not sell your data. It only looks at pages for the Paperwall payment tag.
 
-The only data stored:
+To make a payment, the extension sends the page address, your wallet address and the signed payment to the payment service. To read your balance, it sends your wallet address to SKALE and Base network servers.
+
+Data that is stored:
 - Your wallet address and encrypted private key (locally, on your device)
+- Your auto-pay limits, trusted sites and blocked sites (locally, on your device)
 - Your payment history (locally, on your device; you can stop recording it or clear it in Settings)
 - Transaction records (on SKALE blockchain, public but pseudonymous)
 
@@ -267,7 +270,7 @@ You can also edit the budget for individual trusted sites by clicking on them in
 
 ### What happens when my budget runs out?
 
-Paperwall pauses auto-pay for the rest of the budget period. You will still see a payment prompt with an alert banner explaining why auto-pay is paused (for example, "Daily budget exceeded"). You can choose to pay manually or wait until the budget resets.
+Paperwall pauses auto-pay for the rest of the budget period. You will still see a payment prompt with an alert banner explaining that a spending limit was reached. You can pay once, click **"Change limits"** to raise the limit, or wait until the budget resets.
 
 Daily budgets reset after 24 hours. Monthly budgets reset at the start of each calendar month (UTC).
 

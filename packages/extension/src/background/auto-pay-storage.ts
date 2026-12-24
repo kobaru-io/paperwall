@@ -140,7 +140,9 @@ export async function loadRules(): Promise<AutoPayRules> {
 
 /**
  * Adds a site to the trusted list with the given max amount.
- * Uses default site budget if none provided. Removes from denylist if present.
+ * A new site gets the default budget if none is provided; a site already trusted
+ * keeps its budget, what it has spent and a higher max amount. Removes from
+ * denylist if present.
  */
 export function trustSite(
   origin: string,
@@ -152,13 +154,16 @@ export function trustSite(
 
     const rules = await readRaw();
     const now = Date.now();
+    const existing = rules.sites[normalized];
     const site: SiteRule = {
       origin: normalized,
-      maxAmountRaw,
-      monthlyBudgetRaw: monthlyBudgetRaw ?? rules.defaultSiteBudgetRaw,
-      monthlySpentRaw: '0',
-      monthlyPeriodStart: now,
-      createdAt: now,
+      maxAmountRaw: existing && BigInt(existing.maxAmountRaw) > BigInt(maxAmountRaw)
+        ? existing.maxAmountRaw
+        : maxAmountRaw,
+      monthlyBudgetRaw: monthlyBudgetRaw ?? existing?.monthlyBudgetRaw ?? rules.defaultSiteBudgetRaw,
+      monthlySpentRaw: existing?.monthlySpentRaw ?? '0',
+      monthlyPeriodStart: existing?.monthlyPeriodStart ?? now,
+      createdAt: existing?.createdAt ?? now,
     };
     const sites = { ...rules.sites, [normalized]: site };
     const denylist = rules.denylist.filter((o) => o !== normalized);

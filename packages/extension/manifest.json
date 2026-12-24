@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
   "name": "Paperwall",
-  "version": "0.4.0",
-  "description": "Micropayment wallet for ad-free web browsing",
-  "permissions": ["storage", "activeTab"],
+  "version": "0.5.0",
+  "description": "Micropayment wallet: pay websites a few cents in USDC, once or with auto-pay limits you control",
+  "permissions": ["storage"],
   "host_permissions": [
     "https://gateway.kobaru.io/*",
     "https://*.skalenodes.com/*",
@@ -42,7 +42,7 @@
       "id": "paperwall@kobaru.io",
       "strict_min_version": "140.0",
       "data_collection_permissions": {
-        "required": ["none"],
+        "required": ["browsingActivity", "financialAndPaymentInfo"],
         "optional": []
       }
     },

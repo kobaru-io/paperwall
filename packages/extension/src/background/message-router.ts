@@ -4,6 +4,7 @@ import {
   decryptKey,
 } from './key-manager.js';
 import { fetchBalance, fetchBalances } from './balance.js';
+import { evaluateRules } from './auto-pay-rules.js';
 import { selectNetwork, type AcceptEntry, type ResolvedPaymentOption } from './network-selector.js';
 import {
   getSupported,
@@ -465,11 +466,6 @@ async function handlePageHasPaperwall(
     return { success: true };
   }
 
-  // For prompt actions, store the reason for popup context
-  if (decision.reason) {
-    await updateActivePage(tabId, state, { autoPayReason: decision.reason });
-  }
-
   // ── Affordability check for badge color ────────────────────────
   const sessionData = await chrome.storage.session.get('privateKey');
   if (sessionData['privateKey']) {
@@ -533,6 +529,15 @@ async function handleGetPageState(
     return { success: true, detected: false };
   }
 
+  // Checked again here: the wallet, the limits or the blocked sites may have
+  // changed since the page was detected
+  const decision = await evaluateRules(pageState.origin, pageState.price);
+  if (decision.action === 'block') {
+    await removeActivePage(tabId);
+    setBadge(tabId, '', BADGE_COLORS.detected);
+    return { success: true, detected: false };
+  }
+
   const payment = await getPagePayment(tabId, pageState);
 
   // Pick the network now, so the popup shows the one that would be charged
@@ -569,7 +574,7 @@ async function handleGetPageState(
     network,
     mode: pageState.mode,
     facilitatorUrl: pageState.facilitatorUrl,
-    autoPayReason: pageState.autoPayReason,
+    autoPayReason: decision.reason,
   };
 }
 

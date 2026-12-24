@@ -51,23 +51,25 @@ function makePageState(overrides: Record<string, unknown> = {}) {
 describe('renderPaymentPrompt', () => {
   let container: HTMLElement;
   let onComplete: ReturnType<typeof vi.fn>;
+  let onChangeLimits: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
     document.body.innerHTML = '';
     container = createContainer();
     onComplete = vi.fn();
+    onChangeLimits = vi.fn();
     vi.clearAllMocks();
     vi.mocked(chrome.tabs.query).mockResolvedValue([{ id: 1 }] as chrome.tabs.Tab[]);
   });
 
   it('warns when an earlier payment may still go through', () => {
-    renderPaymentPrompt(container, makePageState({ paymentUnknown: true }), onComplete);
+    renderPaymentPrompt(container, makePageState({ paymentUnknown: true }), onComplete, onChangeLimits);
     expect(container.querySelector('.payment-alert')?.textContent).toContain('may still go through');
   });
 
   it('sends back what the reader saw when approving', async () => {
     vi.mocked(chrome.runtime.sendMessage).mockResolvedValueOnce({ success: false, error: 'x' } as never);
-    renderPaymentPrompt(container, makePageState({ pageId: 'doc-1', url: 'https://example.com/a' }), onComplete);
+    renderPaymentPrompt(container, makePageState({ pageId: 'doc-1', url: 'https://example.com/a' }), onComplete, onChangeLimits);
     Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('once'))?.click();
     await new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -78,7 +80,7 @@ describe('renderPaymentPrompt', () => {
 
   describe('3-button rendering', () => {
     it('renders auto-approve, pay once, reject, and block buttons', () => {
-      renderPaymentPrompt(container, makePageState(), onComplete);
+      renderPaymentPrompt(container, makePageState(), onComplete, onChangeLimits);
 
       const buttons = container.querySelectorAll('button');
       const texts = Array.from(buttons).map((b) => b.textContent);
@@ -90,14 +92,14 @@ describe('renderPaymentPrompt', () => {
     });
 
     it('renders in vertical stack layout', () => {
-      renderPaymentPrompt(container, makePageState(), onComplete);
+      renderPaymentPrompt(container, makePageState(), onComplete, onChangeLimits);
 
       const stack = container.querySelector('.payment-buttons-stack');
       expect(stack).not.toBeNull();
     });
 
     it('displays site origin and formatted price', () => {
-      renderPaymentPrompt(container, makePageState(), onComplete);
+      renderPaymentPrompt(container, makePageState(), onComplete, onChangeLimits);
 
       expect(container.textContent).toContain('https://example.com');
       expect(container.textContent).toContain('$0.01 USDC');
@@ -111,7 +113,7 @@ describe('renderPaymentPrompt', () => {
         .mockResolvedValueOnce({ success: true }) // AUTO_PAY_TRUST_SITE
         .mockResolvedValueOnce({ success: true, rules: { explainerDismissed: true } }); // GET_AUTO_PAY_RULES
 
-      renderPaymentPrompt(container, makePageState(), onComplete);
+      renderPaymentPrompt(container, makePageState(), onComplete, onChangeLimits);
 
       const autoApproveBtn = container.querySelector('.btn-primary') as HTMLButtonElement;
       autoApproveBtn.click();
@@ -140,7 +142,7 @@ describe('renderPaymentPrompt', () => {
       vi.mocked(chrome.runtime.sendMessage)
         .mockResolvedValueOnce({ success: true, transaction: '0xabc' });
 
-      renderPaymentPrompt(container, makePageState(), onComplete);
+      renderPaymentPrompt(container, makePageState(), onComplete, onChangeLimits);
 
       const payOnceBtn = container.querySelector('.btn-secondary') as HTMLButtonElement;
       payOnceBtn.click();
@@ -160,7 +162,7 @@ describe('renderPaymentPrompt', () => {
 
   describe('block flow with confirmation', () => {
     it('shows confirmation dialog when block is clicked', () => {
-      renderPaymentPrompt(container, makePageState(), onComplete);
+      renderPaymentPrompt(container, makePageState(), onComplete, onChangeLimits);
 
       const blockLink = container.querySelector('.btn-link--danger') as HTMLButtonElement;
       blockLink.click();
@@ -173,7 +175,7 @@ describe('renderPaymentPrompt', () => {
     it('sends ADD_DENYLIST and calls onComplete on confirm', async () => {
       vi.mocked(chrome.runtime.sendMessage).mockResolvedValue({ success: true });
 
-      renderPaymentPrompt(container, makePageState(), onComplete);
+      renderPaymentPrompt(container, makePageState(), onComplete, onChangeLimits);
 
       // Click block link
       const blockLink = container.querySelector('.btn-link--danger') as HTMLButtonElement;
@@ -198,7 +200,7 @@ describe('renderPaymentPrompt', () => {
     });
 
     it('hides confirmation on cancel', () => {
-      renderPaymentPrompt(container, makePageState(), onComplete);
+      renderPaymentPrompt(container, makePageState(), onComplete, onChangeLimits);
 
       const blockLink = container.querySelector('.btn-link--danger') as HTMLButtonElement;
       blockLink.click();
@@ -217,6 +219,7 @@ describe('renderPaymentPrompt', () => {
         container,
         makePageState({ autoPayReason: 'Site monthly budget exceeded' }),
         onComplete,
+        onChangeLimits,
       );
 
       const alert = container.querySelector('.payment-alert');
@@ -224,15 +227,21 @@ describe('renderPaymentPrompt', () => {
       expect(alert!.textContent).toContain('spending limit');
     });
 
-    it('shows "Increase Budget" button text', () => {
+    it('offers a single payment or the limits, since approving the site raises no limit', () => {
       renderPaymentPrompt(
         container,
         makePageState({ autoPayReason: 'Global daily budget exceeded' }),
         onComplete,
+        onChangeLimits,
       );
 
-      const primary = container.querySelector('.btn-primary') as HTMLButtonElement;
-      expect(primary.textContent).toContain('Increase Budget');
+      const buttons = [...container.querySelectorAll<HTMLButtonElement>('.payment-buttons-stack > .btn')];
+      expect(buttons.map((b) => b.textContent)).toEqual(['Pay $0.01 once', 'Change limits']);
+      expect(document.activeElement).toBe(buttons[0]);
+
+      buttons[1]!.click();
+      expect(onChangeLimits).toHaveBeenCalledOnce();
+      expect(onComplete).not.toHaveBeenCalled();
     });
   });
 
@@ -242,6 +251,7 @@ describe('renderPaymentPrompt', () => {
         container,
         makePageState({ autoPayReason: 'Price exceeds max amount (50000)' }),
         onComplete,
+        onChangeLimits,
       );
 
       const alert = container.querySelector('.payment-alert');
@@ -254,6 +264,7 @@ describe('renderPaymentPrompt', () => {
         container,
         makePageState({ autoPayReason: 'Price exceeds max amount (50000)' }),
         onComplete,
+        onChangeLimits,
       );
 
       const primary = container.querySelector('.btn-primary') as HTMLButtonElement;
@@ -271,7 +282,7 @@ describe('renderPaymentPrompt', () => {
           rules: { explainerDismissed: false },
         }); // GET_AUTO_PAY_RULES
 
-      renderPaymentPrompt(container, makePageState(), onComplete);
+      renderPaymentPrompt(container, makePageState(), onComplete, onChangeLimits);
 
       const autoApproveBtn = container.querySelector('.btn-primary') as HTMLButtonElement;
       autoApproveBtn.click();
@@ -291,7 +302,7 @@ describe('renderPaymentPrompt', () => {
           rules: { explainerDismissed: true },
         });
 
-      renderPaymentPrompt(container, makePageState(), onComplete);
+      renderPaymentPrompt(container, makePageState(), onComplete, onChangeLimits);
 
       const autoApproveBtn = container.querySelector('.btn-primary') as HTMLButtonElement;
       autoApproveBtn.click();
@@ -310,7 +321,7 @@ describe('renderPaymentPrompt', () => {
       // Never resolve to keep buttons disabled
       vi.mocked(chrome.runtime.sendMessage).mockReturnValue(new Promise(() => {}));
 
-      renderPaymentPrompt(container, makePageState(), onComplete);
+      renderPaymentPrompt(container, makePageState(), onComplete, onChangeLimits);
 
       const autoApproveBtn = container.querySelector('.btn-primary') as HTMLButtonElement;
       autoApproveBtn.click();
@@ -326,7 +337,7 @@ describe('renderPaymentPrompt', () => {
 
   describe('reject', () => {
     it('calls onComplete on reject', () => {
-      renderPaymentPrompt(container, makePageState(), onComplete);
+      renderPaymentPrompt(container, makePageState(), onComplete, onChangeLimits);
 
       const rejectLink = container.querySelector('.btn-link:not(.btn-link--danger)') as HTMLButtonElement;
       rejectLink.click();

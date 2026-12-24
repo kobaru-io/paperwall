@@ -96,6 +96,19 @@ export async function checkAutoPayEligibility(
     return { action: 'block', reason: 'rate-limited' };
   }
 
+  return evaluateRules(normalizedOrigin, priceRaw);
+}
+
+/**
+ * Steps 2 to 10 for a page that was already detected. Does not count toward
+ * the rate limit, so the popup can ask each time it opens.
+ */
+export async function evaluateRules(
+  origin: string,
+  priceRaw: string,
+): Promise<AutoPayDecision> {
+  const normalizedOrigin = normalizeOrigin(origin);
+
   let price: bigint;
   try {
     price = BigInt(priceRaw);

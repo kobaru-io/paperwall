@@ -154,7 +154,7 @@ You have three options:
 - **"Pay once"** (secondary button) -- Pay this one time only. You will be prompted again on your next visit.
 - **"Reject"** -- Don't pay. You won't be charged. If you also click **"Block this site"**, Paperwall will never ask you about this site again (you can unblock it later in the Budget tab).
 
-If auto-pay is paused for a site you previously trusted (for example, because your daily budget ran out or the price increased), you will see an alert banner at the top of the payment prompt explaining why. You can still choose to pay manually.
+If auto-pay is paused for a site you previously trusted (for example, because your daily budget ran out or the price increased), you will see an alert banner at the top of the payment prompt explaining why. When a spending limit was reached, the prompt offers **"Pay once"** and **"Change limits"**, which opens the Budget tab.
 
 ### After payment
 
@@ -203,7 +203,7 @@ The Stats tab shows your spending patterns over time.
 
 The Budget tab lets you manage your auto-pay spending limits and control which sites can auto-pay.
 
-At the top, you see two **progress bars** showing how much of your daily and monthly budgets you have used. These update in real time as you make payments.
+At the top, you see two **progress bars** showing how much of your daily and monthly budgets auto-pay has used. Payments you approve yourself do not count.
 
 Below the progress bars:
 

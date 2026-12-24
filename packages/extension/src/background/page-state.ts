@@ -49,7 +49,6 @@ export interface ActivePageState extends PageIdentity {
   readonly network: string;
   readonly mode: string;
   readonly siteKey?: string;
-  readonly autoPayReason?: string;
   readonly signal: {
     readonly x402Version: number;
     readonly resource: { readonly url: string; readonly mimeType?: string };

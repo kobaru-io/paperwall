@@ -1,5 +1,5 @@
 // ── Payment Prompt Screen ────────────────────────────────────────
-// Displays 3-option payment prompt: Pay & Auto-approve, Pay once, Reject/Block.
+// Displays the payment prompt: Pay & Auto-approve, Pay once, Reject/Block.
 // Context-aware variants for budget-exceeded and price-increased cases.
 
 import { formatUsdcFromString } from '../../shared/format.js';
@@ -22,6 +22,7 @@ export function renderPaymentPrompt(
   container: HTMLElement,
   pageState: PageState,
   onComplete: () => void,
+  onChangeLimits: () => void,
 ): void {
   container.innerHTML = '';
   container.style.padding = '16px';
@@ -32,7 +33,7 @@ export function renderPaymentPrompt(
 
   const description = document.createElement('p');
   description.className = 'screen-description';
-  description.textContent = 'This site uses Paperwall for ad-free browsing.';
+  description.textContent = 'This site asks for a payment through Paperwall.';
 
   // ── Context Alert Banner ─────────────────────────────────────
   const reason = pageState.autoPayReason ?? '';
@@ -99,14 +100,13 @@ export function renderPaymentPrompt(
   const buttonStack = document.createElement('div');
   buttonStack.className = 'payment-buttons-stack';
 
-  // Primary: Pay & Auto-approve (or context variant)
+  // Primary: Pay & Auto-approve (or context variant). Left out when a limit was
+  // reached: approving the site again does not raise any limit.
   const autoApproveButton = document.createElement('button');
   autoApproveButton.type = 'button';
   autoApproveButton.className = 'btn btn-primary';
   if (isPriceIncreased) {
     autoApproveButton.textContent = `Pay $${formatUsdcFromString(pageState.price)} & Update Limit`;
-  } else if (isBudgetExceeded) {
-    autoApproveButton.textContent = `Pay $${formatUsdcFromString(pageState.price)} & Increase Budget`;
   } else {
     autoApproveButton.textContent = `Pay $${formatUsdcFromString(pageState.price)} & Auto-approve`;
   }
@@ -114,8 +114,14 @@ export function renderPaymentPrompt(
   // Secondary: Pay once
   const payOnceButton = document.createElement('button');
   payOnceButton.type = 'button';
-  payOnceButton.className = 'btn btn-secondary';
+  payOnceButton.className = isBudgetExceeded ? 'btn btn-primary' : 'btn btn-secondary';
   payOnceButton.textContent = `Pay $${formatUsdcFromString(pageState.price)} once`;
+
+  const changeLimitsButton = document.createElement('button');
+  changeLimitsButton.type = 'button';
+  changeLimitsButton.className = 'btn btn-secondary';
+  changeLimitsButton.textContent = 'Change limits';
+  changeLimitsButton.addEventListener('click', onChangeLimits);
 
   // Text links: Reject + Block this site
   const linksRow = document.createElement('div');
@@ -133,7 +139,11 @@ export function renderPaymentPrompt(
 
   linksRow.append(rejectLink, blockLink);
 
-  buttonStack.append(autoApproveButton, payOnceButton, linksRow);
+  if (isBudgetExceeded) {
+    buttonStack.append(payOnceButton, changeLimitsButton, linksRow);
+  } else {
+    buttonStack.append(autoApproveButton, payOnceButton, linksRow);
+  }
 
   // ── Block Confirmation ───────────────────────────────────────
   const blockConfirm = document.createElement('div');
@@ -278,7 +288,7 @@ export function renderPaymentPrompt(
   if (alertBanner) container.appendChild(alertBanner);
   container.append(siteSection, statusDisplay, buttonStack, blockConfirm);
 
-  autoApproveButton.focus();
+  (isBudgetExceeded ? payOnceButton : autoApproveButton).focus();
 }
 
 // ── Explainer Overlay ─────────────────────────────────────────────

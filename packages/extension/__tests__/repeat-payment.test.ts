@@ -607,4 +607,42 @@ describe('repeat payments', () => {
 
     expect(Object.keys(session._getStore()).filter((key) => key.includes('1'))).toEqual([]);
   });
+
+  describe('rules that change while the page is open', () => {
+    const SITE = 'https://example.com';
+    const useUpBudget = () => send({ type: 'AUTO_PAY_UPDATE_SITE', origin: SITE, monthlyBudgetRaw: '5000' });
+
+    it('explains a reached limit until the reader raises it', async () => {
+      await trust();
+      await useUpBudget();
+      await announce();
+      expect((await pageState())['autoPayReason']).toContain('budget');
+
+      await send({ type: 'AUTO_PAY_UPDATE_SITE', origin: SITE, monthlyBudgetRaw: '5000000' });
+
+      expect((await pageState())['autoPayReason']).toBeUndefined();
+    });
+
+    it('explains a reached limit when the wallet was locked on detection', async () => {
+      await trust();
+      await useUpBudget();
+      const { privateKey } = await session.get('privateKey') as { privateKey: string };
+      await session.remove('privateKey');
+      await announce();
+      await session.set({ privateKey });
+
+      expect((await pageState())['autoPayReason']).toContain('budget');
+    });
+
+    it('stops asking on an open page once its site is blocked', async () => {
+      await announce();
+      expect((await pageState())['detected']).toBe(true);
+
+      await send({ type: 'AUTO_PAY_ADD_DENYLIST', origin: SITE });
+
+      expect(await pageState()).toEqual({ success: true, detected: false });
+      expect(chrome.action.setBadgeText).toHaveBeenLastCalledWith({ tabId: 1, text: '' });
+      expect((await pay()).success).toBe(false);
+    });
+  });
 });

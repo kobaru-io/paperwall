@@ -9,7 +9,8 @@ The workflow does not submit to Microsoft Edge Add-ons. Edge users can install f
 ## Release a version
 
 1. In a pull request, set the new version in `packages/extension/manifest.json` and `packages/extension/package.json`, then run `npm install --package-lock-only`. The version must be higher than the one in each store. A unit test fails when the two files differ.
-2. Merge it, then tag the merge commit:
+2. If the release changes what the extension does, update [the store listing](store-listing.md) in that pull request and paste the new text in both stores. In Chrome, save it as a draft: the workflow submits it with the package.
+3. Merge the pull request, then tag the merge commit:
 
    ```bash
    git fetch origin
@@ -17,8 +18,8 @@ The workflow does not submit to Microsoft Edge Add-ons. Edge users can install f
    git push origin extension@0.5.0
    ```
 
-3. When the **Build** job passes, approve the `extension-stores` deployment in the workflow run. One approval covers both stores.
-4. Follow the reviews in the [Chrome developer dashboard](https://chrome.google.com/webstore/devconsole) and the [Firefox developer hub](https://addons.mozilla.org/developers/). Each store publishes the version on its own when its review passes.
+4. When the **Build** job passes, approve the `extension-stores` deployment in the workflow run. One approval covers both stores.
+5. Follow the reviews in the [Chrome developer dashboard](https://chrome.google.com/webstore/devconsole) and the [Firefox developer hub](https://addons.mozilla.org/developers/). Each store publishes the version on its own when its review passes.
 
 To replace a version that still waits for approval, reject its deployment first: the next tag queues behind it.
 
