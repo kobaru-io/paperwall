@@ -23,11 +23,12 @@
   box-sizing: border-box;
 }
 
+/* The browser sizes the popup to its content, so the body needs a width of its
+   own. On phones (Firefox for Android) the popup is a full page instead. */
 body {
-  max-width: 360px;
-  width: 100%;
+  width: 360px;
   min-height: 520px;
-  margin: 0;
+  margin: 0 auto;
   font-family: var(--font-sans);
   background: var(--color-bg);
   color: var(--color-text);
@@ -36,6 +37,12 @@ body {
   -webkit-font-smoothing: antialiased;
   overflow-x: clip;
 }
+
+@media (hover: none) and (pointer: coarse) {
+  body { width: 100%; }
+}
+
+button, input { font-family: inherit; }
 
 #app {
   padding: 0;
@@ -64,8 +71,6 @@ body {
 .section-heading {
   font-size: 13px;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
   color: var(--color-text-secondary);
   margin: 0 0 8px;
 }
@@ -92,7 +97,6 @@ body {
   color: var(--color-text);
   outline: none;
   transition: border-color 0.15s, box-shadow 0.15s;
-  margin-bottom: 12px;
 }
 
 .field-input:focus {
@@ -109,8 +113,9 @@ body {
   font-size: 13px;
   color: var(--color-error);
   margin: 0 0 8px;
-  min-height: 20px;
 }
+
+.field-error:empty { margin: 0; }
 
 /* ── Buttons ─────────────────────────────────────────────────────── */
 
@@ -165,27 +170,10 @@ body {
 
 /* ── Dashboard ───────────────────────────────────────────────────── */
 
-.dashboard-header {
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--color-border);
-}
-
-.status-dot {
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--color-text-secondary);
-}
-
-.status-dot--active {
-  background: var(--color-success);
-}
-
 /* Balance */
 .balance-section {
   text-align: center;
-  padding: 20px 0;
+  padding: 20px 16px;
   background: var(--color-bg-secondary);
   border-radius: var(--radius);
   margin: 0;
@@ -193,8 +181,6 @@ body {
 
 .balance-label {
   font-size: 12px;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
   color: var(--color-text-secondary);
   margin: 0 0 4px;
 }
@@ -210,7 +196,12 @@ body {
   display: block;
   font-size: 12px;
   color: var(--color-text-secondary);
-  margin-bottom: 12px;
+}
+
+.balance-note {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  margin: 8px 0 0;
 }
 
 /* Address */
@@ -226,8 +217,6 @@ body {
 .address-label {
   width: 100%;
   font-size: 12px;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
   color: var(--color-text-secondary);
   margin: 0;
 }
@@ -325,8 +314,6 @@ body {
 
 .payment-label {
   font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
   color: var(--color-text-secondary);
   margin: 8px 0 0;
 }
@@ -402,7 +389,8 @@ body {
   background: var(--color-bg-secondary);
 }
 
-.tab-button--active {
+.tab-button--active,
+.tab-button--active:hover {
   color: var(--color-primary);
   font-weight: 700;
   border-bottom: 2px solid var(--color-primary);
@@ -426,7 +414,7 @@ body {
 }
 
 .tab-content {
-  padding: 16px;
+  padding: 0 16px 16px;
   flex: 1;
   overflow-y: auto;
 }
@@ -452,28 +440,58 @@ body {
 .history-date-header {
   font-size: 11px;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
   color: var(--color-text-secondary);
   margin: 12px 0 4px;
 }
 
-.history-row {
-  padding: 10px 0;
-  border-bottom: 1px solid var(--color-border);
+.history-row { border-bottom: 1px solid var(--color-border); }
+
+/* Site and amount on the first line, network, status and time below */
+.history-row-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 12px;
+  align-items: baseline;
+  width: 100%;
+  padding: 10px 8px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  text-align: left;
   cursor: pointer;
 }
 
-.history-row:hover { background: var(--color-bg-secondary); border-radius: var(--radius-sm); }
+.history-row-summary:hover { background: var(--color-bg-secondary); }
 
-.history-row-summary {
+.history-row-summary:focus-visible,
+.tab-button:focus-visible,
+.open-in-tab-btn:focus-visible,
+.view-all-link:focus-visible,
+.stats-range-btn:focus-visible,
+.budget-toggle-switch:focus-visible,
+.btn-icon:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+
+.history-row-summary .history-origin { font-weight: 500; }
+.history-row-summary .history-amount,
+.history-row-summary .history-time { text-align: right; }
+
+.history-meta {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
 }
 
+.payment-state { font-size: 11px; font-weight: 600; white-space: nowrap; }
+.payment-state--pending { color: #92400e; }
+.payment-state--failed { color: #b93325; }
+
 .history-row-detail {
-  margin-top: 8px;
+  margin: 0 0 8px;
   padding: 8px;
   background: var(--color-bg-secondary);
   border-radius: var(--radius-sm);
@@ -534,14 +552,13 @@ body {
 }
 
 .stats-period-total { font-size: 14px; margin-bottom: 8px; }
-.stats-sparkline, .stats-bar-chart { margin-bottom: 16px; overflow: hidden; }
+.stats-sparkline, .stats-bar-chart { margin-bottom: 16px; }
+.stats-sparkline svg, .stats-bar-chart svg { display: block; width: 100%; height: auto; }
 
 .stats-section-heading {
   font-size: 13px;
   font-weight: 600;
   color: var(--color-text-secondary);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
   margin: 0 0 8px;
 }
 
@@ -549,6 +566,7 @@ body {
 
 .stats-top-site-row {
   display: flex;
+  gap: 12px;
   align-items: center;
   justify-content: space-between;
   padding: 6px 0;
@@ -556,8 +574,8 @@ body {
   font-size: 13px;
 }
 
-.stats-site-origin { flex: 1; font-weight: 500; }
-.stats-site-meta { font-family: var(--font-mono); font-size: 12px; color: var(--color-text-secondary); }
+.stats-site-origin { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stats-site-meta { font-variant-numeric: tabular-nums; font-size: 12px; color: var(--color-text-secondary); }
 .stats-empty { color: var(--color-text-secondary); font-size: 13px; }
 
 /* ── Settings Tab ────────────────────────────────────────────────── */
@@ -565,13 +583,14 @@ body {
 .settings-address-section,
 .settings-actions-section,
 .settings-history-section,
-.settings-about-section { margin-bottom: 16px; }
+.settings-about-section { padding-bottom: 16px; }
+
+.settings-actions-section,
+.settings-history-section { border-bottom: 1px solid var(--color-border); margin-bottom: 16px; }
 
 .settings-label {
   font-size: 11px;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
   color: var(--color-text-secondary);
   margin: 0 0 4px;
 }
@@ -580,8 +599,6 @@ body {
   font-size: 13px;
   font-weight: 600;
   color: var(--color-text-secondary);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
   margin: 0 0 8px;
 }
 
@@ -598,6 +615,10 @@ body {
 }
 
 .settings-history-toggle { margin: 4px 0; }
+
+.settings-history-scope { font-size: 12px; color: var(--color-text-secondary); }
+.settings-history-scope summary { cursor: pointer; }
+.settings-history-scope .settings-history-text { margin: 4px 0 0; }
 .settings-history-toggle[hidden] { display: none; }
 
 .settings-history-status {
@@ -605,10 +626,6 @@ body {
   color: var(--color-text-secondary);
   margin: 4px 0 8px;
 }
-
-.settings-history-section .field-error:empty { min-height: 0; margin: 0; }
-
-.settings-history-confirm-actions { display: flex; gap: 8px; }
 
 /* Warning panels */
 .warning-panel {
@@ -690,6 +707,18 @@ body {
 .about-link { color: var(--color-primary); text-decoration: none; }
 .about-link:hover { text-decoration: underline; }
 
+.btn-danger-outline {
+  background: transparent;
+  color: #b93325;
+  border: 1px solid var(--color-border);
+}
+.btn-danger-outline:hover:not(:disabled) { background: #fdf0ee; border-color: #b93325; }
+
+/* The main button takes the free width, the other keeps its text on one line */
+.button-row { display: flex; gap: 8px; }
+.button-row .btn { flex: 0 0 auto; }
+.button-row .btn:first-child { flex: 1; }
+
 /* btn-danger */
 .btn-danger {
   background: var(--color-error);
@@ -715,7 +744,7 @@ body {
 /* ── Network Balance Breakdown ──────────────────────────────────── */
 
 .network-info-container {
-  margin-top: 4px;
+  margin: 4px 0 12px;
 }
 
 .balance-network-name {
@@ -760,10 +789,6 @@ body {
 .network-badge {
   font-size: 11px;
   color: var(--color-text-secondary);
-  background: var(--color-bg-secondary);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  padding: 1px 6px;
   white-space: nowrap;
   display: inline-flex;
   align-items: center;
@@ -856,7 +881,9 @@ body {
 .budget-toggle-wrap {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 8px;
+  margin-bottom: 12px;
 }
 
 .budget-toggle-switch {
@@ -897,8 +924,8 @@ body {
 }
 
 .budget-toggle-label {
-  font-size: 13px;
-  color: var(--color-text-secondary);
+  font-size: 14px;
+  color: var(--color-text);
 }
 
 .budget-paused-banner {
@@ -950,8 +977,6 @@ body {
 
 .budget-section-heading {
   font-size: 12px;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
   font-weight: 600;
   color: var(--color-text-secondary);
   margin: 16px 0 8px;
@@ -968,21 +993,19 @@ body {
 }
 
 .budget-site-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
   padding: 8px 0;
   border-bottom: 1px solid var(--color-border);
-  gap: 8px;
 }
 
+/* Site and spending stacked, buttons on the right */
 .budget-site-main {
-  flex: 1;
-  min-width: 0;
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 8px;
+  column-gap: 8px;
 }
+
+.budget-site-actions { grid-column: 2; grid-row: 1 / span 2; }
 
 .budget-site-origin {
   font-size: 13px;
@@ -1019,13 +1042,22 @@ body {
 .field-group {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
 }
+
+.tab-content > .field-group { margin-bottom: 12px; }
+
+.settings-form,
+.settings-flow-container { display: flex; flex-direction: column; gap: 12px; }
+.settings-form .field-label { margin: 0; }
 
 .budget-edit-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
+
+.budget-edit-actions .btn { flex: 1; white-space: nowrap; }
 
 /* Budget Empty State */
 
@@ -1086,6 +1118,8 @@ body {
   margin-top: 12px;
 }
 
+.budget-denylist-add .btn { width: auto; }
+
 .budget-denylist-add input {
   flex: 1;
   padding: 6px 8px;
@@ -1138,11 +1172,8 @@ body {
   margin-top: 16px;
 }
 
-.onboarding-buttons {
-  display: flex;
-  gap: 8px;
-  margin-top: 16px;
-}
+.onboarding-buttons { display: flex; gap: 8px; }
+.onboarding-buttons .btn { flex: 1; white-space: nowrap; }
 
 .field-hint {
   font-size: 12px;

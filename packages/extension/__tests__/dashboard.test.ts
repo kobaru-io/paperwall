@@ -66,7 +66,41 @@ describe('dashboard balance display', () => {
     vi.clearAllMocks();
   });
 
-  it('zero balance shows $0.00 and top-up prompt', async () => {
+  function answerBalances(balances: Record<string, unknown>): void {
+    sendMessageHandler = (msg) => {
+      if (msg['type'] === 'GET_BALANCES_ALL_NETWORKS') return { success: true, balances };
+      if (msg['type'] === 'GET_HISTORY') return { success: true, records: [] };
+      return { success: true, detected: false };
+    };
+  }
+
+  it.each([
+    ['no network answered', {}],
+    ['the only answer is zero', { 'eip155:324705682': { raw: '0', formatted: '0.00', network: 'eip155:324705682', asset: 'USDC' } }],
+  ])('does not claim an empty wallet when %s', async (_name, balances) => {
+    answerBalances(balances);
+
+    renderDashboard(container, '0x742d35Cc6634C0532925a3b844Bc9e7595f2bD18');
+    await flush();
+
+    expect(container.querySelector('.balance-amount')?.textContent).toBe('Unavailable');
+    expect(container.textContent).not.toContain('$0.00');
+    expect(container.textContent).not.toContain('To add funds');
+  });
+
+  it('names the networks missing from the total', async () => {
+    const { 'eip155:8453': _base, ...others } = makeBalancesResponse({
+      'eip155:84532': { raw: '500000', formatted: '0.50' },
+    })['balances'] as Record<string, unknown>;
+    answerBalances(others);
+
+    renderDashboard(container, '0x742d35Cc6634C0532925a3b844Bc9e7595f2bD18');
+    await flush();
+
+    expect(container.querySelector('.network-info-container')?.textContent).toContain('no answer from: Base Mainnet');
+  });
+
+  it('zero balance shows $0.00 and how to add funds', async () => {
     sendMessageHandler = (msg) => {
       if (msg['type'] === 'GET_BALANCES_ALL_NETWORKS') {
         return makeBalancesResponse();
@@ -87,10 +121,9 @@ describe('dashboard balance display', () => {
     expect(balanceAmount).not.toBeNull();
     expect(balanceAmount!.textContent).toBe('$0.00');
 
-    // Top Up button should be present
-    const topUpButton = container.querySelector('.network-info-container button');
-    expect(topUpButton).not.toBeNull();
-    expect(topUpButton!.textContent).toBe('Top Up');
+    // Says how to add funds, without a button that leads nowhere
+    expect(container.querySelector('.balance-note')?.textContent).toContain('send USDC on Base or SKALE');
+    expect(container.querySelector('.network-info-container button')).toBeNull();
 
     // No breakdown should be present
     const breakdown = container.querySelector('.network-breakdown');

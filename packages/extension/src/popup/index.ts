@@ -123,6 +123,8 @@ async function renderMainShell(
   const records = await loadHistoryCache();
 
   app.innerHTML = '';
+  // Setup, unlock and payment screens add their own padding to the app root
+  app.style.padding = '';
 
   // Tab bar container (fixed at top)
   const tabBarContainer = document.createElement('div');

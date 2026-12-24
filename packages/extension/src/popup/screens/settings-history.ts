@@ -1,5 +1,5 @@
 import { clearHistoryCache } from '../history-cache.js';
-import { buildActionButton } from '../components/action-button.js';
+import { buildActionButton, buildButtonRow } from '../components/action-button.js';
 
 // ── Public API ────────────────────────────────────────────────────
 
@@ -21,13 +21,19 @@ export function buildHistorySection(onHistoryCleared?: () => void): HTMLElement 
     'Paperwall saves a list of your payments, including the page URLs, on this device. ' +
     'The Home, History and Stats tabs are built from it.';
 
-  const scope = document.createElement('p');
-  scope.className = 'settings-history-text';
-  scope.textContent =
+  const scope = document.createElement('details');
+  scope.className = 'settings-history-scope';
+  const scopeSummary = document.createElement('summary');
+  scopeSummary.textContent = 'What these controls do not change';
+  const scopeText = document.createElement('p');
+  scopeText.className = 'settings-history-text';
+  scopeText.textContent =
     'These controls only change that local list and the spending charts built from it. ' +
     'They do not change public blockchain records, records kept by the payment facilitator, ' +
     'your wallet, trusted sites, budget limits or spending counters, ' +
     'or the temporary data needed to finish a payment that is already in progress.';
+
+  scope.append(scopeSummary, scopeText);
 
   const toggleWrap = document.createElement('div');
   toggleWrap.className = 'budget-toggle-wrap settings-history-toggle';
@@ -113,11 +119,11 @@ export function buildHistorySection(onHistoryCleared?: () => void): HTMLElement 
   const clearFlow = document.createElement('div');
   clearFlow.className = 'settings-flow-container';
 
-  const clearBtn = buildActionButton('Clear Payment History', 'btn-danger', () => {
+  const clearBtn = buildActionButton('Clear Payment History', 'btn-danger-outline', () => {
     renderClearHistoryConfirm(clearFlow, clearBtn, onHistoryCleared);
   });
 
-  section.append(heading, intro, scope, toggleWrap, toggleStatus, toggleError, clearBtn, clearFlow);
+  section.append(heading, intro, toggleWrap, toggleStatus, toggleError, clearBtn, clearFlow, scope);
 
   void loadRecordingState();
 
@@ -204,11 +210,7 @@ function renderClearHistoryConfirm(
     if (hadFocus) confirmBtn.focus();
   });
 
-  const actions = document.createElement('div');
-  actions.className = 'settings-history-confirm-actions';
-  actions.append(confirmBtn, cancelBtn);
-
-  panel.append(icon, title, text, errorEl, actions);
+  panel.append(icon, title, text, errorEl, buildButtonRow(confirmBtn, cancelBtn));
   flowContainer.appendChild(panel);
   // The panel opens below the popup's visible area; focusing the safe choice scrolls to it
   cancelBtn.focus();

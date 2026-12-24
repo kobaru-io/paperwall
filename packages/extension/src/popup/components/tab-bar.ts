@@ -17,6 +17,7 @@ export function renderTabBar(
   activeTab: TabName,
   onTabChange: (tab: TabName) => void,
 ): void {
+  const hadFocus = container.contains(document.activeElement);
   container.innerHTML = '';
 
   const nav = document.createElement('nav');
@@ -30,7 +31,7 @@ export function renderTabBar(
     btn.className = 'tab-button' + (tab === activeTab ? ' tab-button--active' : '');
     btn.dataset['tab'] = tab;
     btn.textContent = label;
-    btn.setAttribute('aria-selected', String(tab === activeTab));
+    if (tab === activeTab) btn.setAttribute('aria-current', 'page');
     btn.addEventListener('click', () => onTabChange(tab));
     nav.appendChild(btn);
   }
@@ -48,4 +49,7 @@ export function renderTabBar(
 
   nav.appendChild(openInTabBtn);
   container.appendChild(nav);
+
+  // The bar is rebuilt on every change, so keep keyboard users where they were
+  if (hadFocus) nav.querySelector<HTMLElement>('[aria-current]')?.focus();
 }

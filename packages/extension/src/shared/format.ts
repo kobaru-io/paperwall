@@ -45,6 +45,14 @@ export function rawToDollar(raw: string): string {
 }
 
 /**
+ * Shortens an origin for display: `https://example.com` → `example.com`.
+ * Payments only happen over HTTPS, so the scheme says nothing new.
+ */
+export function formatOrigin(origin: string): string {
+  return origin.replace(/^https:\/\//, '');
+}
+
+/**
  * Formats a timestamp as a relative time string (e.g., "just now", "5m ago").
  */
 export function formatRelativeTime(timestamp: number): string {

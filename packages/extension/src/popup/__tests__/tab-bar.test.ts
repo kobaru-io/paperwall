@@ -36,6 +36,17 @@ describe('renderTabBar', () => {
     expect(onTabChange).toHaveBeenCalledWith('stats');
   });
 
+  it('keeps keyboard focus on the active tab when the bar is rebuilt', () => {
+    document.body.appendChild(container);
+    renderTabBar(container, 'dashboard', onTabChange);
+    container.querySelector<HTMLElement>('[data-tab="stats"]')?.focus();
+
+    renderTabBar(container, 'stats', onTabChange);
+
+    expect(document.activeElement).toBe(container.querySelector('[data-tab="stats"]'));
+    container.remove();
+  });
+
   it('renders open-in-tab button', () => {
     renderTabBar(container, 'dashboard', onTabChange);
     expect(container.querySelector('.open-in-tab-btn')).not.toBeNull();

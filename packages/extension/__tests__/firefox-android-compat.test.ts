@@ -383,20 +383,17 @@ describe('Firefox Android Compatibility', () => {
       expect(html).not.toContain('width=360');
     });
 
-    it('popup/styles.css uses max-width (not fixed width) for body', () => {
-      // Firefox Android specific: max-width: 360px + width: 100% allows
-      // the popup to shrink on narrower screens while capping at 360px
-      // on desktop. A fixed width: 360px would overflow on small phones.
+    it('popup/styles.css only fixes the body width on devices with a mouse', () => {
+      // Desktop browsers size the popup to its content: without a width of its
+      // own the popup shrinks. On Firefox Android the popup is a full page, and
+      // a fixed width would overflow small phones.
       const css = fs.readFileSync(
         path.join(extensionRoot, 'src/popup/styles.css'),
         'utf-8',
       );
 
-      expect(css).toContain('max-width: 360px');
-      expect(css).toContain('width: 100%');
-      // Must not contain "width: 360px" as a standalone rule (fixed width)
-      // but "max-width: 360px" is fine — so we use a negative lookbehind
-      expect(css).not.toMatch(/(?<![-\w])width:\s*360px/);
+      expect(css).toMatch(/\nbody \{\s*width: 360px;/);
+      expect(css).toMatch(/@media \(hover: none\) and \(pointer: coarse\) \{\s*body \{ width: 100%; \}/);
     });
   });
 

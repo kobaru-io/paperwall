@@ -1,6 +1,7 @@
 import { renderUnlock } from './unlock.js';
 import { renderSetup } from './setup.js';
-import { buildActionButton } from '../components/action-button.js';
+import { buildActionButton, buildButtonRow } from '../components/action-button.js';
+import { buildFieldGroup } from '../components/field-group.js';
 import { buildHistorySection } from './settings-history.js';
 
 // ── Types ─────────────────────────────────────────────────────────
@@ -52,7 +53,7 @@ export function renderSettings(
     renderDestructiveGate(flowContainer, () => renderImportForm(flowContainer, container, options));
   });
 
-  const createNewBtn = buildActionButton('Create New Wallet', 'btn-danger', () => {
+  const createNewBtn = buildActionButton('Create New Wallet', 'btn-danger-outline', () => {
     renderDestructiveGate(flowContainer, () => {
       renderSetup(container, (newAddress: string) => {
         options.onWalletChanged?.(newAddress);
@@ -112,7 +113,7 @@ function renderExportStep1(
   cancelBtn.textContent = 'Cancel';
   cancelBtn.addEventListener('click', () => { flowContainer.innerHTML = ''; });
 
-  panel.append(icon, title, text, proceedBtn, cancelBtn);
+  panel.append(icon, title, text, buildButtonRow(proceedBtn, cancelBtn));
   flowContainer.appendChild(panel);
 }
 
@@ -149,7 +150,9 @@ function renderExportStep2(flowContainer: HTMLElement): void {
   cancelBtn.textContent = 'Cancel';
   cancelBtn.addEventListener('click', () => { flowContainer.innerHTML = ''; });
 
-  form.append(label, input, errorEl, submitBtn, cancelBtn);
+  input.id = 'settings-export-password';
+  label.htmlFor = input.id;
+  form.append(buildFieldGroup(label, input), errorEl, buildButtonRow(submitBtn, cancelBtn));
   flowContainer.appendChild(form);
 
   form.addEventListener('submit', async (e) => {
@@ -230,7 +233,7 @@ function renderExportStep3(flowContainer: HTMLElement, privateKey: string): void
     flowContainer.innerHTML = '';
   });
 
-  panel.append(label, keyDisplay, copyBtn, countdown, doneBtn);
+  panel.append(label, keyDisplay, buildButtonRow(copyBtn, doneBtn), countdown);
   flowContainer.appendChild(panel);
 }
 
@@ -289,7 +292,7 @@ function renderDestructiveGate(flowContainer: HTMLElement, onProceed: () => void
   cancelBtn.textContent = 'Cancel';
   cancelBtn.addEventListener('click', () => { flowContainer.innerHTML = ''; });
 
-  panel.append(icon, title, text, checkWrap, proceedBtn, cancelBtn);
+  panel.append(icon, title, text, checkWrap, buildButtonRow(proceedBtn, cancelBtn));
   flowContainer.appendChild(panel);
 }
 
@@ -372,9 +375,7 @@ function buildAboutSection(): HTMLElement {
 
   const versionEl = document.createElement('p');
   versionEl.className = 'about-row';
-  const versionLabel = document.createElement('span');
-  versionLabel.className = 'about-label';
-  versionLabel.textContent = 'Version';
+  const versionLabel = buildAboutLabel('Version');
   const versionValue = document.createElement('span');
   versionValue.className = 'about-value';
   versionValue.textContent = `${name} v${version}`;
@@ -388,13 +389,11 @@ function buildAboutSection(): HTMLElement {
   githubLink.rel = 'noopener noreferrer';
   githubLink.textContent = 'GitHub Repository';
   githubLink.className = 'about-link';
-  githubEl.append(document.createTextNode('Source: '), githubLink);
+  githubEl.append(buildAboutLabel('Source'), githubLink);
 
   const licenseEl = document.createElement('p');
   licenseEl.className = 'about-row';
-  const licenseLabel = document.createElement('span');
-  licenseLabel.className = 'about-label';
-  licenseLabel.textContent = 'License';
+  const licenseLabel = buildAboutLabel('License');
   const licenseValue = document.createElement('span');
   licenseValue.className = 'about-value';
   licenseValue.textContent = 'GPL-3.0';
@@ -408,13 +407,20 @@ function buildAboutSection(): HTMLElement {
   websiteLink.rel = 'noopener noreferrer';
   websiteLink.textContent = 'www.paperwall.app';
   websiteLink.className = 'about-link';
-  websiteEl.append(document.createTextNode('Website: '), websiteLink);
+  websiteEl.append(buildAboutLabel('Website'), websiteLink);
 
   section.append(heading, versionEl, websiteEl, githubEl, licenseEl);
   return section;
 }
 
 // ── Internal Helpers ──────────────────────────────────────────────
+
+function buildAboutLabel(text: string): HTMLElement {
+  const label = document.createElement('span');
+  label.className = 'about-label';
+  label.textContent = text;
+  return label;
+}
 
 function buildField(
   form: HTMLFormElement,
@@ -434,6 +440,9 @@ function buildField(
   input.className = 'field-input';
   input.autocomplete = autocomplete;
   input.required = true;
+
+  input.id = `settings-field-${form.elements.length}`;
+  label.htmlFor = input.id;
 
   wrap.append(label, input);
   form.appendChild(wrap);

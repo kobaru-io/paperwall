@@ -6,6 +6,7 @@ import {
   groupByDay,
   topSites,
   groupByMonth,
+  renderStats,
 } from '../screens/stats.js';
 import type { PaymentRecord } from '../../background/history.js';
 
@@ -41,11 +42,11 @@ describe('filterByDays', () => {
 describe('sumAmountFormatted', () => {
   it('sums amounts using BigInt precision', () => {
     const records = [rec('a.com', '1000000', 1), rec('b.com', '500000', 1)];
-    expect(sumAmountFormatted(records)).toBe('1.500000');
+    expect(sumAmountFormatted(records)).toBe('1.50');
   });
 
   it('returns zero string for empty array', () => {
-    expect(sumAmountFormatted([])).toBe('0.000000');
+    expect(sumAmountFormatted([])).toBe('0.00');
   });
 });
 
@@ -111,5 +112,20 @@ describe('groupByDay', () => {
     const result = groupByDay(records, 7);
     const total = result.reduce((acc, r) => acc + r.totalMicro, 0n);
     expect(total).toBe(0n);
+  });
+});
+
+describe('renderStats', () => {
+  it('leaves failed payments out of totals, sites and count', () => {
+    const container = document.createElement('div');
+    renderStats(container, [
+      rec('https://paid.com', '20000', 0),
+      { ...rec('https://failed.com', '5000000', 0), status: 'failed' },
+    ]);
+
+    expect(container.querySelector('.stats-period-total')?.textContent).toBe('$0.02 in 1 payment');
+    expect(container.textContent).toContain('paid.com');
+    expect(container.textContent).not.toContain('failed.com');
+    expect(container.textContent).toContain('Not included: 1 failed payment.');
   });
 });

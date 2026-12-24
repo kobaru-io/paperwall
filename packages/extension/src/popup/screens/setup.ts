@@ -1,3 +1,5 @@
+import { buildFieldGroup } from '../components/field-group.js';
+
 // ── Setup Screen ────────────────────────────────────────────────────
 // Displayed when no wallet exists. Collects password to create wallet.
 
@@ -12,7 +14,8 @@ export function renderSetup(
   { replaceAddress }: SetupOptions = {},
 ): void {
   container.innerHTML = '';
-  container.style.padding = '16px';
+  // Inside a tab, the tab content already has padding
+  if (container.id === 'app') container.style.padding = '16px';
 
   const welcome = document.createElement('h1');
   welcome.textContent = 'Welcome to Paperwall';
@@ -177,10 +180,8 @@ export function renderSetup(
   container.append(
     heading,
     description,
-    passwordLabel,
-    passwordInput,
-    confirmLabel,
-    confirmInput,
+    buildFieldGroup(passwordLabel, passwordInput),
+    buildFieldGroup(confirmLabel, confirmInput),
     errorDisplay,
     submitButton,
   );

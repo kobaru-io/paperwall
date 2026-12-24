@@ -1,4 +1,5 @@
 import type { PaymentRecord } from '../../background/history.js';
+import { formatOrigin, formatUsdc } from '../../shared/format.js';
 
 // ── Types ──────────────────────────────────────────────────────────
 
@@ -25,13 +26,17 @@ export interface MonthlySpend {
 
 export function renderStats(
   container: HTMLElement,
-  records: readonly PaymentRecord[],
+  allRecords: readonly PaymentRecord[],
 ): void {
   container.innerHTML = '';
 
+  // A failed payment moved no money, so it is not spending
+  const records = allRecords.filter((record) => record.status !== 'failed');
+  const failedCount = allRecords.length - records.length;
+
   const heading = document.createElement('h2');
   heading.className = 'screen-title';
-  heading.textContent = 'Spending Stats';
+  heading.textContent = 'Spending';
 
   container.appendChild(heading);
 
@@ -53,6 +58,12 @@ export function renderStats(
   monthlySection.className = 'stats-monthly-section';
 
   container.append(rangeSelector, periodSection, topSitesSection, monthlySection);
+  if (failedCount > 0) {
+    const note = document.createElement('p');
+    note.className = 'stats-empty';
+    note.textContent = `Not included: ${failedCount} failed payment${failedCount !== 1 ? 's' : ''}. See History.`;
+    container.appendChild(note);
+  }
 
   renderPeriodSection(periodSection, records, currentRange);
   renderTopSites(topSitesSection, records, currentRange);
@@ -71,9 +82,7 @@ export function filterByDays(
 
 export function sumAmountFormatted(records: readonly PaymentRecord[]): string {
   const total = records.reduce((acc, r) => acc + BigInt(r.amount), 0n);
-  const whole = total / 1_000_000n;
-  const frac = total < 0n ? -(total % 1_000_000n) : total % 1_000_000n;
-  return `${whole}.${String(frac).padStart(6, '0')}`;
+  return formatUsdc(total);
 }
 
 export function groupByDay(
@@ -184,7 +193,7 @@ function renderPeriodSection(
   total.className = 'stats-period-total';
   const strong = document.createElement('strong');
   strong.textContent = `$${sumAmountFormatted(filtered)}`;
-  total.append(strong, ` USDC \u00b7 ${filtered.length} payment${filtered.length !== 1 ? 's' : ''}`);
+  total.append(strong, ` in ${filtered.length} payment${filtered.length !== 1 ? 's' : ''}`);
 
   const daily = groupByDay(filtered, days);
   const svgEl = document.createElement('div');
@@ -202,7 +211,7 @@ function renderTopSites(
   section.innerHTML = '';
   const heading = document.createElement('h3');
   heading.className = 'stats-section-heading';
-  heading.textContent = 'Top Sites';
+  heading.textContent = 'Top sites';
   section.appendChild(heading);
 
   const filtered = filterByDays(records, days);
@@ -225,13 +234,12 @@ function renderTopSites(
 
     const origin = document.createElement('span');
     origin.className = 'stats-site-origin';
-    origin.textContent = site.origin;
+    origin.textContent = formatOrigin(site.origin);
+    origin.title = site.origin;
 
     const meta = document.createElement('span');
     meta.className = 'stats-site-meta';
-    const whole = site.totalMicro / 1_000_000n;
-    const frac = site.totalMicro % 1_000_000n;
-    meta.textContent = `$${whole}.${String(frac).padStart(6, '0')} · ${site.count}×`;
+    meta.textContent = `$${formatUsdc(site.totalMicro)} (${site.count}×)`;
 
     li.append(origin, meta);
     list.appendChild(li);
@@ -244,7 +252,7 @@ function renderMonthlyChart(section: HTMLElement, records: readonly PaymentRecor
   section.innerHTML = '';
   const heading = document.createElement('h3');
   heading.className = 'stats-section-heading';
-  heading.textContent = '6-Month History';
+  heading.textContent = 'Last 6 months';
   section.appendChild(heading);
 
   const monthly = groupByMonth(records, 6);
@@ -260,8 +268,6 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 
 function buildSparklineSvg(points: readonly DailySpend[], width: number, height: number): SVGSVGElement {
   const svg = document.createElementNS(SVG_NS, 'svg');
-  svg.setAttribute('width', String(width));
-  svg.setAttribute('height', String(height));
   svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
   svg.setAttribute('aria-hidden', 'true');
 
@@ -289,8 +295,6 @@ function buildSparklineSvg(points: readonly DailySpend[], width: number, height:
 
 function buildBarChartSvg(bars: readonly MonthlySpend[], width: number, height: number): SVGSVGElement {
   const svg = document.createElementNS(SVG_NS, 'svg');
-  svg.setAttribute('width', String(width));
-  svg.setAttribute('height', String(height));
   svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
   svg.setAttribute('aria-hidden', 'true');
 
@@ -307,9 +311,9 @@ function buildBarChartSvg(bars: readonly MonthlySpend[], width: number, height: 
   for (let i = 0; i < bars.length; i++) {
     const bar = bars[i]!;
     const barH = Math.max((Number(bar.totalMicro / 1000n) / max) * chartHeight, bar.totalMicro > 0n ? 2 : 0);
-    const x = i * (barWidth + gap);
+    const x = i * (barWidth + gap) + gap / 2;
     const y = chartHeight - barH;
-    const label = bar.month.slice(5); // 'MM'
+    const label = new Date(`${bar.month}-01T00:00:00`).toLocaleDateString('en-US', { month: 'short' });
 
     const rect = document.createElementNS(SVG_NS, 'rect');
     rect.setAttribute('x', x.toFixed(1));
@@ -322,7 +326,7 @@ function buildBarChartSvg(bars: readonly MonthlySpend[], width: number, height: 
 
     const text = document.createElementNS(SVG_NS, 'text');
     text.setAttribute('x', (x + barWidth / 2).toFixed(1));
-    text.setAttribute('y', String(height));
+    text.setAttribute('y', String(height - 3)); // room for letters like g and p
     text.setAttribute('text-anchor', 'middle');
     text.setAttribute('font-size', '10');
     text.setAttribute('fill', 'var(--color-text-secondary)');
