@@ -193,6 +193,7 @@ export function renderPaymentPrompt(
         pageId: pageState.pageId,
         url: pageState.url,
         price: pageState.price,
+        network: pageState.network,
       });
 
       if (response.success) {

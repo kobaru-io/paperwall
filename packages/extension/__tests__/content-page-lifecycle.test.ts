@@ -87,6 +87,20 @@ describe('content script page lifecycle', () => {
     expect(new Set(ids).size).toBe(1);
   });
 
+  it('still shows the result after the page cleaned its own address', async () => {
+    const received = vi.fn();
+    window.addEventListener('message', (event) => received((event as MessageEvent).data?.type));
+    const pageId = sentOfType('PAGE_HAS_PAPERWALL')[0]?.['pageId'];
+    history.replaceState({}, '', '/clean');
+
+    runtimeListeners.forEach((listener) =>
+      listener({ type: 'PAYMENT_CONFIRMED', success: true, pageId, url: 'https://example.com/article' }));
+    await flush();
+    history.replaceState({}, '', '/article');
+
+    expect(received).toHaveBeenCalledWith('PAPERWALL_PAYMENT_RESULT');
+  });
+
   it('announces a normal load only once', () => {
     window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: false }));
 

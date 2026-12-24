@@ -123,7 +123,12 @@ function exclusive<T>(task: () => Promise<T>): Promise<T> {
  * Returns the full auto-pay rules with lazy period resets applied.
  * If resets occurred, the updated rules are persisted.
  */
-export async function getRules(): Promise<AutoPayRules> {
+export function getRules(): Promise<AutoPayRules> {
+  return exclusive(loadRules);
+}
+
+/** getRules() for code that already runs inside `exclusive`, which would deadlock. */
+export async function loadRules(): Promise<AutoPayRules> {
   const raw = await readRaw();
   const now = Date.now();
   const reset = applyLazyResets(raw, now);

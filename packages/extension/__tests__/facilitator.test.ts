@@ -294,6 +294,8 @@ describe('facilitator', () => {
       [200, 'not json'],
       [200, 'null'],
       [200, '{"success":true}'],
+      [200, '{"success":false,"errorReason":"settlement_pending"}'],
+      [400, '{"success":false,"errorReason":"timeout","transaction":"0xabc"}'],
     ])('is unknown on HTTP %i with body %j', async (status, body) => {
       answer(status, body);
       await expect(run()).rejects.toMatchObject({ name: 'SettlementUnknownError' });

@@ -1,15 +1,18 @@
 import { scanForPaperwall, observeForPaperwall } from './detector.js';
 import { initBridge, destroyBridge } from './bridge.js';
 import type { DetectedPage } from './detector.js';
+import { pageUrl } from '../shared/page-url.js';
 
 // ── Content Script Entry Point ───────────────────────────────────
 
 // Identifies this document to the service worker. A reload or a navigation runs
 // the script again and gets a new ID.
-const pageId = crypto.randomUUID();
+// Plain HTTP pages have no randomUUID, and the script does nothing there.
+const pageId = window.location.protocol === 'https:' ? crypto.randomUUID() : '';
 
 let stopObserving: (() => void) | null = null;
 let lastDetected: DetectedPage | null = null;
+let announcedUrl: string | null = null;
 
 function handleDetection(detected: DetectedPage): void {
   if (window.location.protocol !== 'https:') return;
@@ -19,6 +22,7 @@ function handleDetection(detected: DetectedPage): void {
   if (!offer) return;
 
   lastDetected = detected;
+  announcedUrl = pageUrl(window.location.href);
 
   const price = offer.amount;
   const network = offer.network;
@@ -54,8 +58,8 @@ function handleDetection(detected: DetectedPage): void {
         return;
       }
 
-      // If autoPaid, the service worker already handled payment and sent
-      // PAYMENT_OPTIMISTIC to unlock content. No further action needed.
+      // If autoPaid or alreadyPaid, the service worker also sent the result.
+      // No further action needed.
     },
   );
 }
@@ -81,7 +85,7 @@ function handleReturn(event: PageTransitionEvent): void {
 // Skip initialization entirely on non-HTTPS pages
 if (window.location.protocol === 'https:') {
   // Initialize bridge for SDK <-> SW messaging
-  initBridge(pageId);
+  initBridge(pageId, () => announcedUrl);
 
   // Scan immediately for existing meta tags
   const existing = scanForPaperwall();
@@ -93,6 +97,7 @@ if (window.location.protocol === 'https:') {
   stopObserving = observeForPaperwall(handleDetection, () => {
     void handleLeave();
     lastDetected = null;
+    announcedUrl = null;
   });
 
   window.addEventListener('pagehide', () => void handleLeave());

@@ -342,10 +342,17 @@ async function handlePageHasPaperwall(
   if (!pageId || !Array.isArray(signal.accepts)) {
     return { success: false, error: 'Missing required fields' };
   }
+  if (!/^[1-9]\d*$/.test(price)) {
+    return { success: false, error: 'Invalid price' };
+  }
 
   // The price is what the reader approves and what the budget counts, so an
-  // offer that asks for another amount can never be paid.
-  const samePrice = signal.accepts.filter((accept) => accept.amount === price);
+  // offer that asks for another amount can never be paid. One offer per network
+  // is enough: every attempt sends out a signed authorization.
+  const samePrice = signal.accepts.filter(
+    (accept, index, all) =>
+      accept?.amount === price && all.findIndex((other) => other?.network === accept.network && other.amount === price) === index,
+  );
   if (samePrice.length === 0) {
     return { success: false, error: 'No payment option matches the announced price' };
   }
@@ -386,7 +393,7 @@ async function handlePageHasPaperwall(
   const payment = await getPagePayment(tabId, state);
   if (payment && payment.status !== 'unknown') {
     setBadge(tabId, payment.status === 'paid' ? '\u2713' : '\u23F3', payment.status === 'paid' ? BADGE_COLORS.success : BADGE_COLORS.detected);
-    await sendEarlierResult(tabId, state, payment);
+    void sendEarlierResult(tabId, state, payment);
     return { success: true, alreadyPaid: true };
   }
   if (payment) {
@@ -418,7 +425,7 @@ async function handlePageHasPaperwall(
     }
 
     // handleSignAndPay also tells the content script about the result
-    const payResult = await handleSignAndPay(tabId, { autoPay: true });
+    const payResult = await handleSignAndPay(tabId, { autoPay: true, approved: state });
     if (payResult.success) {
       return { success: true, autoPaid: true };
     }
@@ -508,12 +515,11 @@ async function handleGetPageState(
   }
 
   const payment = await getPagePayment(tabId, pageState);
-  const paid = payment !== undefined && payment.status !== 'unknown';
 
   // Check if user can afford this page
   let canAfford: boolean | undefined;
   const sessionData = await chrome.storage.session.get('privateKey');
-  if (sessionData['privateKey'] && !paid) {
+  if (sessionData['privateKey'] && (!payment || payment.status === 'unknown')) {
     const localData = await chrome.storage.local.get('wallet');
     const wallet = localData['wallet'] as WalletData | undefined;
     if (wallet) {
@@ -529,8 +535,7 @@ async function handleGetPageState(
   return {
     success: true,
     detected: true,
-    paid,
-    paymentUnknown: payment?.status === 'unknown',
+    payment: payment?.status,
     pageId: pageState.pageId,
     canAfford,
     origin: pageState.origin,
@@ -548,8 +553,8 @@ async function handleGetPageState(
 interface PayOptions {
   /** True when no one is looking: the payment was not approved in the popup. */
   readonly autoPay: boolean;
-  /** What the popup showed when the reader approved the payment. */
-  readonly approved?: PageIdentity & { readonly price: string };
+  /** What the popup showed the reader, or what the auto-pay rules checked. */
+  readonly approved: PageIdentity & Pick<ActivePageState, 'price' | 'network'>;
 }
 
 async function handleSignAndPay(tabId: number, options: PayOptions): Promise<MessageResponse> {
@@ -577,39 +582,28 @@ async function handleSignAndPay(tabId: number, options: PayOptions): Promise<Mes
     return { success: false, error: refusal };
   }
 
-  // 1. Check wallet is unlocked
-  const sessionData = await chrome.storage.session.get('privateKey');
-  const privateKey = sessionData['privateKey'] as string | undefined;
-
-  if (!privateKey) {
-    paymentsInProgress.delete(tabId);
-    return { success: false, error: 'Wallet is locked' };
-  }
-
-  const localData = await chrome.storage.local.get('wallet');
-  const wallet = localData['wallet'] as WalletData | undefined;
-
-  if (!wallet) {
-    paymentsInProgress.delete(tabId);
-    return { success: false, error: 'No wallet found' };
-  }
-
   try {
-    // 2. Fetch balances for all advertised networks in parallel
-    if (!pageState.signal || !pageState.signal.accepts || pageState.signal.accepts.length === 0) {
-      setBadgeError(tabId);
-      return { success: false, error: 'No payment signal found' };
+    // 1. Check wallet is unlocked
+    const sessionData = await chrome.storage.session.get('privateKey');
+    const privateKey = sessionData['privateKey'] as string | undefined;
+
+    if (!privateKey) {
+      return { success: false, error: 'Wallet is locked' };
     }
 
+    const localData = await chrome.storage.local.get('wallet');
+    const wallet = localData['wallet'] as WalletData | undefined;
+
+    if (!wallet) {
+      return { success: false, error: 'No wallet found' };
+    }
+
+    // 2. Fetch balances for all advertised networks in parallel
     const acceptNetworks = pageState.signal.accepts.map((a) => a.network);
     const balances = await fetchBalances(wallet.address, acceptNetworks);
 
     // 3. Build priority list of viable networks using selectNetwork
     const defaultPayTo = pageState.signal.accepts[0]?.payTo ?? '';
-    if (!defaultPayTo) {
-      setBadgeError(tabId);
-      return { success: false, error: 'No payment recipient address available' };
-    }
     const acceptEntries: AcceptEntry[] = pageState.signal.accepts.map((a) => ({
       network: a.network,
       asset: a.asset,
@@ -673,7 +667,7 @@ async function handleSignAndPay(tabId: number, options: PayOptions): Promise<Mes
 
     setBadgeError(tabId);
 
-    await postToPage(tabId, pageState, {
+    void postToPage(tabId, pageState, {
       type: 'PAYMENT_COMPLETE',
       success: false,
       error: errorMessage,
@@ -694,7 +688,7 @@ async function reasonToRefuse(
   page: ActivePageState,
   { autoPay, approved }: PayOptions,
 ): Promise<string | undefined> {
-  if (approved && (!isSamePage(approved, page) || approved.price !== page.price)) {
+  if (!isSamePage(approved, page) || approved.price !== page.price || approved.network !== page.network) {
     return 'This page changed. Open Paperwall again to see what you are paying for.';
   }
   const payment = await getPagePayment(tabId, page);
@@ -751,6 +745,10 @@ async function attemptPaymentOnNetwork(
     extra: signalOffer?.extra,
   };
 
+  if (!(await isPageOpen(tabId, pageState))) {
+    throw new Error('The page was closed before the payment was sent');
+  }
+
   // Get /supported from facilitator and find matching network
   const supported: SupportedResponse = await getSupported(
     pageState.facilitatorUrl,
@@ -792,7 +790,7 @@ async function attemptPaymentOnNetwork(
     asset: offer.asset,
     amount: offer.amount,
     payTo: offer.payTo,
-    maxTimeoutSeconds: offer.maxTimeoutSeconds ?? 300,
+    maxTimeoutSeconds: Math.min(offer.maxTimeoutSeconds ?? 300, MAX_AUTHORIZATION_SECONDS),
     extra: {
       ...(offer.extra as Record<string, unknown> | undefined ?? {}),
       ...(supportedKind.extra ?? {}),
@@ -845,7 +843,10 @@ async function attemptPaymentOnNetwork(
     timestamp: Date.now(),
   };
 
-  // From here until the facilitator clearly refuses, the page counts as charged
+  // From here until the facilitator clearly refuses, the page counts as charged.
+  // A refusal brings back the earlier record: it may be of a payment whose
+  // outcome is still unknown.
+  const earlier = (await getPagePayment(tabId, pageState)) ?? null;
   await setPagePayment(tabId, pageState, { status: 'settling' });
 
   if (pageState.optimistic) {
@@ -857,15 +858,15 @@ async function attemptPaymentOnNetwork(
       await savePendingPayment(requestId, tabId, pageState);
     } catch (err) {
       // Nothing was sent to the facilitator yet
-      await setPagePayment(tabId, pageState, null);
+      await setPagePayment(tabId, pageState, earlier);
       throw err;
     }
 
-    await postToPage(tabId, pageState, { type: 'PAYMENT_OPTIMISTIC', amount: offer.amount });
+    void postToPage(tabId, pageState, { type: 'PAYMENT_OPTIMISTIC', amount: offer.amount });
     setBadge(tabId, '\u23F3', BADGE_COLORS.detected);
 
     // Settle in background (don't await before returning)
-    void settleInBackground(tabId, pageState, record, paymentPayload, paymentRequirements, autoPay);
+    void settleInBackground(tabId, pageState, record, paymentPayload, paymentRequirements, { autoPay, earlier });
 
     return {
       success: true,
@@ -893,7 +894,7 @@ async function attemptPaymentOnNetwork(
       throw err;
     }
     // Settlement failed on this network — allow retry on next
-    await setPagePayment(tabId, pageState, null);
+    await bestEffort('page payment', () => setPagePayment(tabId, pageState, earlier));
     const errorMessage = err instanceof Error ? err.message : 'Settlement failed';
     return { success: false, response: { success: false, error: errorMessage } };
   }
@@ -906,7 +907,7 @@ async function attemptPaymentOnNetwork(
   console.log(`[paperwall ${ts()}] Settlement confirmed:`, { requestId, txHash: receipt.txHash });
 
   setBadge(tabId, '\u2713', BADGE_COLORS.success);
-  await postToPage(tabId, pageState, { type: 'PAYMENT_COMPLETE', success: true, receipt });
+  void postToPage(tabId, pageState, { type: 'PAYMENT_COMPLETE', success: true, receipt });
 
   return {
     success: true,
@@ -939,7 +940,7 @@ async function settleInBackground(
   record: PaymentRecord,
   paymentPayload: PaymentPayload,
   paymentRequirements: PaymentRequirements,
-  autoPay: boolean,
+  { autoPay, earlier }: { readonly autoPay: boolean; readonly earlier: PagePayment | null },
 ): Promise<void> {
   const { requestId } = record;
   console.log(`[paperwall ${ts()}] Background settlement started for request:`, requestId);
@@ -958,7 +959,7 @@ async function settleInBackground(
       await bestEffort('page payment', () => setPagePayment(tabId, page, { status: 'paid', receipt }));
       await bestEffort('history', () =>
         updatePaymentStatus(requestId, 'confirmed', { txHash: receipt.txHash, settledAt: Date.now() }));
-      await postToPage(tabId, page, { type: 'PAYMENT_CONFIRMED', success: true, receipt });
+      void postToPage(tabId, page, { type: 'PAYMENT_CONFIRMED', success: true, receipt });
       await setBadgeOnPage(tabId, page, '\u2713', BADGE_COLORS.success);
       return;
     }
@@ -970,11 +971,11 @@ async function settleInBackground(
       // The history record stays pending, and the budget stays deducted
       await bestEffort('page payment', () => setPagePayment(tabId, page, { status: 'unknown' }));
     } else {
-      await bestEffort('page payment', () => setPagePayment(tabId, page, null));
+      await bestEffort('page payment', () => setPagePayment(tabId, page, earlier));
       await bestEffort('history', () => updatePaymentStatus(requestId, 'failed', { error: errorMessage }));
       if (autoPay) await bestEffort('budget refund', () => refundSpending(page.origin, page.price));
     }
-    await postToPage(tabId, page, { type: 'PAYMENT_SETTLE_FAILED', success: false, error: errorMessage });
+    void postToPage(tabId, page, { type: 'PAYMENT_SETTLE_FAILED', success: false, error: errorMessage });
     await setBadgeOnPage(tabId, page, '!', BADGE_COLORS.error);
   } finally {
     paymentsInProgress.delete(tabId);
@@ -991,26 +992,35 @@ async function readPendingPayments(): Promise<PendingPayments> {
   return (data['pendingPayments'] as PendingPayments | undefined) ?? {};
 }
 
-/** Remembers an in-flight payment for recovery after a service worker restart. */
-async function savePendingPayment(
-  requestId: string,
-  tabId: number,
-  page: ActivePageState,
-): Promise<void> {
-  const pending = await readPendingPayments();
-  pending[requestId] = {
-    requestId,
-    tabId,
-    page: { pageId: page.pageId, url: page.url, requestId: page.requestId },
-    signedAt: Date.now(),
-  };
-  await chrome.storage.session.set({ pendingPayments: pending });
+// Two tabs may pay at once, so changes to the shared list wait for each other
+let pendingQueue: Promise<unknown> = Promise.resolve();
+
+function changePendingPayments(change: (pending: PendingPayments) => void): Promise<void> {
+  const run = pendingQueue.then(async () => {
+    const pending = await readPendingPayments();
+    change(pending);
+    await chrome.storage.session.set({ pendingPayments: pending });
+  });
+  pendingQueue = run.catch(() => undefined);
+  return run;
 }
 
-async function removePendingPayment(requestId: string): Promise<void> {
-  const pending = await readPendingPayments();
-  delete pending[requestId];
-  await chrome.storage.session.set({ pendingPayments: pending });
+/** Remembers an in-flight payment for recovery after a service worker restart. */
+function savePendingPayment(requestId: string, tabId: number, page: ActivePageState): Promise<void> {
+  return changePendingPayments((pending) => {
+    pending[requestId] = {
+      requestId,
+      tabId,
+      page: { pageId: page.pageId, url: page.url, requestId: page.requestId },
+      signedAt: Date.now(),
+    };
+  });
+}
+
+function removePendingPayment(requestId: string): Promise<void> {
+  return changePendingPayments((pending) => {
+    delete pending[requestId];
+  });
 }
 
 // ── SW Restart Recovery ─────────────────────────────────────────────
@@ -1023,19 +1033,19 @@ export async function recoverPendingPayments(): Promise<void> {
   const pending = await readPendingPayments();
   const now = Date.now();
 
-  for (const [requestId, payment] of Object.entries(pending)) {
+  for (const payment of Object.values(pending)) {
     const signedAt = (payment['signedAt'] as number) ?? 0;
     const tabId = (payment['tabId'] as number) ?? 0;
     const page = payment['page'] as (PageIdentity & { requestId?: string }) | undefined;
+    if (!page) continue;
 
     const errorMsg = now - signedAt > PENDING_TIMEOUT_MS
       ? 'Settlement timeout (service worker restarted)'
       : 'Settlement interrupted (service worker restarted)';
 
-    await updatePaymentStatus(requestId, 'failed', { error: errorMsg });
-    if (page) {
-      await postToPage(tabId, page, { type: 'PAYMENT_SETTLE_FAILED', success: false, error: errorMsg });
-    }
+    // The history record stays pending: the payment may have gone through.
+    // Every message waits for the recovery, so do not wait for the page.
+    void postToPage(tabId, page, { type: 'PAYMENT_SETTLE_FAILED', success: false, error: errorMsg });
   }
 
   await chrome.storage.session.set({ pendingPayments: {} });
@@ -1093,6 +1103,9 @@ async function bestEffort(what: string, task: () => Promise<unknown>): Promise<v
   }
 }
 
+/** Longest time a signed authorization may stay usable. */
+const MAX_AUTHORIZATION_SECONDS = 600;
+
 // Far above what a real signal needs (about 1 KB with four networks)
 const MAX_PAGE_STATE_LENGTH = 32_768;
 const MAX_ID_LENGTH = 128;
@@ -1107,6 +1120,7 @@ function readId(value: unknown): string | undefined {
 /**
  * Sends a payment message to the page it belongs to. The tab may show another
  * page by now, so the content script drops messages with another page ID or URL.
+ * Never rejects, and must not hold up a payment: a frozen tab may never answer.
  */
 async function postToPage(
   tabId: number,
@@ -1145,7 +1159,9 @@ async function setBadgeOnPage(
   text: string,
   color: string,
 ): Promise<void> {
-  if (await isPageOpen(tabId, page)) setBadge(tabId, text, color);
+  await bestEffort('badge', async () => {
+    if (await isPageOpen(tabId, page)) setBadge(tabId, text, color);
+  });
 }
 
 function setBadge(tabId: number, text: string, color: string): void {
@@ -1329,10 +1345,14 @@ export function handleMessage(
         const pageId = message['pageId'];
         const url = message['url'];
         const price = message['price'];
-        const approved = typeof pageId === 'string' && typeof url === 'string' && typeof price === 'string'
-          ? { pageId, url, price }
-          : undefined;
-        return handleSignAndPay(tabId, { autoPay: false, approved });
+        const network = message['network'];
+        if (
+          typeof pageId !== 'string' || typeof url !== 'string' ||
+          typeof price !== 'string' || typeof network !== 'string'
+        ) {
+          return { success: false, error: 'Invalid parameters: pageId, url, price and network required' };
+        }
+        return handleSignAndPay(tabId, { autoPay: false, approved: { pageId, url, price, network } });
       }
       case 'GET_HISTORY':
         return handleGetHistory(message);

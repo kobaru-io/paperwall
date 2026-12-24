@@ -327,8 +327,10 @@ export function renderDashboard(
       if (response.success && response.detected) {
         const origin = response.origin as string;
         const price = response.price as string;
-        pageStatus.textContent = response.paid
+        pageStatus.textContent = response.payment === 'paid'
           ? `You paid $${formatUsdcFromString(price)} for this page.`
+          : response.payment === 'settling'
+          ? `Your payment of $${formatUsdcFromString(price)} for this page is being confirmed.`
           : `Paperwall detected on ${origin} -- $${formatUsdcFromString(price)}`;
         pageStatus.className = 'page-status page-status--detected';
       } else {

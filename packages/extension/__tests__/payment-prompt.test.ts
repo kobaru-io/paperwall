@@ -72,7 +72,7 @@ describe('renderPaymentPrompt', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
 
     expect(chrome.runtime.sendMessage).toHaveBeenCalledWith({
-      type: 'SIGN_AND_PAY', tabId: 1, pageId: 'doc-1', url: 'https://example.com/a', price: '10000',
+      type: 'SIGN_AND_PAY', tabId: 1, pageId: 'doc-1', url: 'https://example.com/a', price: '10000', network: 'eip155:324705682',
     });
   });
 

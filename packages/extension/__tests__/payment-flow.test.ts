@@ -73,13 +73,21 @@ import { _resetRateLimiterForTest } from '../src/background/auto-pay-rules.js';
 
 // ── Helpers ──────────────────────────────────────────────────────────
 
+// Fills in what the popup sends back on approval: the page it showed
+async function withPage(message: Record<string, unknown>): Promise<Record<string, unknown>> {
+  if (message['type'] !== 'SIGN_AND_PAY') return { pageId: 'doc-1', ...message };
+  const { url = '', price = '', network = '' } =
+    (await chrome.storage.session.get('activePage:1'))['activePage:1'] as Record<string, string> ?? {};
+  return { pageId: 'doc-1', url, price, network, ...message };
+}
+
 function sendMessage(message: Record<string, unknown>): Promise<Record<string, unknown>> {
   const sender = message.type === 'PAGE_HAS_PAPERWALL'
     ? { tab: { id: 1, url: message['url'] as string }, url: message['url'] as string }
     : { tab: { id: 1 }, url: 'chrome-extension://test-extension-id/popup.html' };
-  return new Promise((resolve) => {
+  return new Promise(async (resolve) => {
     handleMessage(
-      { pageId: 'doc-1', ...message },
+      await withPage(message),
       sender as chrome.runtime.MessageSender,
       (response: unknown) => resolve(response as Record<string, unknown>),
     );

@@ -88,8 +88,12 @@ function announce(overrides: Record<string, unknown> = {}): Promise<Record<strin
   });
 }
 
-const pay = () => send({ type: 'SIGN_AND_PAY', tabId: 1 });
 const pageState = () => send({ type: 'GET_PAGE_STATE', tabId: 1 });
+// Approves whatever the popup would show now
+async function pay(): Promise<Record<string, unknown>> {
+  const { pageId = 'doc-1', url = URL_A, price = '10000', network = SKALE } = await pageState();
+  return send({ type: 'SIGN_AND_PAY', tabId: 1, pageId, url, price, network });
+}
 const settled = { success: true, transaction: '0xabc', network: SKALE, payer: '0x1' };
 const sentToTab = (type: string) =>
   sendToTab.mock.calls.map((call) => call[1] as Record<string, unknown>).filter((m) => m['type'] === type);
@@ -129,7 +133,7 @@ describe('repeat payments', () => {
     await flush();
 
     expect(await pay()).toEqual({ success: false, error: 'This page is already paid' });
-    expect((await pageState())['paid']).toBe(true);
+    expect((await pageState())['payment']).toBe('paid');
     expect(settle).toHaveBeenCalledTimes(1);
   });
 
@@ -140,7 +144,7 @@ describe('repeat payments', () => {
 
     await announce({ pageId: 'doc-2' });
 
-    expect((await pageState())['paid']).toBe(false);
+    expect((await pageState())['payment']).toBeUndefined();
   });
 
   it('does not auto-pay again when the SDK of a paid page re-mounts', async () => {
@@ -181,7 +185,7 @@ describe('repeat payments', () => {
     await announce();
 
     expect(sentToTab('PAYMENT_CONFIRMED').at(-1)).toMatchObject({ pageId: 'doc-1', requestId: 'sdk-1' });
-    expect((await pageState())['paid']).toBe(true);
+    expect((await pageState())['payment']).toBe('paid');
   });
 
   it('unlocks an SDK that re-mounts while the payment is settling', async () => {
@@ -232,7 +236,7 @@ describe('repeat payments', () => {
       await pay();
       await flush();
 
-      expect((await pageState())['paid']).toBe(false);
+      expect((await pageState())['payment']).toBeUndefined();
       expect((await pay()).success).toBe(true);
     });
 
@@ -259,7 +263,7 @@ describe('repeat payments', () => {
       await flush();
 
       expect(settle).toHaveBeenCalledTimes(1);
-      expect(await pageState()).toMatchObject({ paid: false, paymentUnknown: true });
+      expect(await pageState()).toMatchObject({ detected: true, payment: 'unknown' });
       expect((await history()).map((r) => r.status)).toEqual(['pending']);
       expect((await pay()).success).toBe(true);
     });
@@ -272,6 +276,20 @@ describe('repeat payments', () => {
       expect(settle).toHaveBeenCalledTimes(1);
     });
 
+    it('keeps the warning when a manual retry is refused', async () => {
+      vi.mocked(settle).mockRejectedValueOnce(unclear()).mockRejectedValue(new Error('Rate limited'));
+      await trust();
+      await announce();
+      await flush();
+      await pay();
+      await flush();
+
+      await announce({ requestId: 'sdk-2' });
+
+      expect(await pageState()).toMatchObject({ payment: 'unknown' });
+      expect(settle).toHaveBeenCalledTimes(2);
+    });
+
     it('covers payments interrupted by a service worker restart', async () => {
       vi.mocked(settle).mockReturnValueOnce(new Promise(() => {}));
       await trust();
@@ -282,8 +300,21 @@ describe('repeat payments', () => {
       await announce({ requestId: 'sdk-2' });
 
       expect(settle).toHaveBeenCalledTimes(1);
-      expect(await pageState()).toMatchObject({ paid: false, paymentUnknown: true });
+      expect(await pageState()).toMatchObject({ detected: true, payment: 'unknown' });
       expect(sentToTab('PAYMENT_SETTLE_FAILED')).toHaveLength(1);
+      expect((await history()).map((r) => r.status)).toEqual(['pending']);
+    });
+
+    it('answers while a frozen page does not', async () => {
+      vi.mocked(settle).mockReturnValueOnce(new Promise(() => {}));
+      await announce();
+      await pay();
+      _resetPageStateForTest();
+      sendToTab.mockReturnValue(new Promise(() => {}));
+      registerMessageRouter();
+
+      expect(await send({ type: 'GET_WALLET_STATE' })).toMatchObject({ exists: true });
+      sendToTab.mockResolvedValue(undefined);
     });
   });
 
@@ -301,6 +332,25 @@ describe('repeat payments', () => {
 
       expect((await pay())['error']).toBe('This page is already paid');
       expect(settle).toHaveBeenCalledTimes(1);
+    });
+
+    it('gives the budget and the tab back when the wallet cannot be read', async () => {
+      await trust();
+      local.get.mockImplementationOnce(local.get.getMockImplementation()!);
+      const read = local.get.getMockImplementation()!;
+      let failed = false;
+      local.get.mockImplementation(async (keys) => {
+        if (keys === 'wallet' && !failed) {
+          failed = true;
+          throw new Error('Disk error');
+        }
+        return read(keys);
+      });
+      await announce();
+      local.get.mockImplementation(read);
+
+      expect((await rules()).dailySpentRaw).toBe('0');
+      expect((await pay()).success).toBe(true);
     });
 
     it('leaves the page payable when nothing was sent', async () => {
@@ -332,16 +382,48 @@ describe('repeat payments', () => {
     });
 
     it.each([
-      ['price', { price: '10000', pageId: 'doc-1', url: URL_A }, { price: '20000', signal: signal(offer(SKALE, '20000')) }],
-      ['address', { price: '10000', pageId: 'doc-1', url: URL_A }, { url: URL_B }],
-    ])('refuses an approval when the %s changed after the popup opened', async (_name, approved, change) => {
+      ['price', { price: '20000', signal: signal(offer(SKALE, '20000')) }],
+      ['address', { url: URL_B }],
+      ['network', { network: 'eip155:8453', signal: signal(offer('eip155:8453', '10000')) }],
+    ])('refuses an approval when the %s changed after the popup opened', async (_name, change) => {
       await announce();
+      const approved = { pageId: 'doc-1', url: URL_A, price: '10000', network: SKALE };
       await announce(change);
 
       const response = await send({ type: 'SIGN_AND_PAY', tabId: 1, ...approved });
 
       expect(response['error']).toContain('This page changed');
       expect(settle).not.toHaveBeenCalled();
+    });
+
+    it('auto-pays the price that was checked, not one announced meanwhile', async () => {
+      await trust();
+
+      await Promise.all([
+        announce({ signal: signal(offer(SKALE, '10000')) }),
+        announce({ price: '5000000', signal: signal(offer(SKALE, '5000000')) }),
+      ]);
+      await flush();
+
+      const amounts = vi.mocked(settle).mock.calls.map((call) => call[3].amount);
+      expect(amounts).not.toContain('5000000');
+      expect((await rules()).dailySpentRaw).toBe(String(10000 * amounts.length));
+    });
+
+    it.each(['0', '-10000', '1.5', ''])('refuses a price of %j', async (price) => {
+      expect(await announce({ price, signal: signal(offer(SKALE, price)) })).toMatchObject({ success: false });
+      expect(await pageState()).toEqual({ success: true, detected: false });
+    });
+
+    it('signs once per network, for a limited time', async () => {
+      vi.mocked(verify).mockResolvedValue({ isValid: false } as Awaited<ReturnType<typeof verify>>);
+      const greedy = { ...offer(SKALE, '10000'), maxTimeoutSeconds: 1e9 };
+      await announce({ signal: signal(greedy, greedy, greedy) });
+
+      await pay();
+
+      expect(verify).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(verify).mock.calls[0]?.[3].maxTimeoutSeconds).toBe(600);
     });
 
     it('does not let two tabs spend the same budget', async () => {

@@ -5,8 +5,6 @@
 // SW sends response → bridge posts PAPERWALL_PAYMENT_RESULT back to page
 // SDK posts PAPERWALL_PING → bridge immediately posts PAPERWALL_PONG (no SW)
 
-import { pageUrl } from '../shared/page-url.js';
-
 const PAPERWALL_PREFIX = 'PAPERWALL_';
 
 let windowListener: ((event: MessageEvent) => void) | null = null;
@@ -18,9 +16,11 @@ let runtimeListener: ((
 /**
  * Initializes the content script message bridge.
  * Listens for SDK postMessage events and relays to/from the service worker.
- * `pageId` identifies this document in both directions.
+ * `pageId` identifies this document in both directions, and `announcedUrl`
+ * returns the URL it last announced. The page may have changed its address
+ * since then without becoming another page.
  */
-export function initBridge(pageId?: string): void {
+export function initBridge(pageId?: string, announcedUrl?: () => string | null): void {
   // Clean up any previous bridge
   destroyBridge();
 
@@ -37,7 +37,7 @@ export function initBridge(pageId?: string): void {
     // A result can arrive after the reader moved to another page in this tab.
     // It belongs to the page that paid, so do not show it to this one.
     if (msg.pageId !== pageId) return;
-    if (typeof msg.url === 'string' && msg.url !== pageUrl(window.location.href)) return;
+    if (announcedUrl && msg.url !== announcedUrl()) return;
 
     // Relay PAYMENT_COMPLETE messages to the SDK (backward compat, non-optimistic flow)
     if (msg.type === 'PAYMENT_COMPLETE') {

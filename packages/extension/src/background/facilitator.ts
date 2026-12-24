@@ -13,6 +13,9 @@ import { isPrivateIP } from '../shared/origin-security.js';
 
 export type { PaymentPayload, PaymentRequirements, VerifyResponse, SettleResponse, SupportedResponse };
 
+/** Longest hash or error text kept from a facilitator. */
+const MAX_TEXT_LENGTH = 300;
+
 /** Request timeout in milliseconds. */
 const REQUEST_TIMEOUT_MS = 30_000;
 
@@ -52,13 +55,7 @@ export async function getSupported(
   const url = `${facilitatorUrl.replace(/\/$/, '')}/supported`;
   const headers = buildHeaders(siteKey);
 
-  const response = await fetchWithTimeout(url, {
-    method: 'GET',
-    headers,
-  });
-
-  await assertOk(response);
-  const data = (await response.json()) as SupportedResponse;
+  const data = await fetchWithTimeout(url, { method: 'GET', headers }, readJson<SupportedResponse>);
   supportedCache.set(cacheKey, { data, timestamp: Date.now() });
   return data;
 }
@@ -83,17 +80,14 @@ export async function verify(
   const url = `${facilitatorUrl.replace(/\/$/, '')}/verify`;
   const headers = buildHeaders(siteKey);
 
-  const response = await fetchWithTimeout(url, {
+  return fetchWithTimeout(url, {
     method: 'POST',
     headers: {
       ...headers,
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({ paymentPayload: payload, paymentRequirements: requirements }),
-  });
-
-  await assertOk(response);
-  return response.json() as Promise<VerifyResponse>;
+  }, readJson<VerifyResponse>);
 }
 
 /**
@@ -126,32 +120,43 @@ export async function settle(
   const url = `${facilitatorUrl.replace(/\/$/, '')}/settle`;
   const headers = buildHeaders(siteKey);
 
-  let result: Partial<SettleResponse> | null;
+  let status: number;
+  let result: Partial<SettleResponse> & { readonly error?: unknown };
   try {
-    const response = await fetchWithTimeout(url, {
-      method: 'POST',
-      headers: {
-        ...headers,
-        'Content-Type': 'application/json',
+    [status, result] = await fetchWithTimeout(
+      url,
+      {
+        method: 'POST',
+        headers: {
+          ...headers,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ paymentPayload: payload, paymentRequirements: requirements }),
       },
-      body: JSON.stringify({ paymentPayload: payload, paymentRequirements: requirements }),
-    });
-
-    if (REFUSED_STATUSES.has(response.status)) await assertOk(response);
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    result = (await response.json()) as Partial<SettleResponse> | null;
+      async (response) => {
+        // A refusal is final even without a readable body
+        const body: unknown = await response.json().catch(() => null);
+        return [response.status, body !== null && typeof body === 'object' ? body : {}];
+      },
+    );
   } catch (err) {
-    if (err instanceof FacilitatorError) throw err;
     throw new SettlementUnknownError(err);
   }
 
-  if (result?.success === false) {
-    throw new FacilitatorError(result.errorReason ?? 'Settlement failed', 'FACILITATOR_ERROR');
+  // A failure that names a transaction, or says it is pending, was broadcast
+  const broadcast = Boolean(result.transaction) || [result.errorReason, result.error].includes('settlement_pending');
+
+  if (status === 200 && result.success !== false && typeof result.transaction === 'string' && result.transaction) {
+    return { ...result, transaction: result.transaction.slice(0, MAX_TEXT_LENGTH) } as SettleResponse;
   }
-  if (typeof result?.transaction !== 'string') {
-    throw new SettlementUnknownError(new Error('Unreadable settlement response'));
+  if (!broadcast && (REFUSED_STATUSES.has(status) || (status === 200 && result.success === false))) {
+    const reason = result.errorReason ?? result.error;
+    throw new FacilitatorError(
+      typeof reason === 'string' ? reason.slice(0, MAX_TEXT_LENGTH) : `Facilitator error: HTTP ${status}`,
+      'FACILITATOR_ERROR',
+    );
   }
-  return result as SettleResponse;
+  throw new SettlementUnknownError(new Error(`HTTP ${status}`));
 }
 
 // ── URL Validation ──────────────────────────────────────────────
@@ -192,10 +197,12 @@ function buildHeaders(
   return headers;
 }
 
-async function fetchWithTimeout(
+/** The timeout also covers `read`, because a response body can stall too. */
+async function fetchWithTimeout<T>(
   url: string,
   options: RequestInit,
-): Promise<Response> {
+  read: (response: Response) => Promise<T>,
+): Promise<T> {
   const controller = new AbortController();
   const timeoutId = setTimeout(
     () => controller.abort(),
@@ -203,13 +210,18 @@ async function fetchWithTimeout(
   );
 
   try {
-    return await fetch(url, {
+    return await read(await fetch(url, {
       ...options,
       signal: controller.signal,
-    });
+    }));
   } finally {
     clearTimeout(timeoutId);
   }
+}
+
+async function readJson<T>(response: Response): Promise<T> {
+  await assertOk(response);
+  return (await response.json()) as T;
 }
 
 async function assertOk(response: Response): Promise<void> {
