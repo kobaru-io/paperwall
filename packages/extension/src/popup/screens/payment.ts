@@ -48,7 +48,7 @@ export function renderPaymentPrompt(
       alertBanner.textContent =
         'An earlier payment for this page may still go through. Check your balance before paying again.';
     } else if (isBudgetExceeded) {
-      alertBanner.textContent = 'Auto-pay paused: spending limit reached for this period.';
+      alertBanner.textContent = 'Auto-pay paused: spending limit reached for this period. You can change your limits in the Budget tab.';
     } else {
       alertBanner.textContent = 'Auto-pay paused: price exceeds your approved amount.';
     }
@@ -99,14 +99,13 @@ export function renderPaymentPrompt(
   const buttonStack = document.createElement('div');
   buttonStack.className = 'payment-buttons-stack';
 
-  // Primary: Pay & Auto-approve (or context variant)
+  // Primary: Pay & Auto-approve (or context variant). Left out when a limit was
+  // reached: approving the site again does not raise any limit.
   const autoApproveButton = document.createElement('button');
   autoApproveButton.type = 'button';
   autoApproveButton.className = 'btn btn-primary';
   if (isPriceIncreased) {
     autoApproveButton.textContent = `Pay $${formatUsdcFromString(pageState.price)} & Update Limit`;
-  } else if (isBudgetExceeded) {
-    autoApproveButton.textContent = `Pay $${formatUsdcFromString(pageState.price)} & Increase Budget`;
   } else {
     autoApproveButton.textContent = `Pay $${formatUsdcFromString(pageState.price)} & Auto-approve`;
   }
@@ -114,7 +113,7 @@ export function renderPaymentPrompt(
   // Secondary: Pay once
   const payOnceButton = document.createElement('button');
   payOnceButton.type = 'button';
-  payOnceButton.className = 'btn btn-secondary';
+  payOnceButton.className = isBudgetExceeded ? 'btn btn-primary' : 'btn btn-secondary';
   payOnceButton.textContent = `Pay $${formatUsdcFromString(pageState.price)} once`;
 
   // Text links: Reject + Block this site
@@ -133,7 +132,8 @@ export function renderPaymentPrompt(
 
   linksRow.append(rejectLink, blockLink);
 
-  buttonStack.append(autoApproveButton, payOnceButton, linksRow);
+  if (!isBudgetExceeded) buttonStack.append(autoApproveButton);
+  buttonStack.append(payOnceButton, linksRow);
 
   // ── Block Confirmation ───────────────────────────────────────
   const blockConfirm = document.createElement('div');
@@ -278,7 +278,7 @@ export function renderPaymentPrompt(
   if (alertBanner) container.appendChild(alertBanner);
   container.append(siteSection, statusDisplay, buttonStack, blockConfirm);
 
-  autoApproveButton.focus();
+  (isBudgetExceeded ? payOnceButton : autoApproveButton).focus();
 }
 
 // ── Explainer Overlay ─────────────────────────────────────────────

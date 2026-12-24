@@ -224,15 +224,16 @@ describe('renderPaymentPrompt', () => {
       expect(alert!.textContent).toContain('spending limit');
     });
 
-    it('shows "Increase Budget" button text', () => {
+    it('offers only a single payment, since approving the site raises no limit', () => {
       renderPaymentPrompt(
         container,
         makePageState({ autoPayReason: 'Global daily budget exceeded' }),
         onComplete,
       );
 
-      const primary = container.querySelector('.btn-primary') as HTMLButtonElement;
-      expect(primary.textContent).toContain('Increase Budget');
+      const buttons = [...container.querySelectorAll('.payment-buttons-stack > .btn')];
+      expect(buttons.map((b) => b.textContent)).toEqual(['Pay $0.01 once']);
+      expect(container.querySelector('.payment-alert')!.textContent).toContain('Budget tab');
     });
   });
 

@@ -206,6 +206,22 @@ describe('auto-pay-storage', () => {
       expect(rules.sites['https://blog.com']!.monthlyBudgetRaw).toBe('750000');
     });
 
+    it('keeps the budget and spending of a site that is already trusted', async () => {
+      const site = {
+        origin: 'https://news.com',
+        maxAmountRaw: '50000',
+        monthlyBudgetRaw: '5000000',
+        monthlySpentRaw: '1200000',
+        monthlyPeriodStart: Date.now(),
+        createdAt: 1,
+      };
+      await seedRules({ sites: { 'https://news.com': site } });
+      await trustSite('https://news.com', '80000');
+
+      const rules = await storedRules();
+      expect(rules.sites['https://news.com']).toEqual({ ...site, maxAmountRaw: '80000' });
+    });
+
     it('removes site from denylist when trusting', async () => {
       await seedRules({ denylist: ['https://bad.com', 'https://news.com'] });
       await trustSite('https://news.com', '50000');

@@ -11,7 +11,7 @@ Comes from `description` in `packages/extension/manifest.json` (132 characters a
 ## Description
 
 ```text
-Pay a few cents to read a page, without a subscription. Paperwall is a micropayment wallet for websites that support Paperwall. You pay in USDC, a digital dollar.
+Swap ads for pocket change: pay a few cents, straight to your favorite creators. Paperwall is a wallet for websites that support Paperwall. You pay page by page in USDC, a digital dollar, without a subscription.
 
 PAY FOR CONTENT
 • When a page asks for payment, the Paperwall icon shows a $ badge. Open it to see the site, the price and the network.
@@ -63,3 +63,12 @@ Asked in the **Privacy practices** tab of the Chrome dashboard.
 | `storage` | Keeps the encrypted wallet, the auto-pay limits, the trusted and blocked sites, the payment history and the last known balances on the device. While the wallet is unlocked, session storage holds the key and the state of the open pages that ask for payment. |
 | Host permissions | `gateway.kobaru.io` is the default payment service, which verifies and settles payments. A website can name another HTTPS payment service, and the extension then sends the signed payment there. The `skalenodes.com` and `base.org` addresses are the SKALE and Base network servers, used to read the USDC balance. The content script runs on all websites because any website can support Paperwall: it looks for the Paperwall payment tag in the page. |
 | Remote code | Not used. All code is in the package. |
+
+## Data declarations
+
+| Store | Where | Declare |
+|-------|-------|---------|
+| Chrome | **Privacy practices** tab, data usage | Financial and payment information, authentication information, web history |
+| Firefox | `data_collection_permissions` in the manifest | `browsingActivity` (address of the page paid for), `financialAndPaymentInfo` (wallet address and signed payment) |
+
+Keep both in step with the [privacy page](https://www.paperwall.app/privacy).
