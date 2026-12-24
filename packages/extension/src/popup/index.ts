@@ -98,6 +98,9 @@ async function showMainOrPayment(
           clearHistoryCache();
           renderMainShell(app, address, 'dashboard');
         },
+        () => {
+          renderMainShell(app, address, 'budget');
+        },
       );
     } else {
       await renderMainShell(app, address, initialTab);

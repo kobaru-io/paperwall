@@ -65,11 +65,11 @@ describe('page state', () => {
     await setActivePage(1, page());
 
     await Promise.all([
-      updateActivePage(1, page(), { autoPayReason: 'Site is not trusted' }),
+      updateActivePage(1, page(), { price: '20000' }),
       updateActivePage(1, page(), { network: 'eip155:8453' }),
     ]);
 
-    expect(await getActivePage(1)).toMatchObject({ autoPayReason: 'Site is not trusted', network: 'eip155:8453' });
+    expect(await getActivePage(1)).toMatchObject({ price: '20000', network: 'eip155:8453' });
   });
 
   it('only deactivates the document that left', async () => {

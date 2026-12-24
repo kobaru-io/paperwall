@@ -239,7 +239,7 @@ describe('auto-pay-rules', () => {
       // $0.01 would exceed remaining $0.005
       const result = await checkAutoPayEligibility('https://example.com', '10000');
       expect(result.action).toBe('prompt-budget-exceeded');
-      expect(result.reason).toContain('daily');
+      expect(result.reason).toContain('daily budget');
     });
 
     it('passes when daily budget has room', async () => {
@@ -270,7 +270,7 @@ describe('auto-pay-rules', () => {
 
       const result = await checkAutoPayEligibility('https://example.com', '10000');
       expect(result.action).toBe('prompt-budget-exceeded');
-      expect(result.reason).toContain('monthly');
+      expect(result.reason).toContain('monthly budget');
     });
   });
 

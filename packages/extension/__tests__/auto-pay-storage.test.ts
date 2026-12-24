@@ -212,14 +212,17 @@ describe('auto-pay-storage', () => {
         maxAmountRaw: '50000',
         monthlyBudgetRaw: '5000000',
         monthlySpentRaw: '1200000',
-        monthlyPeriodStart: Date.now(),
+        monthlyPeriodStart: 1,
         createdAt: 1,
       };
       await seedRules({ sites: { 'https://news.com': site } });
-      await trustSite('https://news.com', '80000');
 
-      const rules = await storedRules();
-      expect(rules.sites['https://news.com']).toEqual({ ...site, maxAmountRaw: '80000' });
+      await trustSite('https://news.com', '80000');
+      expect((await storedRules()).sites['https://news.com']).toEqual({ ...site, maxAmountRaw: '80000' });
+
+      // A cheaper page does not lower what the reader already accepted
+      await trustSite('https://news.com', '10000');
+      expect((await storedRules()).sites['https://news.com']).toEqual({ ...site, maxAmountRaw: '80000' });
     });
 
     it('removes site from denylist when trusting', async () => {

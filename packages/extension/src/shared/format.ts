@@ -38,10 +38,11 @@ export function dollarToRaw(dollar: string): string {
 }
 
 /**
- * Converts raw USDC units (6 decimals) to a dollar string with 2 decimal places.
+ * Converts raw USDC units (6 decimals) to a dollar string for an input. Keeps
+ * every decimal, so saving an unchanged value does not change the amount.
  */
 export function rawToDollar(raw: string): string {
-  return (Number(raw) / 1_000_000).toFixed(2);
+  return formatUsdcFromString(raw);
 }
 
 /**

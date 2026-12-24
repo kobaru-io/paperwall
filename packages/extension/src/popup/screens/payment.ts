@@ -1,5 +1,5 @@
 // ── Payment Prompt Screen ────────────────────────────────────────
-// Displays 3-option payment prompt: Pay & Auto-approve, Pay once, Reject/Block.
+// Displays the payment prompt: Pay & Auto-approve, Pay once, Reject/Block.
 // Context-aware variants for budget-exceeded and price-increased cases.
 
 import { formatUsdcFromString } from '../../shared/format.js';
@@ -22,6 +22,7 @@ export function renderPaymentPrompt(
   container: HTMLElement,
   pageState: PageState,
   onComplete: () => void,
+  onChangeLimits: () => void,
 ): void {
   container.innerHTML = '';
   container.style.padding = '16px';
@@ -48,7 +49,7 @@ export function renderPaymentPrompt(
       alertBanner.textContent =
         'An earlier payment for this page may still go through. Check your balance before paying again.';
     } else if (isBudgetExceeded) {
-      alertBanner.textContent = 'Auto-pay paused: spending limit reached for this period. You can change your limits in the Budget tab.';
+      alertBanner.textContent = 'Auto-pay paused: spending limit reached for this period.';
     } else {
       alertBanner.textContent = 'Auto-pay paused: price exceeds your approved amount.';
     }
@@ -116,6 +117,12 @@ export function renderPaymentPrompt(
   payOnceButton.className = isBudgetExceeded ? 'btn btn-primary' : 'btn btn-secondary';
   payOnceButton.textContent = `Pay $${formatUsdcFromString(pageState.price)} once`;
 
+  const changeLimitsButton = document.createElement('button');
+  changeLimitsButton.type = 'button';
+  changeLimitsButton.className = 'btn btn-secondary';
+  changeLimitsButton.textContent = 'Change limits';
+  changeLimitsButton.addEventListener('click', onChangeLimits);
+
   // Text links: Reject + Block this site
   const linksRow = document.createElement('div');
   linksRow.className = 'payment-links';
@@ -132,8 +139,11 @@ export function renderPaymentPrompt(
 
   linksRow.append(rejectLink, blockLink);
 
-  if (!isBudgetExceeded) buttonStack.append(autoApproveButton);
-  buttonStack.append(payOnceButton, linksRow);
+  if (isBudgetExceeded) {
+    buttonStack.append(payOnceButton, changeLimitsButton, linksRow);
+  } else {
+    buttonStack.append(autoApproveButton, payOnceButton, linksRow);
+  }
 
   // ── Block Confirmation ───────────────────────────────────────
   const blockConfirm = document.createElement('div');
