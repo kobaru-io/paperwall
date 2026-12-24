@@ -154,7 +154,7 @@ describe('bridge', () => {
       initBridge();
 
       getRuntimeListener()(
-        { type: 'PAYMENT_OPTIMISTIC', requestId: 'req-1', amount: '50000', url: 'https://example.com' },
+        { type: 'PAYMENT_OPTIMISTIC', requestId: 'req-1', amount: '50000', url: window.location.href },
         {} as chrome.runtime.MessageSender,
       );
 

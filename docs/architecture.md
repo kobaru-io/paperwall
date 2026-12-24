@@ -221,9 +221,13 @@ Routes all extension message types to their handlers:
 | `AUTO_PAY_INIT_DEFAULTS` | Popup | `handleAutoPayInitDefaults` | Yes |
 | `DISMISS_EXPLAINER` | Popup | `handleDismissExplainer` | Yes |
 
-**Page state.** `page-state.ts` keeps the Paperwall page of each tab in `chrome.storage.session`, so it survives a service worker restart. The content script gives every loaded document a `pageId`, and the state remembers whether that document was already paid. A paid page is never charged again: `SIGN_AND_PAY` is refused, auto-pay is skipped, and an SDK that re-mounts gets the earlier result. A reload is a new document and can be charged again. The content script sends `PAGE_LEFT` when the reader navigates away or the page removes its signal.
+**Page state.** `page-state.ts` keeps the Paperwall page of each tab and what was paid for in `chrome.storage.session`, so both survive a service worker restart. The content script gives every loaded document a `pageId` and sends `PAGE_LEFT` when the reader navigates away or the page removes its signal.
 
-A settlement that times out may still go through, so the extension neither retries it on another network nor offers an optimistic payment again.
+A payment belongs to one document and URL. While it is `settling` or `paid`, the page is never charged again: `SIGN_AND_PAY` is refused, auto-pay is skipped, and a page that announces itself again gets the earlier result. A reload is a new document and can be charged again.
+
+When the facilitator gives no clear answer (a timeout, a dropped connection, a 409 `settlement_pending`, a 5xx other than 503, or a service worker restart), the payment is `unknown`: it may still settle. The extension does not try another network, keeps the auto-pay budget deducted, never pays again by itself, and warns the reader before a manual retry.
+
+Only offers with the announced price can be paid, and the popup sends back the page and price the reader approved. If the page changed in the meantime, the payment is refused. Results carry the `pageId` and URL, and the content script drops the ones that belong to another page.
 
 When `optimistic` is `true` (default for Tier 1 & 2), the `SIGN_AND_PAY` handler returns an optimistic response immediately after signing and dispatching settlement to the background. The page receives content access before on-chain confirmation. Background settlement then sends `PAYMENT_CONFIRMED` or `PAYMENT_SETTLE_FAILED` via the content script bridge.
 
@@ -828,7 +832,8 @@ Response (x402 `SettleResponse`):
 | Decrypted private key | `chrome.storage.session` | Service worker + popup only, cleared on browser close |
 | Payment history | `chrome.storage.local` | Persistent, max 1000 records; the reader can clear it from Settings |
 | History recording setting | `chrome.storage.local` (`historyRecordingEnabled`) | Persistent; absent means recording is on |
-| Active page state | In-memory `Map<tabId, state>` | Service worker only, cleared on restart |
+| Active page state | `chrome.storage.session` (`activePage:<tabId>`) | Survives a service worker restart, removed with the tab |
+| Payments per page | `chrome.storage.session` (`pagePayments:<tabId>:<pageId>`) | Survives a service worker restart, removed with the tab |
 | Payment-in-progress lock | In-memory `Set<tabId>` | Service worker only, prevents concurrent payments |
 | Pending optimistic payments | `chrome.storage.session` | Service worker only, recovered on SW restart via `recoverPendingPayments()` |
 | Unlock attempt counter | In-memory variables | Service worker only, reset on restart |

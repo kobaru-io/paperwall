@@ -104,7 +104,8 @@ function parseMetaTag(meta: HTMLMetaElement): DetectedPage | null {
 
   try {
     const json = atob(content);
-    const signal = JSON.parse(json) as DetectedPage['signal'];
+    const signal = JSON.parse(json) as DetectedPage['signal'] | null;
+    if (!Array.isArray(signal?.accepts)) return null;
 
     const facilitatorUrl =
       meta.getAttribute('data-facilitator-url') ?? '';

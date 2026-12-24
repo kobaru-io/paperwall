@@ -5,6 +5,7 @@ import { createStorageMock } from './helpers/storage-mock.js';
 
 const local = createStorageMock();
 const session = createStorageMock();
+const tabClosed: Array<(tabId: number) => void> = [];
 const sendToTab = vi.fn().mockResolvedValue(undefined);
 
 vi.stubGlobal('chrome', {
@@ -14,7 +15,10 @@ vi.stubGlobal('chrome', {
     getURL: (path: string) => `chrome-extension://test-extension-id/${path}`,
     onMessage: { addListener: vi.fn() },
   },
-  tabs: { sendMessage: sendToTab, onRemoved: { addListener: vi.fn() } },
+  tabs: {
+    sendMessage: sendToTab,
+    onRemoved: { addListener: vi.fn((listener: (tabId: number) => void) => tabClosed.push(listener)) },
+  },
   action: { setBadgeText: vi.fn(), setBadgeBackgroundColor: vi.fn() },
 });
 
@@ -29,7 +33,12 @@ vi.mock('../src/background/payment-client.js', () => ({
   createSignedPayload: vi.fn(async () => ({})),
 }));
 
-import { handleMessage, _resetPageStateForTest } from '../src/background/message-router.js';
+import {
+  handleMessage,
+  recoverPendingPayments,
+  registerMessageRouter,
+  _resetPageStateForTest,
+} from '../src/background/message-router.js';
 import { getSupported, settle, verify } from '../src/background/facilitator.js';
 import { fetchBalance, fetchBalances } from '../src/background/balance.js';
 import { _resetRateLimiterForTest } from '../src/background/auto-pay-rules.js';
@@ -84,7 +93,12 @@ const pageState = () => send({ type: 'GET_PAGE_STATE', tabId: 1 });
 const settled = { success: true, transaction: '0xabc', network: SKALE, payer: '0x1' };
 const sentToTab = (type: string) =>
   sendToTab.mock.calls.map((call) => call[1] as Record<string, unknown>).filter((m) => m['type'] === type);
-const timeout = () => new DOMException('The operation was aborted.', 'AbortError');
+// Same name as the error settle() throws when the answer is not clear
+const unclear = () => Object.assign(new Error('The payment may still go through'), { name: 'SettlementUnknownError' });
+const trust = () => send({ type: 'AUTO_PAY_TRUST_SITE', origin: 'https://example.com', maxAmountRaw: '10000' });
+const rules = async () => (await send({ type: 'GET_AUTO_PAY_RULES' }))['rules'] as { dailySpentRaw: string };
+const history = async () => (await send({ type: 'GET_HISTORY' }))['records'] as Array<{ status: string }>;
+const URL_B = 'https://example.com/other';
 
 async function flush(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 0));
@@ -130,78 +144,238 @@ describe('repeat payments', () => {
   });
 
   it('does not auto-pay again when the SDK of a paid page re-mounts', async () => {
-    await send({ type: 'AUTO_PAY_TRUST_SITE', origin: 'https://example.com', maxAmountRaw: '10000' });
+    await trust();
     expect(await announce()).toMatchObject({ autoPaid: true });
     await flush();
-    const spent = (await send({ type: 'GET_AUTO_PAY_RULES' }))['rules'];
+    const spent = await rules();
 
     expect(await announce({ requestId: 'sdk-2' })).toMatchObject({ alreadyPaid: true });
 
     expect(settle).toHaveBeenCalledTimes(1);
-    expect((await send({ type: 'GET_AUTO_PAY_RULES' }))['rules']).toEqual(spent);
+    expect(await rules()).toEqual(spent);
     expect(sentToTab('PAYMENT_CONFIRMED').at(-1)).toMatchObject({
       requestId: 'sdk-2',
       receipt: { txHash: '0xabc' },
     });
   });
 
-  it('does not charge a page the content script reports as paid', async () => {
-    await send({ type: 'AUTO_PAY_TRUST_SITE', origin: 'https://example.com', maxAmountRaw: '10000' });
+  it('remembers every page paid in a single-page app', async () => {
+    await trust();
+    await announce();
+    await flush();
+    await announce({ url: URL_B, requestId: 'sdk-2' });
+    await flush();
 
-    expect(await announce({ paid: true })).toMatchObject({ alreadyPaid: true });
+    expect(await announce({ requestId: 'sdk-3' })).toMatchObject({ alreadyPaid: true });
 
-    expect(settle).not.toHaveBeenCalled();
+    expect(settle).toHaveBeenCalledTimes(2);
+    expect(sentToTab('PAYMENT_CONFIRMED').at(-1)).toMatchObject({ requestId: 'sdk-3', url: URL_A });
   });
 
-  it('answers with the request ID of the SDK', async () => {
+  it('tells a page that comes back about a result it missed', async () => {
     await announce();
+    await pay();
+    await announce({ pageId: 'doc-2', url: URL_B, requestId: 'sdk-b' });
+    await flush();
+
+    await announce();
+
+    expect(sentToTab('PAYMENT_CONFIRMED').at(-1)).toMatchObject({ pageId: 'doc-1', requestId: 'sdk-1' });
+    expect((await pageState())['paid']).toBe(true);
+  });
+
+  it('unlocks an SDK that re-mounts while the payment is settling', async () => {
+    let finish: (value: typeof settled) => void = () => {};
+    vi.mocked(settle).mockReturnValueOnce(new Promise((resolve) => { finish = resolve as typeof finish; }) as ReturnType<typeof settle>);
+    await announce();
+    await pay();
+
+    await announce({ requestId: 'sdk-2' });
+    expect(sentToTab('PAYMENT_OPTIMISTIC').at(-1)).toMatchObject({ requestId: 'sdk-2' });
+    expect((await pay())['error']).toMatch(/already/);
+
+    finish(settled);
+    await flush();
+    expect(sentToTab('PAYMENT_CONFIRMED').map((m) => m['requestId'])).toEqual(['sdk-2']);
+  });
+
+  it.each([
+    ['true', ['PAYMENT_OPTIMISTIC', 'PAYMENT_CONFIRMED']],
+    ['false', ['PAYMENT_COMPLETE']],
+  ])('labels every result with the page and SDK it belongs to (optimistic=%s)', async (optimistic, types) => {
+    await announce({ optimistic });
     await pay();
     await flush();
 
-    expect(sentToTab('PAYMENT_OPTIMISTIC').map((m) => m['requestId'])).toEqual(['sdk-1']);
-    expect(sentToTab('PAYMENT_CONFIRMED').map((m) => m['requestId'])).toEqual(['sdk-1']);
+    const messages = sendToTab.mock.calls.map((call) => call[1] as Record<string, unknown>);
+    expect(messages.map((m) => m['type'])).toEqual(types);
+    for (const message of messages) {
+      expect(message).toMatchObject({ pageId: 'doc-1', url: URL_A, requestId: 'sdk-1' });
+    }
   });
 
-  it('allows another try after a rejected settlement', async () => {
+  it('labels a failed settlement too', async () => {
     vi.mocked(settle).mockRejectedValueOnce(new Error('Settlement rejected'));
     await announce();
     await pay();
     await flush();
 
-    expect((await pageState())['paid']).toBe(false);
-    expect((await pay()).success).toBe(true);
+    expect(sentToTab('PAYMENT_SETTLE_FAILED')).toEqual([
+      { type: 'PAYMENT_SETTLE_FAILED', success: false, error: 'Settlement rejected', pageId: 'doc-1', url: URL_A, requestId: 'sdk-1' },
+    ]);
   });
 
-  it('keeps an optimistic payment as paid when the settlement times out', async () => {
-    vi.mocked(settle).mockRejectedValueOnce(timeout());
-    await announce();
-    await pay();
-    await flush();
+  describe('when the facilitator refuses', () => {
+    it('allows another try', async () => {
+      vi.mocked(settle).mockRejectedValueOnce(new Error('Settlement rejected'));
+      await announce();
+      await pay();
+      await flush();
 
-    expect(await pay()).toMatchObject({ success: false, error: 'This page is already paid' });
-  });
-
-  it('does not try another network after a settlement timeout', async () => {
-    vi.mocked(settle).mockRejectedValueOnce(timeout());
-    await announce({ optimistic: 'false' });
-
-    const response = await pay();
-
-    expect(response['success']).toBe(false);
-    expect(response['error']).toContain('did not answer in time');
-    expect(settle).toHaveBeenCalledTimes(1);
-  });
-
-  it('does not try another network when a settled payment cannot be saved', async () => {
-    await announce({ optimistic: 'false' });
-    vi.mocked(settle).mockImplementationOnce(async () => {
-      local.set.mockRejectedValueOnce(new Error('Disk full'));
-      return settled as Awaited<ReturnType<typeof settle>>;
+      expect((await pageState())['paid']).toBe(false);
+      expect((await pay()).success).toBe(true);
     });
 
-    expect((await pay()).success).toBe(true);
-    expect(settle).toHaveBeenCalledTimes(1);
-    expect((await pageState())['paid']).toBe(true);
+    it('gives the auto-pay budget back', async () => {
+      vi.mocked(settle).mockRejectedValue(new Error('Settlement rejected'));
+      await trust();
+      await announce();
+      await flush();
+
+      expect((await rules()).dailySpentRaw).toBe('0');
+      expect((await history()).map((r) => r.status)).toEqual(['failed']);
+    });
+  });
+
+  describe('when the outcome is unknown', () => {
+    it.each(['true', 'false'])('warns, and only pays again when the reader asks (optimistic=%s)', async (optimistic) => {
+      vi.mocked(settle).mockRejectedValueOnce(unclear());
+      await trust();
+      await announce({ optimistic });
+      await flush();
+      expect((await rules()).dailySpentRaw).toBe('10000');
+
+      await announce({ optimistic, requestId: 'sdk-2' });
+      await flush();
+
+      expect(settle).toHaveBeenCalledTimes(1);
+      expect(await pageState()).toMatchObject({ paid: false, paymentUnknown: true });
+      expect((await history()).map((r) => r.status)).toEqual(['pending']);
+      expect((await pay()).success).toBe(true);
+    });
+
+    it('does not try another network', async () => {
+      vi.mocked(settle).mockRejectedValueOnce(unclear());
+      await announce({ optimistic: 'false' });
+
+      expect(await pay()).toMatchObject({ success: false, outcomeUnknown: true });
+      expect(settle).toHaveBeenCalledTimes(1);
+    });
+
+    it('covers payments interrupted by a service worker restart', async () => {
+      vi.mocked(settle).mockReturnValueOnce(new Promise(() => {}));
+      await trust();
+      await announce();
+      _resetPageStateForTest();
+
+      await recoverPendingPayments();
+      await announce({ requestId: 'sdk-2' });
+
+      expect(settle).toHaveBeenCalledTimes(1);
+      expect(await pageState()).toMatchObject({ paid: false, paymentUnknown: true });
+      expect(sentToTab('PAYMENT_SETTLE_FAILED')).toHaveLength(1);
+    });
+  });
+
+  describe('when storage fails', () => {
+    it.each(['true', 'false'])('never charges a settled payment again (optimistic=%s)', async (optimistic) => {
+      await announce({ optimistic });
+      vi.mocked(settle).mockImplementationOnce(async () => {
+        local.set.mockRejectedValueOnce(new Error('Disk full'));
+        session.set.mockRejectedValueOnce(new Error('Disk full'));
+        return settled as Awaited<ReturnType<typeof settle>>;
+      });
+
+      expect((await pay()).success).toBe(true);
+      await flush();
+
+      expect((await pay())['error']).toBe('This page is already paid');
+      expect(settle).toHaveBeenCalledTimes(1);
+    });
+
+    it('leaves the page payable when nothing was sent', async () => {
+      await announce();
+      local.set.mockRejectedValueOnce(new Error('Disk full'));
+
+      expect(await pay()).toMatchObject({ success: false, error: 'Disk full' });
+      expect(settle).not.toHaveBeenCalled();
+      expect((await pay()).success).toBe(true);
+    });
+  });
+
+  describe('price', () => {
+    const offer = (network: string, amount: string) => ({
+      scheme: 'exact', network, amount, payTo: '0x70997970C51812dc3A010C7d01b50e0d17dc79C8',
+    });
+    const signal = (...accepts: unknown[]) => ({ x402Version: 2, resource: { url: URL_A }, accepts });
+
+    it('never pays an offer that asks for more than the announced price', async () => {
+      await announce({ network: 'eip155:1', signal: signal(offer('eip155:1', '10000'), offer(SKALE, '5000000')) });
+
+      expect((await pay()).success).toBe(false);
+      expect(settle).not.toHaveBeenCalled();
+    });
+
+    it('refuses a signal where no offer has the announced price', async () => {
+      expect(await announce({ signal: signal(offer(SKALE, '5000000')) })).toMatchObject({ success: false });
+      expect(await pageState()).toEqual({ success: true, detected: false });
+    });
+
+    it.each([
+      ['price', { price: '10000', pageId: 'doc-1', url: URL_A }, { price: '20000', signal: signal(offer(SKALE, '20000')) }],
+      ['address', { price: '10000', pageId: 'doc-1', url: URL_A }, { url: URL_B }],
+    ])('refuses an approval when the %s changed after the popup opened', async (_name, approved, change) => {
+      await announce();
+      await announce(change);
+
+      const response = await send({ type: 'SIGN_AND_PAY', tabId: 1, ...approved });
+
+      expect(response['error']).toContain('This page changed');
+      expect(settle).not.toHaveBeenCalled();
+    });
+
+    it('does not let two tabs spend the same budget', async () => {
+      await trust();
+      const inTab = (id: number) => new Promise((resolve) => {
+        const message = {
+          type: 'PAGE_HAS_PAPERWALL', pageId: `doc-${id}`, origin: 'https://example.com', url: URL_A,
+          facilitatorUrl: 'https://gateway.kobaru.io', price: '10000', network: SKALE, signal: signal(offer(SKALE, '10000')),
+        };
+        handleMessage(message, { tab: { id, url: URL_A }, url: URL_A } as chrome.runtime.MessageSender, resolve);
+      });
+
+      await Promise.all([inTab(1), inTab(2)]);
+
+      expect((await rules()).dailySpentRaw).toBe('20000');
+    });
+  });
+
+  it('does not store a signal that could fill the session storage', async () => {
+    const response = await announce({ siteKey: 'x'.repeat(40_000) });
+
+    expect(response['error']).toBe('Payment signal is too large');
+    expect(await pageState()).toEqual({ success: true, detected: false });
+  });
+
+  it('does not charge a page the reader left before the payment was sent', async () => {
+    await announce();
+    vi.mocked(verify).mockImplementationOnce(async () => {
+      await send({ type: 'PAGE_LEFT', pageId: 'doc-1' });
+      return { isValid: true } as Awaited<ReturnType<typeof verify>>;
+    });
+
+    expect((await pay()).success).toBe(false);
+    expect(settle).not.toHaveBeenCalled();
   });
 
   it('stops reporting the page after the reader leaves it', async () => {
@@ -210,5 +384,25 @@ describe('repeat payments', () => {
 
     expect(await pageState()).toEqual({ success: true, detected: false });
     expect((await pay())['error']).toBe('No Paperwall page detected for this tab');
+  });
+
+  it('stops reporting a page of a blocked site', async () => {
+    await announce();
+    await send({ type: 'AUTO_PAY_ADD_DENYLIST', origin: 'https://example.com' });
+
+    expect(await announce()).toMatchObject({ blocked: true });
+    expect(await pageState()).toEqual({ success: true, detected: false });
+  });
+
+  it('forgets a closed tab', async () => {
+    registerMessageRouter();
+    await announce();
+    await pay();
+    await flush();
+
+    tabClosed.forEach((listener) => listener(1));
+    await flush();
+
+    expect(Object.keys(session._getStore()).filter((key) => key.includes('1'))).toEqual([]);
   });
 });

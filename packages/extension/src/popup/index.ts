@@ -90,6 +90,9 @@ async function showMainOrPayment(
           network: pageState.network as string,
           facilitatorUrl: pageState.facilitatorUrl as string,
           autoPayReason: pageState.autoPayReason as string | undefined,
+          paymentUnknown: pageState.paymentUnknown as boolean | undefined,
+          pageId: pageState.pageId as string,
+          url: pageState.url as string,
         },
         () => {
           clearHistoryCache();

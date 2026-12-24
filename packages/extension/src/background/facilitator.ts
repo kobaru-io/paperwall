@@ -97,7 +97,17 @@ export async function verify(
 }
 
 /**
+ * Statuses that mean the facilitator refused before sending anything on-chain.
+ * Any other error may come after the broadcast: a 409 `settlement_pending`, a
+ * gateway timeout or a dropped connection, for example.
+ */
+const REFUSED_STATUSES: ReadonlySet<number> = new Set([400, 401, 402, 403, 404, 422, 429, 503]);
+
+/**
  * Settles a signed payment on-chain via the facilitator.
+ *
+ * Throws SettlementUnknownError when the payment may have gone through, and any
+ * other error only when the reader was not charged.
  */
 export async function settle(
   facilitatorUrl: string,
@@ -116,17 +126,32 @@ export async function settle(
   const url = `${facilitatorUrl.replace(/\/$/, '')}/settle`;
   const headers = buildHeaders(siteKey);
 
-  const response = await fetchWithTimeout(url, {
-    method: 'POST',
-    headers: {
-      ...headers,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ paymentPayload: payload, paymentRequirements: requirements }),
-  });
+  let result: Partial<SettleResponse> | null;
+  try {
+    const response = await fetchWithTimeout(url, {
+      method: 'POST',
+      headers: {
+        ...headers,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ paymentPayload: payload, paymentRequirements: requirements }),
+    });
 
-  await assertOk(response);
-  return response.json() as Promise<SettleResponse>;
+    if (REFUSED_STATUSES.has(response.status)) await assertOk(response);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    result = (await response.json()) as Partial<SettleResponse> | null;
+  } catch (err) {
+    if (err instanceof FacilitatorError) throw err;
+    throw new SettlementUnknownError(err);
+  }
+
+  if (result?.success === false) {
+    throw new FacilitatorError(result.errorReason ?? 'Settlement failed', 'FACILITATOR_ERROR');
+  }
+  if (typeof result?.transaction !== 'string') {
+    throw new SettlementUnknownError(new Error('Unreadable settlement response'));
+  }
+  return result as SettleResponse;
 }
 
 // ── URL Validation ──────────────────────────────────────────────
@@ -216,6 +241,17 @@ async function assertOk(response: Response): Promise<void> {
   }
 
   throw new FacilitatorError(message, 'FACILITATOR_ERROR');
+}
+
+/** The payment may have gone through, although no confirmation arrived. */
+export class SettlementUnknownError extends Error {
+  constructor(cause: unknown) {
+    super(
+      'The payment service gave no clear answer. The payment may still go through, so check your balance before paying again.',
+      { cause },
+    );
+    this.name = 'SettlementUnknownError';
+  }
 }
 
 export class FacilitatorError extends Error {

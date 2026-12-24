@@ -69,7 +69,6 @@ describe('content script page lifecycle', () => {
     expect(sentOfType('PAGE_HAS_PAPERWALL')[0]).toMatchObject({
       pageId: expect.stringMatching(/^[0-9a-f-]{36}$/),
       requestId: 'sdk-1',
-      paid: false,
     });
   });
 
@@ -80,17 +79,37 @@ describe('content script page lifecycle', () => {
     expect(sentOfType('PAGE_LEFT')).toEqual([{ type: 'PAGE_LEFT', pageId }]);
   });
 
-  it('announces a page restored from memory again, as paid when it was paid', () => {
+  it('announces a page restored from memory again, with the same ID', () => {
     showFromMemory();
-    expect(sentOfType('PAGE_HAS_PAPERWALL').at(-1)?.['paid']).toBe(false);
 
-    runtimeListeners.forEach((listener) => listener({ type: 'PAYMENT_OPTIMISTIC' }));
-    showFromMemory();
-    expect(sentOfType('PAGE_HAS_PAPERWALL').at(-1)?.['paid']).toBe(true);
+    const ids = sentOfType('PAGE_HAS_PAPERWALL').map((m) => m['pageId']);
+    expect(ids).toHaveLength(2);
+    expect(new Set(ids).size).toBe(1);
+  });
 
-    runtimeListeners.forEach((listener) => listener({ type: 'PAYMENT_SETTLE_FAILED' }));
-    showFromMemory();
-    expect(sentOfType('PAGE_HAS_PAPERWALL').at(-1)?.['paid']).toBe(false);
+  it('announces a normal load only once', () => {
+    window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: false }));
+
+    expect(sentOfType('PAGE_HAS_PAPERWALL')).toHaveLength(1);
+  });
+
+  it.each([
+    ['another document', { pageId: 'other', url: 'https://example.com/article' }],
+    ['another URL of this document', { url: 'https://example.com/other' }],
+  ])('does not show the page a result that belongs to %s', async (_name, identity) => {
+    const received = vi.fn();
+    const pageId = sentOfType('PAGE_HAS_PAPERWALL')[0]?.['pageId'];
+    window.addEventListener('message', (event) => received((event as MessageEvent).data?.type));
+    const deliver = (message: Record<string, unknown>): void =>
+      runtimeListeners.forEach((listener) => listener({ type: 'PAYMENT_CONFIRMED', success: true, ...message }));
+
+    deliver({ pageId, ...identity });
+    await flush();
+    expect(received).not.toHaveBeenCalled();
+
+    deliver({ pageId, url: 'https://example.com/article' });
+    await flush();
+    expect(received).toHaveBeenCalledWith('PAPERWALL_PAYMENT_RESULT');
   });
 
   it('reports the page as left when the page removes its signal', async () => {

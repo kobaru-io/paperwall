@@ -152,6 +152,11 @@ describe('detector', () => {
     });
   });
 
+  it.each(['{}', 'null', '{"accepts":"x"}'])('ignores a signal without payment options: %s', (json) => {
+    document.head.appendChild(createMetaTag(btoa(json)));
+    expect(scanForPaperwall()).toBeNull();
+  });
+
   it('reads the request ID when the SDK sends one', () => {
     const meta = createMetaTag(buildValidBase64(), { 'data-request-id': 'sdk-1' });
     document.head.appendChild(meta);

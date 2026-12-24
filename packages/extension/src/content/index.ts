@@ -10,7 +10,6 @@ const pageId = crypto.randomUUID();
 
 let stopObserving: (() => void) | null = null;
 let lastDetected: DetectedPage | null = null;
-let paidUrl: string | null = null;
 
 function handleDetection(detected: DetectedPage): void {
   if (window.location.protocol !== 'https:') return;
@@ -30,7 +29,6 @@ function handleDetection(detected: DetectedPage): void {
       type: 'PAGE_HAS_PAPERWALL',
       pageId,
       requestId: detected.requestId,
-      paid: paidUrl !== null && paidUrl === currentUrl(),
       facilitatorUrl: detected.facilitatorUrl,
       mode: detected.mode,
       siteKey: detected.siteKey,
@@ -71,24 +69,19 @@ async function handleLeave(): Promise<void> {
   }
 }
 
-function currentUrl(): string {
-  return window.location.href.split('#')[0] ?? '';
-}
-
-function trackPayment(message: unknown): void {
-  const type = (message as { type?: unknown } | null)?.type;
-  const success = (message as { success?: unknown } | null)?.success;
-  if (type === 'PAYMENT_OPTIMISTIC' || (type === 'PAYMENT_COMPLETE' && success === true)) {
-    paidUrl = currentUrl();
-  } else if (type === 'PAYMENT_SETTLE_FAILED') {
-    paidUrl = null;
+function handleReturn(event: PageTransitionEvent): void {
+  if (!event.persisted || !lastDetected) return;
+  try {
+    handleDetection(lastDetected);
+  } catch {
+    // Same as above
   }
 }
 
 // Skip initialization entirely on non-HTTPS pages
 if (window.location.protocol === 'https:') {
   // Initialize bridge for SDK <-> SW messaging
-  initBridge();
+  initBridge(pageId);
 
   // Scan immediately for existing meta tags
   const existing = scanForPaperwall();
@@ -102,11 +95,7 @@ if (window.location.protocol === 'https:') {
     lastDetected = null;
   });
 
-  chrome.runtime.onMessage.addListener(trackPayment);
-
   window.addEventListener('pagehide', () => void handleLeave());
   // Going back can restore this document from memory without running the script
-  window.addEventListener('pageshow', (event) => {
-    if (event.persisted && lastDetected) handleDetection(lastDetected);
-  });
+  window.addEventListener('pageshow', handleReturn);
 }

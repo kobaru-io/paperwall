@@ -1,9 +1,15 @@
-// ── Active Page State ────────────────────────────────────────────
-// Remembers the Paperwall page open in each tab. It lives in
-// chrome.storage.session because the browser stops an idle service worker,
-// and in-memory state would be lost while the page is still open.
+// ── Page State ───────────────────────────────────────────────────
+// Remembers the Paperwall page open in each tab and what was paid for. It
+// lives in chrome.storage.session because the browser stops an idle service
+// worker, and in-memory state would be lost while the page is still open.
+//
+// Payments are kept per loaded document and URL, apart from the page shown in
+// the tab: a reader can pay for a page, open another one and come back.
 
-const KEY_PREFIX = 'activePage:';
+import { pageUrl } from '../shared/page-url.js';
+
+const PAGE_PREFIX = 'activePage:';
+const PAYMENTS_PREFIX = 'pagePayments:';
 
 // ── Types ────────────────────────────────────────────────────────
 
@@ -16,19 +22,28 @@ export interface PageReceipt {
   readonly payer?: string;
 }
 
-export interface ActivePageState {
+export interface PagePayment {
+  /**
+   * - `settling`: sent to the facilitator, no answer yet
+   * - `paid`: settled
+   * - `unknown`: the facilitator gave no clear answer, so it may still settle
+   */
+  readonly status: 'settling' | 'paid' | 'unknown';
+  readonly receipt?: PageReceipt;
+}
+
+export interface PageIdentity {
   /** Identifies one loaded document: a reload or a navigation gets a new ID. */
   readonly pageId: string;
+  readonly url: string;
+}
+
+export interface ActivePageState extends PageIdentity {
   /** Request ID the publisher SDK is listening for, when the page sent one. */
   readonly requestId?: string;
   /** False once the reader left the page or the page removed its signal. */
   readonly active: boolean;
-  /** True once this page was paid, so it must not be charged again. */
-  readonly paid: boolean;
-  /** Set when the settlement of a paid page is confirmed. */
-  readonly receipt?: PageReceipt;
   readonly origin: string;
-  readonly url: string;
   readonly facilitatorUrl: string;
   readonly price: string;
   readonly network: string;
@@ -38,24 +53,22 @@ export interface ActivePageState {
   readonly signal: {
     readonly x402Version: number;
     readonly resource: { readonly url: string; readonly mimeType?: string };
-    readonly accepts: Array<{
-      scheme: string;
-      network: string;
-      amount: string;
-      asset: string;
-      payTo: string;
-      maxTimeoutSeconds?: number;
-      extra?: Record<string, unknown>;
+    readonly accepts: ReadonlyArray<{
+      readonly scheme: string;
+      readonly network: string;
+      readonly amount: string;
+      readonly asset: string;
+      readonly payTo: string;
+      readonly maxTimeoutSeconds?: number;
+      readonly extra?: Record<string, unknown>;
     }>;
   };
   readonly optimistic: boolean;
 }
 
-type PageIdentity = Pick<ActivePageState, 'pageId' | 'url'>;
+type PagePayments = Readonly<Record<string, PagePayment>>;
 
 // ── Write Queue ──────────────────────────────────────────────────
-// One queue for every write, so a slow balance check cannot overwrite the
-// `paid` mark written by a payment that finished in the meantime.
 
 let writeQueue: Promise<void> = Promise.resolve();
 
@@ -68,37 +81,19 @@ function enqueueWrite<T>(task: () => Promise<T>): Promise<T> {
   return run;
 }
 
-// ── Public API ───────────────────────────────────────────────────
+// ── Active Page ──────────────────────────────────────────────────
 
-export async function getActivePage(tabId: number): Promise<ActivePageState | undefined> {
-  const key = KEY_PREFIX + tabId;
-  const data = await chrome.storage.session.get(key);
-  return data[key] as ActivePageState | undefined;
+export function getActivePage(tabId: number): Promise<ActivePageState | undefined> {
+  return read<ActivePageState>(PAGE_PREFIX + tabId);
+}
+
+export function setActivePage(tabId: number, page: ActivePageState): Promise<void> {
+  return enqueueWrite(() => chrome.storage.session.set({ [PAGE_PREFIX + tabId]: page }));
 }
 
 /**
- * Stores a newly announced page. When the same document announces the same URL
- * again (an SDK that re-mounted, for example), the paid mark and the receipt
- * are kept. Returns the previous state of that same page, if there was one.
- */
-export function announceActivePage(
-  tabId: number,
-  state: ActivePageState,
-): Promise<{ readonly page: ActivePageState; readonly previous?: ActivePageState }> {
-  return enqueueWrite(async () => {
-    const stored = await getActivePage(tabId);
-    const previous = stored && isSamePage(stored, state) ? stored : undefined;
-    const page: ActivePageState = previous
-      ? { ...state, paid: state.paid || previous.paid, receipt: previous.receipt }
-      : state;
-    await chrome.storage.session.set({ [KEY_PREFIX + tabId]: page });
-    return { page, previous };
-  });
-}
-
-/**
- * Applies `changes` if the tab still shows `page`. Does nothing after the
- * reader moved on, so a late result never lands on another page.
+ * Applies `changes` if the tab still shows `page`, so a late result never
+ * lands on another page.
  */
 export function updateActivePage(
   tabId: number,
@@ -108,7 +103,7 @@ export function updateActivePage(
   return enqueueWrite(async () => {
     const stored = await getActivePage(tabId);
     if (!stored || !isSamePage(stored, page)) return;
-    await chrome.storage.session.set({ [KEY_PREFIX + tabId]: { ...stored, ...changes } });
+    await chrome.storage.session.set({ [PAGE_PREFIX + tabId]: { ...stored, ...changes } });
   });
 }
 
@@ -117,12 +112,17 @@ export function deactivatePage(tabId: number, pageId: string): Promise<void> {
   return enqueueWrite(async () => {
     const stored = await getActivePage(tabId);
     if (!stored || stored.pageId !== pageId) return;
-    await chrome.storage.session.set({ [KEY_PREFIX + tabId]: { ...stored, active: false } });
+    await chrome.storage.session.set({ [PAGE_PREFIX + tabId]: { ...stored, active: false } });
   });
 }
 
 export function removeActivePage(tabId: number): Promise<void> {
-  return enqueueWrite(() => chrome.storage.session.remove(KEY_PREFIX + tabId));
+  return enqueueWrite(() => chrome.storage.session.remove(PAGE_PREFIX + tabId));
+}
+
+export async function isPageOpen(tabId: number, page: PageIdentity): Promise<boolean> {
+  const stored = await getActivePage(tabId);
+  return stored !== undefined && stored.active && isSamePage(stored, page);
 }
 
 /**
@@ -132,20 +132,80 @@ export function removeActivePage(tabId: number): Promise<void> {
 export async function currentRequestId(
   tabId: number,
   page: PageIdentity & Pick<ActivePageState, 'requestId'>,
-  fallback: string,
-): Promise<string> {
+): Promise<string | undefined> {
   const stored = await getActivePage(tabId);
   const latest = stored && isSamePage(stored, page) ? stored.requestId : undefined;
-  return latest ?? page.requestId ?? fallback;
+  return latest ?? page.requestId;
+}
+
+export function isSamePage(a: PageIdentity, b: PageIdentity): boolean {
+  return a.pageId === b.pageId && pageUrl(a.url) === pageUrl(b.url);
+}
+
+// ── Payments ─────────────────────────────────────────────────────
+
+export async function getPagePayment(
+  tabId: number,
+  page: PageIdentity,
+): Promise<PagePayment | undefined> {
+  const payments = await read<PagePayments>(paymentsKey(tabId, page));
+  return payments?.[pageUrl(page.url)];
+}
+
+/** Records the payment of a page. `null` means the page was not charged. */
+export function setPagePayment(
+  tabId: number,
+  page: PageIdentity,
+  payment: PagePayment | null,
+): Promise<void> {
+  return enqueueWrite(async () => {
+    const key = paymentsKey(tabId, page);
+    const payments: Record<string, PagePayment> = { ...(await read<PagePayments>(key)) };
+    if (payment) payments[pageUrl(page.url)] = payment;
+    else delete payments[pageUrl(page.url)];
+    await chrome.storage.session.set({ [key]: payments });
+  });
+}
+
+/**
+ * Run once when the service worker starts: nobody is waiting for the
+ * settlements that the last one started, so their outcome is unknown.
+ */
+export function markInterruptedPayments(): Promise<void> {
+  return enqueueWrite(async () => {
+    const data = await chrome.storage.session.get(null);
+    const changed: Record<string, PagePayments> = {};
+    for (const [key, value] of Object.entries(data)) {
+      if (!key.startsWith(PAYMENTS_PREFIX)) continue;
+      const entries = Object.entries(value as PagePayments);
+      if (!entries.some(([, payment]) => payment.status === 'settling')) continue;
+      changed[key] = Object.fromEntries(
+        entries.map(([url, payment]) => [
+          url,
+          payment.status === 'settling' ? { status: 'unknown' as const } : payment,
+        ]),
+      );
+    }
+    if (Object.keys(changed).length > 0) await chrome.storage.session.set(changed);
+  });
+}
+
+/** Forgets everything about a closed tab. */
+export function forgetTab(tabId: number): Promise<void> {
+  return enqueueWrite(async () => {
+    const data = await chrome.storage.session.get(null);
+    const keys = Object.keys(data).filter((key) => key.startsWith(`${PAYMENTS_PREFIX}${tabId}:`));
+    await chrome.storage.session.remove([PAGE_PREFIX + tabId, ...keys]);
+  });
 }
 
 // ── Internal Helpers ─────────────────────────────────────────────
 
-function isSamePage(a: PageIdentity, b: PageIdentity): boolean {
-  return a.pageId === b.pageId && withoutHash(a.url) === withoutHash(b.url);
+function paymentsKey(tabId: number, page: PageIdentity): string {
+  return `${PAYMENTS_PREFIX}${tabId}:${page.pageId}`;
 }
 
-function withoutHash(url: string): string {
-  const index = url.indexOf('#');
-  return index === -1 ? url : url.slice(0, index);
+async function read<T>(key: string): Promise<T | undefined> {
+  const data = await chrome.storage.session.get(key);
+  return data[key] as T | undefined;
 }

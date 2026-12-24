@@ -272,6 +272,39 @@ describe('facilitator', () => {
     });
   });
 
+  describe('settle outcome', () => {
+    const run = () => settle('https://gateway.kobaru.io', undefined, {} as never, {} as never);
+    const answer = (status: number, body: string) =>
+      vi.stubGlobal('fetch', vi.fn(async () => new Response(body, { status })));
+
+    it.each([400, 401, 422, 429, 503])('is a refusal on HTTP %i', async (status) => {
+      answer(status, '{"error":"no"}');
+      await expect(run()).rejects.toMatchObject({ name: 'FacilitatorError' });
+    });
+
+    it('is a refusal when the body says so', async () => {
+      answer(200, '{"success":false,"errorReason":"insufficient_funds"}');
+      await expect(run()).rejects.toMatchObject({ name: 'FacilitatorError', message: 'insufficient_funds' });
+    });
+
+    it.each([
+      [409, '{"error":"settlement_pending"}'],
+      [500, '{"error":"x"}'],
+      [504, ''],
+      [200, 'not json'],
+      [200, 'null'],
+      [200, '{"success":true}'],
+    ])('is unknown on HTTP %i with body %j', async (status, body) => {
+      answer(status, body);
+      await expect(run()).rejects.toMatchObject({ name: 'SettlementUnknownError' });
+    });
+
+    it('is unknown when the connection drops', async () => {
+      vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch'); }));
+      await expect(run()).rejects.toMatchObject({ name: 'SettlementUnknownError' });
+    });
+  });
+
   describe('settle', () => {
     it('makes correct POST request and returns parsed response', async () => {
       const responseBody = {

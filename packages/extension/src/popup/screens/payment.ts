@@ -11,6 +11,11 @@ interface PageState {
   network: string;
   facilitatorUrl: string;
   autoPayReason?: string;
+  /** An earlier payment for this page may still go through. */
+  paymentUnknown?: boolean;
+  /** Sent back on approval, so a page that changed in the meantime is not paid. */
+  pageId?: string;
+  url?: string;
 }
 
 export function renderPaymentPrompt(
@@ -35,11 +40,14 @@ export function renderPaymentPrompt(
   const isPriceIncreased = reason.includes('max amount');
 
   let alertBanner: HTMLElement | null = null;
-  if (isBudgetExceeded || isPriceIncreased) {
+  if (pageState.paymentUnknown || isBudgetExceeded || isPriceIncreased) {
     alertBanner = document.createElement('div');
     alertBanner.className = 'payment-alert';
     alertBanner.setAttribute('role', 'alert');
-    if (isBudgetExceeded) {
+    if (pageState.paymentUnknown) {
+      alertBanner.textContent =
+        'An earlier payment for this page may still go through. Check your balance before paying again.';
+    } else if (isBudgetExceeded) {
       alertBanner.textContent = 'Auto-pay paused: spending limit reached for this period.';
     } else {
       alertBanner.textContent = 'Auto-pay paused: price exceeds your approved amount.';
@@ -182,6 +190,9 @@ export function renderPaymentPrompt(
       const response = await chrome.runtime.sendMessage({
         type: 'SIGN_AND_PAY',
         tabId,
+        pageId: pageState.pageId,
+        url: pageState.url,
+        price: pageState.price,
       });
 
       if (response.success) {

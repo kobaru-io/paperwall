@@ -5,6 +5,8 @@
 // SW sends response → bridge posts PAPERWALL_PAYMENT_RESULT back to page
 // SDK posts PAPERWALL_PING → bridge immediately posts PAPERWALL_PONG (no SW)
 
+import { pageUrl } from '../shared/page-url.js';
+
 const PAPERWALL_PREFIX = 'PAPERWALL_';
 
 let windowListener: ((event: MessageEvent) => void) | null = null;
@@ -16,8 +18,9 @@ let runtimeListener: ((
 /**
  * Initializes the content script message bridge.
  * Listens for SDK postMessage events and relays to/from the service worker.
+ * `pageId` identifies this document in both directions.
  */
-export function initBridge(): void {
+export function initBridge(pageId?: string): void {
   // Clean up any previous bridge
   destroyBridge();
 
@@ -30,6 +33,11 @@ export function initBridge(): void {
   ): void => {
     if (!message || typeof message !== 'object') return;
     const msg = message as Record<string, unknown>;
+
+    // A result can arrive after the reader moved to another page in this tab.
+    // It belongs to the page that paid, so do not show it to this one.
+    if (msg.pageId !== pageId) return;
+    if (typeof msg.url === 'string' && msg.url !== pageUrl(window.location.href)) return;
 
     // Relay PAYMENT_COMPLETE messages to the SDK (backward compat, non-optimistic flow)
     if (msg.type === 'PAYMENT_COMPLETE') {
@@ -129,6 +137,7 @@ export function initBridge(): void {
     if (type === 'PAPERWALL_PAYMENT_REQUIRED') {
       const message = {
         type: 'PAGE_HAS_PAPERWALL',
+        pageId,
         requestId: data.requestId,
         facilitatorUrl: data.facilitatorUrl,
         payTo: data.payTo,

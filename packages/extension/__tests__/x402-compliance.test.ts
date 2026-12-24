@@ -70,7 +70,7 @@ function sendMessage(
 ): Promise<Record<string, unknown>> {
   return new Promise((resolve) => {
     handleMessage(
-      message,
+      { pageId: 'doc-1', ...message },
       { tab: { id: 1 }, url: 'chrome-extension://test-extension-id/popup.html', ...senderOverride } as chrome.runtime.MessageSender,
       (response: unknown) => resolve(response as Record<string, unknown>),
     );

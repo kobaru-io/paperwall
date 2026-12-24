@@ -79,7 +79,7 @@ function sendMessage(message: Record<string, unknown>): Promise<Record<string, u
     : { tab: { id: 1 }, url: 'chrome-extension://test-extension-id/popup.html' };
   return new Promise((resolve) => {
     handleMessage(
-      message,
+      { pageId: 'doc-1', ...message },
       sender as chrome.runtime.MessageSender,
       (response: unknown) => resolve(response as Record<string, unknown>),
     );
@@ -184,7 +184,7 @@ describe('payment-flow', () => {
     ): Promise<Record<string, unknown>> {
       return new Promise((resolve) => {
         handleMessage(
-          message,
+          { pageId: 'doc-1', ...message },
           sender as chrome.runtime.MessageSender,
           (response: unknown) => resolve(response as Record<string, unknown>),
         );
