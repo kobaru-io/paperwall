@@ -165,11 +165,66 @@ export function parseMetaTag(html: string): MetaTagPayload | null {
 
 // -- Script Tag Parser ---
 
+interface ScriptElement {
+  readonly attributes: string;
+  readonly body: string;
+}
+
 /**
- * Regex to match a <script> tag whose src contains "paperwall".
- * Captures the full tag contents (attributes) for data-* extraction.
+ * Yield the `<script>` elements of a page. HTML comments are skipped, and text
+ * outside script elements is never returned: a visitor's comment that shows
+ * payment code must not decide where the money goes.
  */
-const SCRIPT_TAG_REGEX = /<script\s+([^>]*src=["'][^"']*paperwall[^"']*["'][^>]*)>/gi;
+function* scriptElements(html: string): Generator<ScriptElement> {
+  const lower = html.toLowerCase();
+  let pos = 0;
+
+  while (true) {
+    const script = lower.indexOf('<script', pos);
+    if (script === -1) return;
+
+    const comment = lower.indexOf('<!--', pos);
+    if (comment !== -1 && comment < script) {
+      const commentEnd = lower.indexOf('-->', comment + 4);
+      if (commentEnd === -1) return;
+      pos = commentEnd + 3;
+      continue;
+    }
+
+    const attributesStart = script + '<script'.length;
+    const attributesEnd = findTagEnd(html, attributesStart);
+    if (attributesEnd === -1) return;
+    const bodyEnd = lower.indexOf('</script', attributesEnd);
+    if (bodyEnd === -1) return;
+
+    yield {
+      attributes: html.slice(attributesStart, attributesEnd),
+      body: html.slice(attributesEnd + 1, bodyEnd),
+    };
+    pos = bodyEnd + '</script'.length;
+  }
+}
+
+/** Index of the `>` that closes a tag, ignoring the ones in quoted attributes. */
+function findTagEnd(html: string, start: number): number {
+  let quote = '';
+  for (let i = start; i < html.length; i++) {
+    const char = html[i];
+    if (quote) {
+      if (char === quote) quote = '';
+    } else if (char === '"' || char === "'") {
+      quote = char;
+    } else if (char === '>') {
+      return i;
+    }
+  }
+  return -1;
+}
+
+function isPaperwallScript(attributes: string): boolean {
+  const src = /\ssrc\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(attributes);
+  return (src?.[1] ?? src?.[2] ?? '').toLowerCase().includes('paperwall');
+}
 
 /**
  * Extract a data-* attribute value from a tag string.
@@ -193,11 +248,8 @@ function extractDataAttr(tag: string, name: string): string | undefined {
  * @returns Parsed and validated MetaTagPayload, or null if no valid tag found
  */
 export function parseScriptTag(html: string): MetaTagPayload | null {
-  SCRIPT_TAG_REGEX.lastIndex = 0;
-  let match: RegExpExecArray | null;
-  while ((match = SCRIPT_TAG_REGEX.exec(html)) !== null) {
-    const tag = match[1];
-    if (!tag) continue;
+  for (const { attributes: tag } of scriptElements(html)) {
+    if (!isPaperwallScript(tag)) continue;
 
     const facilitatorUrl = extractDataAttr(tag, 'facilitator-url');
     const payTo = extractDataAttr(tag, 'pay-to');
@@ -218,16 +270,7 @@ export function parseScriptTag(html: string): MetaTagPayload | null {
       const acceptEntries: RawAcceptEntry[] = [];
       for (const entry of parsedAccepts) {
         if (!isRecord(entry)) continue;
-        const resolved = resolveAcceptEntry(
-          {
-            scheme: readString(entry['scheme']),
-            network: readString(entry['network']),
-            amount: readString(entry['amount']),
-            asset: readString(entry['asset']),
-            payTo: readString(entry['payTo']),
-          },
-          { price, payTo },
-        );
+        const resolved = resolveAcceptEntry(entry, { price, payTo });
         if (resolved) acceptEntries.push(resolved);
       }
 
@@ -267,149 +310,159 @@ export function parseScriptTag(html: string): MetaTagPayload | null {
 
 // -- Init Call Parser ---
 
+/** Longest config read after `Paperwall.init(`, in characters. */
+const MAX_INIT_CONFIG_LENGTH = 8192;
+
+/** Calls examined per page, so a hostile page cannot keep the parser busy. */
+const MAX_INIT_CALLS = 20;
+
 /**
  * Parse SDK payment config from a `Paperwall.init({ ... })` call in HTML.
  *
- * Takes a 2 KB window after the call and extracts string properties by name
- * rather than parsing full JS object syntax.
+ * Reads the object literal without running it: only properties written as
+ * plain strings are understood. A payment property that is present but not a
+ * plain string (a variable, for example) makes the config unusable, because
+ * guessing it could pay the wrong amount or address.
  *
  * @param html - Raw HTML content
  * @returns Parsed and validated MetaTagPayload, or null if no valid call found
  */
 export function parseInitCall(html: string): MetaTagPayload | null {
   const marker = 'Paperwall.init(';
-  let searchFrom = 0;
+  let calls = 0;
 
-  while (true) {
-    const idx = html.indexOf(marker, searchFrom);
-    if (idx === -1) return null;
+  for (const { body } of scriptElements(html)) {
+    let idx = body.indexOf(marker);
+    while (idx !== -1) {
+      if (++calls > MAX_INIT_CALLS) return null;
 
-    const config = firstObjectLiteral(html.substring(idx + marker.length, idx + marker.length + 2048));
-
-    // Entries of the accepts array have their own network and payTo, so read
-    // the top-level properties from the config without it.
-    const acceptsArray = findAcceptsArray(config);
-    const window = acceptsArray
-      ? config.slice(0, acceptsArray.start) + config.slice(acceptsArray.end)
-      : config;
-
-    const facilitatorUrl = extractStringProp(window, 'facilitatorUrl');
-    const payTo = extractStringProp(window, 'payTo');
-    const price = extractStringProp(window, 'price');
-    const network = extractStringProp(window, 'network');
-
-    // Mode A: single-network with individual properties (payTo + price + network all present)
-    if (facilitatorUrl && payTo && price && network) {
-      const result = buildPayload({
-        facilitatorUrl,
-        payTo,
-        price,
-        network,
-        mode: extractStringProp(window, 'mode'),
-        asset: extractStringProp(window, 'asset'),
-        paymentUrl: extractStringProp(window, 'paymentUrl'),
-        siteKey: extractStringProp(window, 'siteKey'),
-        optimistic: extractStringProp(window, 'optimistic'),
-      });
-
+      const start = idx + marker.length;
+      const config = parseObjectLiteral(body.slice(start, start + MAX_INIT_CONFIG_LENGTH).trimStart());
+      const result = config && buildFromInitConfig(config);
       if (result) return result;
+
+      idx = body.indexOf(marker, start);
     }
-
-    // Mode B: multi-network with accepts array
-    if (facilitatorUrl && !network && acceptsArray) {
-      const acceptEntries = parseAcceptsArray(
-        config.slice(acceptsArray.start, acceptsArray.end),
-        { price, payTo },
-      );
-      if (acceptEntries.length > 0) {
-        const result = buildMultiNetworkPayload({
-          facilitatorUrl,
-          accepts: acceptEntries,
-          mode: extractStringProp(window, 'mode'),
-          paymentUrl: extractStringProp(window, 'paymentUrl'),
-          siteKey: extractStringProp(window, 'siteKey'),
-          optimistic: extractStringProp(window, 'optimistic'),
-        });
-
-        if (result) return result;
-      }
-    }
-
-    searchFrom = idx + marker.length;
-  }
-}
-
-/**
- * Cut the text after `Paperwall.init(` down to its config object, so that
- * properties of a later call are not mixed in. Returns the text unchanged when
- * the object does not close inside it.
- */
-function firstObjectLiteral(text: string): string {
-  let depth = 0;
-  for (let i = 0; i < text.length; i++) {
-    if (text[i] === '{') depth++;
-    if (text[i] === '}' && --depth === 0) return text.slice(0, i + 1);
-  }
-  return text;
-}
-
-/**
- * Locate the content of the accepts array in a JS object literal.
- * Matches: accepts: [ { network: '...', ... }, ... ]
- */
-function findAcceptsArray(window: string): { start: number; end: number } | null {
-  const acceptsMatch = /accepts\s*:\s*\[/.exec(window);
-  if (!acceptsMatch) return null;
-
-  const startIdx = acceptsMatch.index + acceptsMatch[0].length;
-  // Find the matching closing bracket
-  let depth = 1;
-  let endIdx = startIdx;
-  while (endIdx < window.length && depth > 0) {
-    if (window[endIdx] === '[') depth++;
-    if (window[endIdx] === ']') depth--;
-    endIdx++;
   }
 
-  if (depth !== 0) return null;
-
-  return { start: startIdx, end: endIdx - 1 };
+  return null;
 }
 
-/**
- * Parse the entries of an accepts array written as JS object literals.
- */
-function parseAcceptsArray(arrayContent: string, defaults: AcceptDefaults): RawAcceptEntry[] {
+function buildFromInitConfig(config: LiteralProps): MetaTagPayload | null {
+  const facilitatorUrl = config['facilitatorUrl'];
+  if (typeof facilitatorUrl !== 'string') return null;
+
+  const { price, payTo, network, asset, accepts } = config;
+  const shared = {
+    facilitatorUrl,
+    mode: readString(config['mode']),
+    paymentUrl: readString(config['paymentUrl']),
+    siteKey: readString(config['siteKey']),
+    optimistic: readString(config['optimistic']),
+  };
+
+  // Mode A: single-network with individual properties
+  if (network !== undefined) {
+    if (typeof payTo !== 'string' || typeof price !== 'string' || typeof network !== 'string') return null;
+    if (asset !== undefined && typeof asset !== 'string') return null;
+    return buildPayload({ ...shared, payTo, price, network, asset });
+  }
+
+  // Mode B: multi-network with accepts array
+  if (!Array.isArray(accepts)) return null;
   const entries: RawAcceptEntry[] = [];
-  const objectRegex = /\{[^}]+\}/g;
-  let objMatch: RegExpExecArray | null;
-
-  while ((objMatch = objectRegex.exec(arrayContent)) !== null) {
-    const objStr = objMatch[0];
-    const resolved = resolveAcceptEntry(
-      {
-        scheme: extractStringProp(objStr, 'scheme'),
-        network: extractStringProp(objStr, 'network'),
-        amount: extractStringProp(objStr, 'amount'),
-        asset: extractStringProp(objStr, 'asset'),
-        payTo: extractStringProp(objStr, 'payTo'),
-      },
-      defaults,
-    );
+  for (const item of accepts) {
+    const entry = typeof item === 'string' ? parseObjectLiteral(item) : null;
+    const resolved = entry && resolveAcceptEntry(entry, { price, payTo });
     if (resolved) entries.push(resolved);
   }
+  return buildMultiNetworkPayload({ ...shared, accepts: entries });
+}
 
-  return entries;
+// -- Object Literal Reader ---
+
+/** Marks a property that exists but is not a plain string, boolean or array. */
+const UNREADABLE = Symbol('unreadable');
+
+/** Array items keep their source text, to be read when needed. */
+type LiteralProps = Readonly<Record<string, string | readonly string[] | typeof UNREADABLE | undefined>>;
+
+const CLOSING: Readonly<Record<string, string>> = { '{': '}', '[': ']', '(': ')' };
+
+/**
+ * Read the top-level properties of the JS object literal at the start of
+ * `text`. Returns null when `text` does not start with an object literal or
+ * the literal does not end inside it.
+ */
+function parseObjectLiteral(text: string): LiteralProps | null {
+  const parts = splitLiteral(text, '{');
+  if (!parts) return null;
+
+  const props: Record<string, string | readonly string[] | typeof UNREADABLE> = Object.create(null);
+  for (const part of parts) {
+    // Methods, shorthand properties and spreads have no `key:` and are skipped
+    const match = /^(?:([\w$]+)|'([^']*)'|"([^"]*)")\s*:([\s\S]*)$/.exec(part);
+    const key = match?.[1] ?? match?.[2] ?? match?.[3];
+    if (!match || key === undefined) continue;
+    props[key] = parseLiteralValue((match[4] ?? '').trim());
+  }
+  return props;
+}
+
+function parseLiteralValue(source: string): string | readonly string[] | typeof UNREADABLE {
+  if (source === 'true' || source === 'false') return source;
+  if (source.startsWith('[')) return splitLiteral(source, '[') ?? UNREADABLE;
+  const match = /^(?:'([^'\\]*)'|"([^"\\]*)")$/.exec(source);
+  return match?.[1] ?? match?.[2] ?? UNREADABLE;
 }
 
 /**
- * Extract a string property value from a JS object literal window.
- * Matches: propName: 'value' or propName: "value"
+ * Split the array or object literal at the start of `text` into its items,
+ * at the commas that belong to it. Quotes, comments and nested brackets are
+ * skipped over, and comments are left out of the result.
  */
-function extractStringProp(window: string, name: string): string | undefined {
-  const regex = new RegExp(`${name}\\s*:\\s*['"]([^'"]+)['"]`);
-  const match = regex.exec(window);
-  return match?.[1];
+function splitLiteral(text: string, open: '{' | '['): string[] | null {
+  if (text[0] !== open) return null;
+
+  const items: string[] = [];
+  const closers: string[] = [];
+  let current = '';
+
+  for (let i = 1; i < text.length; i++) {
+    const char = text[i] ?? '';
+
+    if (char === '/' && (text[i + 1] === '/' || text[i + 1] === '*')) {
+      const line = text[i + 1] === '/';
+      const end = text.indexOf(line ? '\n' : '*/', i + 2);
+      if (end === -1) return null;
+      i = line ? end : end + 1;
+      current += ' ';
+      continue;
+    }
+
+    if (char === "'" || char === '"' || char === '`') {
+      let end = i + 1;
+      while (end < text.length && text[end] !== char) end += text[end] === '\\' ? 2 : 1;
+      if (end >= text.length) return null;
+      current += text.slice(i, end + 1);
+      i = end;
+      continue;
+    }
+
+    if (closers.length === 0 && (char === ',' || char === CLOSING[open])) {
+      if (current.trim()) items.push(current.trim());
+      current = '';
+      if (char !== ',') return items;
+      continue;
+    }
+
+    const closer = CLOSING[char];
+    if (closer) closers.push(closer);
+    else if (char === closers.at(-1)) closers.pop();
+    current += char;
+  }
+
+  return null;
 }
 
 // -- Shared Helpers ---
@@ -435,8 +488,8 @@ interface RawAcceptEntry {
 }
 
 interface AcceptDefaults {
-  readonly price: string | undefined;
-  readonly payTo: string | undefined;
+  readonly price: unknown;
+  readonly payTo: unknown;
 }
 
 interface RawMultiNetworkConfig {
@@ -451,21 +504,27 @@ interface RawMultiNetworkConfig {
 /**
  * Complete an accepts entry with the top-level price and payTo, the same way
  * the publisher SDK does: one price for every network, and the entry's own
- * payTo when it has one. Returns null when network or price is missing.
+ * payTo when it has one.
+ *
+ * Only a missing value is inherited. Returns null when a value is present but
+ * not a string, or when no payTo is left: filling it in could pay an address
+ * the publisher did not choose for that network.
  */
 function resolveAcceptEntry(
-  entry: { readonly [K in keyof RawAcceptEntry]?: string | undefined },
+  entry: Readonly<Record<string, unknown>>,
   defaults: AcceptDefaults,
 ): RawAcceptEntry | null {
-  const amount = defaults.price ?? entry.amount;
-  if (!entry.network || !amount) return null;
-  return {
-    scheme: entry.scheme,
-    network: entry.network,
-    amount,
-    asset: entry.asset,
-    payTo: entry.payTo ?? defaults.payTo,
-  };
+  const { scheme, network, asset } = entry;
+  const amount = defaults.price !== undefined ? defaults.price : entry['amount'];
+  const payTo = entry['payTo'] !== undefined ? entry['payTo'] : defaults.payTo;
+
+  if (typeof network !== 'string' || typeof amount !== 'string' || typeof payTo !== 'string') return null;
+  if (!isOptionalString(scheme) || !isOptionalString(asset)) return null;
+  return { scheme, network, amount, asset, payTo };
+}
+
+function isOptionalString(value: unknown): value is string | undefined {
+  return value === undefined || typeof value === 'string';
 }
 
 function readString(value: unknown): string | undefined {

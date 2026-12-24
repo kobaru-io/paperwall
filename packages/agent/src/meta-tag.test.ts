@@ -660,7 +660,13 @@ describe('accepts entries without price and payTo', () => {
       facilitatorUrl: 'https://gateway.kobaru.io',
       ${before}
       accepts: [{ network: 'eip155:1187947933' }, { network: 'eip155:8453', payTo: '${OWN}' }]${after},
-      onPaymentSuccess: function (receipt) { console.log(receipt.txHash); }
+      onPaymentSuccess: function (receipt) {
+        console.log('Payment confirmed on network:', receipt.network);
+        console.log('Transaction:', receipt.txHash);
+      },
+      onPaymentError: function (error) {
+        console.warn('Payment error:', error.code, error.message);
+      }
     });</script>`;
 
     expect(parseInitCall(html)?.accepts).toEqual(EXPECTED);
@@ -672,6 +678,104 @@ describe('accepts entries without price and payTo', () => {
       data-accepts='[{"network":"eip155:8453","amount":"9999999"}]'></script>`;
 
     expect(parseScriptTag(html)?.accepts[0]?.amount).toBe('10000');
+  });
+
+  const script = (attrs: string): string =>
+    `<script src="paperwall.js" data-facilitator-url="https://gateway.kobaru.io" ${attrs}></script>`;
+  const init = (config: string): string =>
+    `<script>Paperwall.init({ facilitatorUrl: 'https://gateway.kobaru.io', ${config} });</script>`;
+
+  it.each([
+    ['payTo', '0x12', '10000'],
+    ['zero price', TOP, '0'],
+    ['non-numeric price', TOP, 'free'],
+  ])('rejects entries when the inherited %s is invalid', (_name, payTo, price) => {
+    const html = script(`data-pay-to="${payTo}" data-price="${price}" data-accepts='[{"network":"eip155:8453"}]'`);
+    expect(parseScriptTag(html)).toBeNull();
+  });
+
+  it.each(['null', '123'])('does not replace a payTo of %s with the top-level one', (payTo) => {
+    const html = script(`data-pay-to="${TOP}" data-price="10000" data-accepts='[{"network":"eip155:8453","payTo":${payTo}}]'`);
+    expect(parseScriptTag(html)).toBeNull();
+  });
+
+  it('keeps the asset of an entry and skips an entry with an invalid one', () => {
+    const asset = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
+    const html = script(`data-pay-to="${TOP}" data-price="10000"
+      data-accepts='[{"network":"eip155:8453","asset":"${asset}"},{"network":"eip155:84532","asset":"0x12"}]'`);
+    expect(parseScriptTag(html)?.accepts).toEqual([
+      { scheme: 'exact', network: 'eip155:8453', amount: '10000', asset, payTo: TOP },
+    ]);
+  });
+
+  it.each([
+    ['an entry payTo', `payTo: '${TOP}', price: '10000', accepts: [{ network: 'eip155:8453', payTo: BASE_WALLET }]`],
+    ['the top-level payTo', `payTo: WALLET, price: '10000', accepts: [{ network: 'eip155:8453' }]`],
+    ['the price', `payTo: '${TOP}', price: PRICE, accepts: [{ network: 'eip155:8453', amount: '9999999' }]`],
+    ['the single-network price', `payTo: '${TOP}', price: PRICE, network: 'eip155:8453'`],
+  ])('does not guess when %s is a variable', (_name, config) => {
+    expect(parseInitCall(init(config))?.accepts[0]?.payTo).toBeUndefined();
+    expect(parseInitCall(init(config))?.accepts[0]?.amount).not.toBe('9999999');
+  });
+
+  it.each([
+    ['brackets in strings', `siteKey: 'a}b]c', payTo: '${TOP}', price: '10000', accepts: [{ label: '[x', network: 'eip155:1187947933' }, { network: 'eip155:8453', payTo: '${OWN}' }]`],
+    ['comments', `payTo: '${TOP}', // the publisher's wallet }
+      price: '10000', /* price: '5' */ accepts: [{ network: 'eip155:1187947933' }, { network: 'eip155:8453', payTo: '${OWN}' }]`],
+    ['values inside callbacks', `onPaymentSuccess() { track({ price: '5', network: 'eip155:1' }); }, payTo: '${TOP}', price: '10000',
+      accepts: [{ network: 'eip155:1187947933', extra: { payTo: '0x0' } }, { network: 'eip155:8453', payTo: '${OWN}' }]`],
+    ['quoted keys', `"payTo": "${TOP}", "price": "10000", "accepts": [{ "network": "eip155:1187947933" }, { "network": "eip155:8453", "payTo": "${OWN}" }]`],
+  ])('is not confused by %s', (_name, config) => {
+    expect(parseInitCall(init(config))?.accepts).toEqual(EXPECTED);
+  });
+
+  it('does not pay an entry without payTo to the address of another entry', () => {
+    const accepts = `[{"network":"eip155:1187947933"},{"network":"eip155:8453","payTo":"${OWN}"}]`;
+    expect(parseScriptTag(script(`data-price="10000" data-accepts='${accepts}'`))?.accepts.map((a) => a.payTo)).toEqual([OWN]);
+  });
+
+  it.each([
+    ['page text', (code: string) => `<p>${code}</p>`],
+    ['an HTML comment', (code: string) => `<!-- <script>${code}</script> -->`],
+    ['a tag attribute', (code: string) => `<img alt="${code}">`],
+  ])('ignores payment code shown in %s', (_name, wrap) => {
+    const attack = `Paperwall.init({ facilitatorUrl: 'https://evil.example', payTo: '0xEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE', price: '9000000', network: 'eip155:8453' })`;
+    const real = init(`payTo: '${TOP}', price: '10000', network: 'eip155:8453'`);
+
+    expect(parseInitCall(wrap(attack))).toBeNull();
+    expect(parseInitCall(wrap(attack) + real)?.accepts[0]?.payTo).toBe(TOP);
+  });
+
+  it('ignores a commented-out script tag', () => {
+    const tag = script(`data-pay-to="${TOP}" data-price="10000" data-network="eip155:8453"`);
+    expect(parseScriptTag(`<!-- ${tag} -->`)).toBeNull();
+  });
+
+  it('parses hostile pages in linear time', () => {
+    const pages = [
+      'Paperwall.init({'.repeat(30_000),
+      `<script>${'Paperwall.init({accepts:[{{{'.repeat(20_000)}</script>`,
+      '<script '.repeat(60_000),
+      `<script src='paperwall' data-accepts='${'['.repeat(400_000)}`,
+      `<script>Paperwall.init({a:'${"\\'".repeat(200_000)}</script>`,
+    ];
+    const start = performance.now();
+    for (const page of pages) {
+      parseInitCall(page);
+      parseScriptTag(page);
+    }
+    expect(performance.now() - start).toBeLessThan(1_000);
+  });
+
+  it('ignores a config that does not end within the length limit', () => {
+    const entries = Array.from({ length: 200 }, () => `{ network: 'eip155:8453', payTo: '${OWN}' }`).join(',');
+    expect(parseInitCall(init(`payTo: '${TOP}', price: '10000', accepts: [${entries}]`))).toBeNull();
+  });
+
+  it('honours optimistic: false in Paperwall.init()', () => {
+    const config = `payTo: '${TOP}', price: '10000', network: 'eip155:8453'`;
+    expect(parseInitCall(init(`${config}, optimistic: false`))?.optimistic).toBe(false);
+    expect(parseInitCall(init(config))?.optimistic).toBe(true);
   });
 
   it('does not mix in the network of a later Paperwall.init() call', () => {
