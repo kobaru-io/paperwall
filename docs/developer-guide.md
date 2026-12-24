@@ -58,7 +58,7 @@ graph LR
 
 **Service Worker** (background.js): The core of the extension. Manages the encrypted wallet, handles message routing, creates signed payment payloads via the x402 library (`@x402/evm`), communicates with the facilitator service, and tracks payment history.
 
-**Popup UI**: Renders screens based on wallet state -- setup (create wallet), onboarding (spending limits), unlock (enter password), or the main tabbed shell. The tabbed shell has five tabs: Home (dashboard with balance, address, recent history), History (full payment list with domain filter and date buckets), Budget (auto-pay limits, trusted sites, denylist), Stats (spending charts and top sites), and Settings (export/import key, create new wallet, about). A payment prompt (Pay & Auto-approve / Pay once / Reject / Block) takes priority over the tabs when a payment signal is detected. An "Open in Tab" button lets you expand the popup into a full browser tab.
+**Popup UI**: Renders screens based on wallet state -- setup (create wallet), onboarding (spending limits), unlock (enter password), or the main tabbed shell. The tabbed shell has five tabs: Home (dashboard with balance, address, recent history), History (full payment list with domain filter and date buckets), Budget (auto-pay limits, trusted sites, denylist), Stats (spending charts and top sites), and Settings (export/import key, create new wallet, payment history controls, about). A payment prompt (Pay & Auto-approve / Pay once / Reject / Block) takes priority over the tabs when a payment signal is detected. An "Open in Tab" button lets you expand the popup into a full browser tab.
 
 **Facilitator Service**: External service at `https://gateway.kobaru.io`. Provides EIP-712 domain info (`/supported`), verifies signatures (`/verify`), and submits on-chain transactions (`/settle`). Not part of this repo.
 
@@ -110,10 +110,12 @@ paperwall/
         popup/              # Extension popup UI
           index.html        # Popup HTML shell
           index.ts          # Popup router + tabbed shell (renderMainShell, switchTab)
+          tab-content.ts    # createTabContentRenderer: renders one tab, resets History/Stats records after a clear
           styles.css         # Popup styles
           history-cache.ts  # Singleton cache for history records (shared by History + Stats)
           components/
             tab-bar.ts      # Tab bar with Home/History/Stats/Budget/Settings + Open in Tab
+            action-button.ts # Action button builder used by the Settings screens
           screens/
             setup.ts        # Wallet creation screen
             onboarding.ts   # First-run spending limits setup
@@ -122,7 +124,8 @@ paperwall/
             payment.ts      # Payment approval/rejection screen
             history-full.ts # History tab: domain filter, date buckets, expandable rows
             stats.ts        # Stats tab: time range selector, sparkline, top sites, bar chart
-            settings.ts     # Settings tab: export/import key, create wallet, about
+            settings.ts     # Settings tab: wallet address, export/import key, create wallet, payment history section, about
+            settings-history.ts # Payment History section: recording switch, confirmed clear
             budget.ts       # Budget tab: auto-pay limits, trusted sites, denylist
         shared/             # Shared between background, content, popup
           constants.ts      # Network configs (SKALE testnet/mainnet, Base Sepolia/mainnet)
@@ -586,17 +589,19 @@ All packages use **Vitest**. Tests are co-located with source files (agent) or i
 - `signal.test.ts` -- Meta tag emission and removal
 - `badge.test.ts` -- Badge DOM insertion and removal
 
-**Extension tests** -- 181 tests across 17 files:
+**Extension tests** -- 579 tests across 36 files:
 
 Background tests (`packages/extension/__tests__/`):
 - `message-router.test.ts` -- All message types, auth checks, error paths
+- `message-router-history.test.ts` -- History message handlers (8 tests). Covers `GET_HISTORY_SETTINGS` default, `SET_HISTORY_RECORDING` update and non-boolean rejection, `CLEAR_HISTORY` keeping wallet, trusted sites and budget counters, clear storage failure, and rejecting the three history messages from a web page
 - `payment-flow.test.ts` -- Full payment orchestration
 - `key-manager.test.ts` -- Key generation, encryption, decryption
 - `facilitator.test.ts` -- HTTP client, URL validation, SSRF protection
 - `balance.test.ts` -- Balance fetching with caching
 - `bridge.test.ts` -- Content script bridge behavior
 - `detector.test.ts` -- Meta tag scanning and observation
-- `history.test.ts` -- Payment history storage
+- `history.test.ts` -- Payment history storage (10 tests). Covers adding, paging, status updates and the 1000-record cap
+- `history-writes.test.ts` -- Payment history write queue (18 tests). Covers concurrent writes, `clearHistory` racing pending writes, status updates on cleared records, and the history recording setting
 - `x402-compliance.test.ts` -- x402 protocol compliance
 
 Auto-pay tests (`packages/extension/__tests__/`):
@@ -608,8 +613,11 @@ Background tests (`packages/extension/src/background/__tests__/`):
 - `export-import.test.ts` -- EXPORT_PRIVATE_KEY and IMPORT_PRIVATE_KEY message handlers (17 tests). Covers sender origin validation, password validation, no-wallet errors, correct/wrong password, key format validation (hex chars, length), import with/without 0x prefix, session key cleared after import, overwriting existing wallet
 
 Popup tests (`packages/extension/src/popup/__tests__/`):
-- `history-cache.test.ts` -- Singleton history cache with pending-promise deduplication (7 tests). Covers first call sends GET_HISTORY, cached second call, failure returns empty array, re-fetch after clearHistoryCache(), concurrent callers share single in-flight request, sendMessage throws returns empty array
-- `settings.test.ts` -- DOM tests for the settings screen (10 tests). Covers address truncation, button rendering, export three-step flow (warning, password input, key reveal), import destructive gate (disabled button, checkbox enable, password mismatch error), about section version
+- `history-cache.test.ts` -- Singleton history cache with pending-promise deduplication (6 tests). Covers first call sends GET_HISTORY, cached second call, failure returns empty array, re-fetch after clearHistoryCache(), concurrent callers share single in-flight request, sendMessage throws returns empty array
+- `settings.test.ts` -- DOM tests for the settings screen (9 tests). Covers address truncation, button rendering, export three-step flow (warning, password input, key reveal), import destructive gate (disabled button, checkbox enable, password mismatch error), about section version
+- `settings-history.test.ts` -- DOM tests for the Payment History section of Settings (13 tests). Covers section order and scope copy, switch state from `GET_HISTORY_SETTINGS` (loading, on, off, hidden on load failure), toggle success, failure and retry, clear confirmation, cancel, clear success with cache refresh, and clear failure
+- `settings-history-edge-cases.test.ts` -- Edge cases for the same section (15 tests). Covers controls disabled while a request is in flight, unreachable service worker, responses without usable fields, and keyboard focus after each request. Both files share `helpers/settings-history-harness.ts`
+- `tab-content.test.ts` -- Tab renderer tests (9 tests). Covers clearing the content area, passing records to the History and Stats tabs, emptying them after Settings clears the history, redrawing an open History, Stats or Home tab (but not Settings or Budget) when the clear finishes, and the Home tab's "View all" link
 - `stats-aggregations.test.ts` -- Pure function tests for stats helpers (11 tests). Covers filterByDays, sumAmountFormatted, topSites, groupByMonth, groupByDay (bucket count, accumulation, window exclusion)
 - `history-full.test.ts` -- Full history screen rendering
 - `tab-bar.test.ts` -- Tab bar component behavior
@@ -866,13 +874,57 @@ The Settings tab uses two additional message types to manage private keys:
 
 Both message types are restricted to extension-origin senders (popup and options pages only).
 
+### Payment history messages
+
+The Settings tab uses three message types to control local payment history. All three are restricted to extension-origin senders; other senders get `{ success: false, error: 'Unauthorized sender' }`.
+
+**`GET_HISTORY_SETTINGS`** -- Returns whether new payments are recorded.
+
+```typescript
+// Request
+{ type: 'GET_HISTORY_SETTINGS' }
+
+// Response (success)
+{ success: true, recordingEnabled: boolean }
+
+// Response (storage read failed)
+{ success: false, error: string }
+```
+
+**`SET_HISTORY_RECORDING`** -- Turns recording of future payments on or off. Existing records are kept.
+
+```typescript
+// Request
+{ type: 'SET_HISTORY_RECORDING', enabled: boolean }
+
+// Response (success)
+{ success: true, recordingEnabled: boolean }
+
+// Response (enabled is not a boolean)
+{ success: false, error: 'Invalid parameters: enabled (boolean) required' }
+```
+
+**`CLEAR_HISTORY`** -- Removes the `paymentHistory` key only. The wallet, auto-pay rules, budget counters, and the recording setting are kept. The write is queued behind any in-flight history write, and a status update for a record that no longer exists is skipped, so a settlement that finishes during the clear cannot bring cleared records back. A payment still in progress when you clear may add its own record once it finishes, if recording is on (the non-optimistic flow calls `addPayment` only after settlement).
+
+```typescript
+// Request
+{ type: 'CLEAR_HISTORY' }
+
+// Response (success)
+{ success: true }
+
+// Response (storage write failed)
+{ success: false, error: string }
+```
+
 ### Popup tab shell architecture
 
 The popup uses a tab-based shell rendered by `renderMainShell()` in `popup/index.ts`. Key implementation details:
 
 - **`renderMainShell(app, address, initialTab)`** -- Builds the tab bar and content area. Restores the last active tab from `chrome.storage.session` so tab state persists across popup open/close cycles.
-- **`switchTab(tab)`** -- Clears the content area and renders the selected tab's screen. Saves the active tab to session storage.
-- **`history-cache.ts`** -- A singleton that loads payment history once and shares it between the History and Stats tabs. Call `loadHistoryCache()` to populate and `clearHistoryCache()` to invalidate (for example, after wallet creation or import).
+- **`switchTab(tab)`** -- Saves the active tab to session storage, redraws the tab bar, and renders the selected tab with the renderer from `tab-content.ts`.
+- **`createTabContentRenderer(content, address, records, onNavigate)`** (`tab-content.ts`) -- Returns the function that clears the content area and renders one tab. It holds the records passed to the History and Stats tabs and gives the Settings screen an `onHistoryCleared` callback (`SettingsOptions`). When a clear succeeds, the callback drops those records; if the reader moved to History, Stats or Home while the clear was in flight, it redraws that tab. Home needs no stored records because it fetches its recent payments with `GET_HISTORY` each time it renders, but that read is not queued behind history writes, so a Home opened while the clear was waiting could show deleted records. Redrawing Home after the clear fetches the history again.
+- **`history-cache.ts`** -- A singleton that loads payment history once and shares it between the History and Stats tabs. Call `loadHistoryCache()` to populate and `clearHistoryCache()` to invalidate (for example, after wallet creation or import, or after the reader clears payment history in Settings).
 - **Open in Tab** -- The tab bar includes an arrow button that calls `chrome.tabs.create()` with the popup URL and a `#tab=<name>` hash. The popup router reads this hash on init to restore the correct tab.
 
 ### Auto-pay system

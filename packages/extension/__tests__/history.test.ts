@@ -1,34 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { createStorageMock } from './helpers/storage-mock.js';
 
 // ── Chrome Storage Mock ────────────────────────────────────────────
-
-type StorageData = Record<string, unknown>;
-
-// TODO(review): inline storage mock lacks remove/clear methods; if addPayment/updatePaymentStatus
-// ever calls chrome.storage.local.remove, this mock will throw instead of failing cleanly.
-// Consider importing from __tests__/helpers/storage-mock.ts if rootDir allows.
-// Severity: Low - ring:test-reviewer, 2026-03-09
-function createStorageMock() {
-  let store: StorageData = {};
-  return {
-    get: vi.fn(async (keys?: string | string[] | null) => {
-      if (!keys || keys === null) return { ...store };
-      if (typeof keys === 'string') {
-        return keys in store ? { [keys]: store[keys] } : {};
-      }
-      const result: StorageData = {};
-      for (const k of keys) {
-        if (k in store) result[k] = store[k];
-      }
-      return result;
-    }),
-    set: vi.fn(async (items: StorageData) => {
-      Object.assign(store, items);
-    }),
-    _getStore: () => store,
-    _reset: () => { store = {}; },
-  };
-}
 
 const localStorageMock = createStorageMock();
 
