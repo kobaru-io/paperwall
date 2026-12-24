@@ -1,0 +1,69 @@
+# On a website@<version> tag: check that the commit is on main, then deploy
+# the website to production. All deploy logic lives in scripts/deploy.sh.
+#
+# Gates, in order:
+# - the tag ruleset: only the maintainer can create `*@*` tags;
+# - the check below: the tagged commit must be on main;
+# - the `production` environment: deploys only from `website@*` tags and
+#   waits for the maintainer's approval. Its CLOUDFLARE_API_TOKEN secret (the
+#   "Kobaru Labs" account) is released only after that approval.
+# The account ID is a repository variable; until it is set the jobs are
+# skipped, so nothing runs before the Labs account exists.
+#
+# The npm packages and the extension (sdk@*, agent@*, extension@*) release
+# from their own workflow.
+name: Deploy production
+
+on:
+  push:
+    tags: ['website@*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production-website
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: vars.CLOUDFLARE_ACCOUNT_ID != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Tagged commit is on main
+        run: |
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::Tag '$GITHUB_REF_NAME' points to $GITHUB_SHA, which is not on main. Tag a commit from main."
+            exit 1
+          fi
+
+  website:
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment:
+      name: production
+      url: https://www.paperwall.app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+
+      - run: scripts/deploy.sh website production
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}

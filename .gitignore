@@ -68,6 +68,9 @@ packages/extension/dist-firefox/
 website/.next/
 website/out/
 website/.vercel/
+website/.open-next/
+website/.wrangler/
+website/.dev.vars*
 
 # -- Misc --
 *.swp
