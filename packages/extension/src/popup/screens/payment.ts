@@ -32,7 +32,7 @@ export function renderPaymentPrompt(
 
   const description = document.createElement('p');
   description.className = 'screen-description';
-  description.textContent = 'This site uses Paperwall for ad-free browsing.';
+  description.textContent = 'This site asks for a payment through Paperwall.';
 
   // ── Context Alert Banner ─────────────────────────────────────
   const reason = pageState.autoPayReason ?? '';

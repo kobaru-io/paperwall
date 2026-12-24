@@ -349,7 +349,7 @@ sequenceDiagram
   "manifest_version": 3,
   "name": "Paperwall",
   "version": "0.1.0",
-  "permissions": ["storage", "activeTab"],
+  "permissions": ["storage"],
   "host_permissions": ["<all_urls>"],
   "background": {
     "service_worker": "background.js",
@@ -374,7 +374,6 @@ sequenceDiagram
 | Permission | Why needed |
 |-----------|-----------|
 | `storage` | Persist encrypted wallet and payment history in `chrome.storage.local`; store decrypted key in `chrome.storage.session` |
-| `activeTab` | Query the active tab to determine page state for the popup |
 | `<all_urls>` (host permission) | Content script runs on all pages to detect Paperwall meta tags; service worker fetches SKALE RPC and facilitator endpoints |
 
 ---

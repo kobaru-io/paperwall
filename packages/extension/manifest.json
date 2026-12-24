@@ -3,7 +3,7 @@
   "name": "Paperwall",
   "version": "0.5.0",
   "description": "Micropayment wallet: pay websites a few cents in USDC, once or with auto-pay limits you control",
-  "permissions": ["storage", "activeTab"],
+  "permissions": ["storage"],
   "host_permissions": [
     "https://gateway.kobaru.io/*",
     "https://*.skalenodes.com/*",
