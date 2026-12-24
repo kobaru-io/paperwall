@@ -22,6 +22,12 @@ describe.skipIf(!buildExists)('Build output manifests', () => {
     expect(manifest.manifest_version).toBe(3);
   });
 
+  it('Chrome dist/manifest.json has the same version as package.json', () => {
+    const manifest = JSON.parse(fs.readFileSync(chromeManifestPath, 'utf-8'));
+    const pkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../package.json'), 'utf-8'));
+    expect(manifest.version).toBe(pkg.version);
+  });
+
   it('Chrome dist/manifest.json has background.service_worker === "background.js"', () => {
     const manifest = JSON.parse(fs.readFileSync(chromeManifestPath, 'utf-8'));
     expect(manifest.background).toBeDefined();
