@@ -124,14 +124,32 @@ async function setBruteForceState(state: BruteForceState): Promise<void> {
 
 // ── Wallet Handlers ─────────────────────────────────────────────────
 
+/**
+ * Runs a change of the stored key apart from unlock and export. An unlock that
+ * finished after the change would bring the old key back into the session.
+ */
+async function withKeyLock(change: () => Promise<MessageResponse>): Promise<MessageResponse> {
+  if (unlockInProgress) {
+    return { success: false, error: 'Another unlock attempt is in progress. Please wait.' };
+  }
+  unlockInProgress = true;
+  try {
+    return await change();
+  } finally {
+    unlockInProgress = false;
+  }
+}
+
 async function handleCreateWallet(
   password: string,
+  replaceAddress: unknown,
 ): Promise<MessageResponse> {
-  // Check if wallet already exists to prevent accidental overwrite
+  // An existing key is only overwritten when the reader confirmed the loss of
+  // that very wallet in Settings. Another view may have changed it since.
   const localData = await chrome.storage.local.get('wallet');
   const existingWallet = localData['wallet'] as WalletData | undefined;
 
-  if (existingWallet) {
+  if (existingWallet && existingWallet.address !== replaceAddress) {
     return {
       success: false,
       error: 'Wallet already exists. Cannot overwrite existing wallet.',
@@ -150,6 +168,8 @@ async function handleCreateWallet(
 
   await chrome.storage.local.set({ wallet: walletData });
   await chrome.storage.session.set({ privateKey: keyPair.privateKey });
+  // Wrong passwords for the old wallet say nothing about this one
+  await setBruteForceState({ unlockAttempts: 0, lockedUntil: 0 });
 
   return { success: true, address: keyPair.address };
 }
@@ -1285,6 +1305,7 @@ async function handleImportPrivateKey(
     await chrome.storage.local.set({ wallet: walletData });
     // Force re-lock: clear the session-cached private key
     await chrome.storage.session.set({ privateKey: null });
+    await setBruteForceState({ unlockAttempts: 0, lockedUntil: 0 });
     return { success: true, address };
   } catch {
     return { success: false, error: 'Encryption failed' };
@@ -1337,7 +1358,7 @@ export function handleMessage(
         if (typeof password !== 'string' || password.length === 0) {
           return { success: false, error: 'Invalid password: must be a non-empty string' };
         }
-        return handleCreateWallet(password);
+        return withKeyLock(() => handleCreateWallet(password, message['replaceAddress']));
       }
       case 'GET_WALLET_STATE':
         return handleGetWalletState();
@@ -1401,7 +1422,7 @@ export function handleMessage(
         if (typeof privateKey !== 'string' || typeof password !== 'string' || password.length === 0) {
           return { success: false, error: 'Invalid parameters' };
         }
-        return handleImportPrivateKey(privateKey, password);
+        return withKeyLock(() => handleImportPrivateKey(privateKey, password));
       }
       case 'GET_AUTO_PAY_RULES': {
         const rules = await getAutoPayRules();

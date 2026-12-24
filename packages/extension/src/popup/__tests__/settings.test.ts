@@ -129,4 +129,61 @@ describe('renderSettings', () => {
 
     expect(container.textContent).toContain('Passwords do not match.');
   });
+
+  function openGate(label: string): void {
+    const click = (text: string): void =>
+      Array.from(container.querySelectorAll('button')).find((b) => b.textContent === text)?.click();
+    click(label);
+    const checkbox = container.querySelector('input[type="checkbox"]') as HTMLInputElement;
+    checkbox.checked = true;
+    checkbox.dispatchEvent(new Event('change'));
+    click('Proceed');
+  }
+
+  function fill(values: string[]): void {
+    container.querySelectorAll('input').forEach((input, i) => { input.value = values[i] ?? ''; });
+  }
+
+  it('creates a new wallet in place of the current one and reports its address', async () => {
+    const onWalletChanged = vi.fn();
+    (chrome.runtime.sendMessage as any).mockResolvedValue({ success: true, address: '0xNEW' });
+    renderSettings(container, '0xOLD', { onWalletChanged });
+
+    openGate('Create New Wallet');
+    expect(container.textContent).not.toContain('Welcome to Paperwall');
+    fill(['Str0ng-password', 'Str0ng-password']);
+    Array.from(container.querySelectorAll('button')).find((b) => b.textContent === 'Create Wallet')?.click();
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(chrome.runtime.sendMessage).toHaveBeenCalledWith({
+      type: 'CREATE_WALLET', password: 'Str0ng-password', replaceAddress: '0xOLD',
+    });
+    expect(onWalletChanged).toHaveBeenCalledWith('0xNEW');
+    expect(container.querySelector<HTMLElement>('.address-display')?.title).toBe('0xNEW');
+  });
+
+  it('does not draw Settings over another tab opened during the creation', async () => {
+    (chrome.runtime.sendMessage as any).mockResolvedValue({ success: true, address: '0xNEW' });
+    renderSettings(container, '0xOLD');
+    openGate('Create New Wallet');
+    fill(['Str0ng-password', 'Str0ng-password']);
+    Array.from(container.querySelectorAll('button')).find((b) => b.textContent === 'Create Wallet')?.click();
+    container.textContent = 'Home';
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(container.textContent).toBe('Home');
+  });
+
+  it('reports the address of an imported wallet', async () => {
+    const onWalletChanged = vi.fn();
+    (chrome.runtime.sendMessage as any).mockResolvedValue({ success: true, address: '0xNEW' });
+    renderSettings(container, '0xOLD', { onWalletChanged });
+
+    openGate('Import Private Key');
+    fill(['0x1', 'Str0ng-password', 'Str0ng-password']);
+    container.querySelector('form')?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(onWalletChanged).toHaveBeenCalledWith('0xNEW');
+  });
 });
