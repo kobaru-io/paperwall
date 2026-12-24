@@ -45,7 +45,7 @@ import {
 import { pageUrl } from '../shared/page-url.js';
 import { getAddress } from 'viem';
 import { formatUsdcFromString } from '../shared/format.js';
-import { getExpectedAsset, getAllNetworks } from '../shared/constants.js';
+import { getExpectedAsset, getAllNetworks, isTestnet } from '../shared/constants.js';
 import {
   getRules as getAutoPayRules,
   trustSite,
@@ -349,10 +349,9 @@ async function handlePageHasPaperwall(
   // The price is what the reader approves and what the budget counts, so an
   // offer that asks for another amount can never be paid. One offer per network
   // is enough: every attempt sends out a signed authorization.
-  const samePrice = signal.accepts.filter(
-    (accept, index, all) =>
-      accept?.amount === price && all.findIndex((other) => other?.network === accept.network && other.amount === price) === index,
-  );
+  const samePrice = signal.accepts
+    .filter((accept) => accept?.amount === price && isPayableAsset(accept.network, accept.asset))
+    .filter((accept, index, all) => all.findIndex((other) => other.network === accept.network) === index);
   if (samePrice.length === 0) {
     return { success: false, error: 'No payment option matches the announced price' };
   }
@@ -516,18 +515,24 @@ async function handleGetPageState(
 
   const payment = await getPagePayment(tabId, pageState);
 
-  // Check if user can afford this page
+  // Pick the network now, so the popup shows the one that would be charged
   let canAfford: boolean | undefined;
+  let network = pageState.network;
   const sessionData = await chrome.storage.session.get('privateKey');
   if (sessionData['privateKey'] && (!payment || payment.status === 'unknown')) {
     const localData = await chrome.storage.local.get('wallet');
     const wallet = localData['wallet'] as WalletData | undefined;
     if (wallet) {
-      try {
-        const balance = await fetchBalance(wallet.address, pageState.network);
-        canAfford = BigInt(balance.raw) >= BigInt(pageState.price);
-      } catch {
-        canAfford = undefined;
+      const { accepts } = pageState.signal;
+      const balances = await fetchBalances(wallet.address, accepts.map((a) => a.network));
+      // Without any balance the networks did not answer, so nothing is known
+      if (balances.size > 0) {
+        const resolved = selectNetwork(accepts, balances, pageState.price, accepts[0]?.payTo ?? '');
+        canAfford = resolved !== null;
+        if (resolved && resolved.network !== network) {
+          network = resolved.network;
+          await updateActivePage(tabId, pageState, { network });
+        }
       }
     }
   }
@@ -541,7 +546,7 @@ async function handleGetPageState(
     origin: pageState.origin,
     url: pageState.url,
     price: pageState.price,
-    network: pageState.network,
+    network,
     mode: pageState.mode,
     facilitatorUrl: pageState.facilitatorUrl,
     autoPayReason: pageState.autoPayReason,
@@ -598,13 +603,18 @@ async function handleSignAndPay(tabId: number, options: PayOptions): Promise<Mes
       return { success: false, error: 'No wallet found' };
     }
 
+    // An approval that showed a testnet must never move real money
+    const offers = options.autoPay || !isTestnet(options.approved.network)
+      ? pageState.signal.accepts
+      : pageState.signal.accepts.filter((a) => isTestnet(a.network));
+
     // 2. Fetch balances for all advertised networks in parallel
-    const acceptNetworks = pageState.signal.accepts.map((a) => a.network);
+    const acceptNetworks = offers.map((a) => a.network);
     const balances = await fetchBalances(wallet.address, acceptNetworks);
 
     // 3. Build priority list of viable networks using selectNetwork
-    const defaultPayTo = pageState.signal.accepts[0]?.payTo ?? '';
-    const acceptEntries: AcceptEntry[] = pageState.signal.accepts.map((a) => ({
+    const defaultPayTo = offers[0]?.payTo ?? '';
+    const acceptEntries: AcceptEntry[] = offers.map((a) => ({
       network: a.network,
       asset: a.asset,
       payTo: a.payTo,
@@ -1101,6 +1111,13 @@ async function bestEffort(what: string, task: () => Promise<unknown>): Promise<v
   } catch (err) {
     console.error(`[paperwall ${ts()}] Could not save ${what}:`, err);
   }
+}
+
+/** False when a known network is offered with a token other than its USDC. */
+function isPayableAsset(network: string, asset: unknown): boolean {
+  const expected = getExpectedAsset(network);
+  if (!expected || asset === undefined) return true;
+  return typeof asset === 'string' && asset.toLowerCase() === expected.toLowerCase();
 }
 
 /** Longest time a signed authorization may stay usable. */

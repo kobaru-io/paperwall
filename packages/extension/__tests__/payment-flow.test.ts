@@ -1385,10 +1385,7 @@ describe('payment-flow', () => {
       });
 
       // GET_PAGE_STATE should return the selected network (Base Sepolia, since SKALE was insufficient)
-      vi.mocked(fetchBalance).mockResolvedValueOnce({
-        raw: '100000', formatted: '0.10', network: 'eip155:84532',
-        asset: '0x036CbD53842c5426634e7929541eC2318f3dCF7e', fetchedAt: Date.now(),
-      });
+      vi.mocked(fetchBalances).mockResolvedValueOnce(mockBalancesMap('eip155:84532', '100000', '0.10'));
 
       const pageState = await sendMessage({ type: 'GET_PAGE_STATE', tabId: 1 });
       expect(pageState.success).toBe(true);

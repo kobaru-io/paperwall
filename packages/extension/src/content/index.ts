@@ -97,7 +97,6 @@ if (window.location.protocol === 'https:') {
   stopObserving = observeForPaperwall(handleDetection, () => {
     void handleLeave();
     lastDetected = null;
-    announcedUrl = null;
   });
 
   window.addEventListener('pagehide', () => void handleLeave());

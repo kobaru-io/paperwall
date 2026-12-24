@@ -120,7 +120,7 @@ describe('repeat payments', () => {
     vi.mocked(fetchBalances).mockImplementation(async (_address, networks) =>
       new Map(networks.map((network) => [network, { ...balance, network }])));
     vi.mocked(getSupported).mockResolvedValue({
-      kinds: [SKALE, BASE].map((network) => ({ x402Version: 2, scheme: 'exact', network, extra: {} })),
+      kinds: [SKALE, BASE, 'eip155:8453'].map((network) => ({ x402Version: 2, scheme: 'exact', network, extra: {} })),
     } as unknown as Awaited<ReturnType<typeof getSupported>>);
     vi.mocked(verify).mockResolvedValue({ isValid: true } as Awaited<ReturnType<typeof verify>>);
     vi.mocked(settle).mockReset().mockResolvedValue(settled as Awaited<ReturnType<typeof settle>>);
@@ -394,6 +394,49 @@ describe('repeat payments', () => {
 
       expect(response['error']).toContain('This page changed');
       expect(settle).not.toHaveBeenCalled();
+    });
+
+    describe('approved on a testnet, also offered on mainnet', () => {
+      const MAINNET = 'eip155:8453';
+      const both = { signal: signal(offer(SKALE, '10000'), offer(MAINNET, '10000')) };
+      const fund = (...funded: string[]) => vi.mocked(fetchBalances).mockImplementation(async (_address, networks) =>
+        new Map(networks.map((network) => [network, {
+          raw: funded.includes(network) ? '1000000' : '0', formatted: '', network, asset: 'USDC', fetchedAt: 0,
+        }])));
+      const charged = () => vi.mocked(settle).mock.calls.map((call) => call[3].network);
+
+      it('never falls back to real money', async () => {
+        fund(SKALE, MAINNET);
+        vi.mocked(verify).mockResolvedValue({ isValid: false } as Awaited<ReturnType<typeof verify>>);
+        await announce({ ...both, optimistic: 'false' });
+
+        expect((await pay()).success).toBe(false);
+        expect(vi.mocked(verify).mock.calls.map((call) => call[3].network)).toEqual([SKALE]);
+        expect(charged()).toEqual([]);
+      });
+
+      it('shows mainnet first when only mainnet can pay', async () => {
+        fund(MAINNET);
+        const key = session._getStore()['privateKey'];
+        await session.remove('privateKey');
+        await announce({ ...both, optimistic: 'false' });
+        await session.set({ privateKey: key });
+
+        expect(await send({ type: 'SIGN_AND_PAY', tabId: 1, pageId: 'doc-1', url: URL_A, price: '10000', network: SKALE }))
+          .toMatchObject({ success: false });
+        expect(charged()).toEqual([]);
+
+        expect(await pageState()).toMatchObject({ network: MAINNET, canAfford: true });
+        expect(await pay()).toMatchObject({ success: true });
+        expect(charged()).toEqual([MAINNET]);
+      });
+    });
+
+    it('uses the USDC offer when the network is also offered with another token', async () => {
+      const other = { ...offer(SKALE, '10000'), asset: '0x0000000000000000000000000000000000000001' };
+      await announce({ signal: signal(other, offer(SKALE, '10000')) });
+
+      expect((await pay()).success).toBe(true);
     });
 
     it('auto-pays the price that was checked, not one announced meanwhile', async () => {
