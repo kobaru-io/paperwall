@@ -70,6 +70,21 @@ jobs:
       - name: Lint Firefox build
         run: npm run lint:firefox --workspace=@paperwall/extension
 
+      # The packaged extension, to try a pull request or main in a browser.
+      - name: Package extension
+        if: matrix.node == 24
+        run: |
+          npm run pack:ext
+          packages/extension/scripts/verify-source.sh
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.node == 24
+        with:
+          name: extension
+          path: packages/extension/releases/
+          if-no-files-found: error
+          retention-days: 14
+
   website:
     name: Website
     runs-on: ubuntu-24.04

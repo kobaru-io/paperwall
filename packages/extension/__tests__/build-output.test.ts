@@ -6,6 +6,12 @@ const distDir = path.resolve(__dirname, '../dist-chrome');
 const distFirefoxDir = path.resolve(__dirname, '../dist-firefox');
 const buildExists = fs.existsSync(distDir) && fs.existsSync(distFirefoxDir);
 
+it('manifest.json has the same version as package.json', () => {
+  const readVersion = (file: string): unknown =>
+    JSON.parse(fs.readFileSync(path.resolve(__dirname, '..', file), 'utf-8')).version;
+  expect(readVersion('manifest.json')).toBe(readVersion('package.json'));
+});
+
 describe.skipIf(!buildExists)('Build output manifests', () => {
   const chromeManifestPath = path.join(distDir, 'manifest.json');
   const firefoxManifestPath = path.join(distFirefoxDir, 'manifest.json');

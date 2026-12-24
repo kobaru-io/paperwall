@@ -1,0 +1,221 @@
+# On an extension@<version> tag: build and check the browser extension, submit
+# it to the Chrome Web Store and to Firefox Add-ons, then create the GitHub
+# release. Both stores review the version before readers get it.
+# Setup and release steps: docs/releasing-extension.md
+#
+# Gates, in order:
+# - the tag ruleset: only the maintainer can create `*@*` tags;
+# - the build job: the tagged commit must be on main, the tag must match the
+#   manifest version, and tests, lint and the source rebuild must pass;
+# - the `extension-stores` environment: deploys only from `extension@*` tags
+#   and waits for the maintainer's approval before any credential is released.
+#
+# Credentials: Chrome uses a short-lived Google token obtained through
+# Workload Identity Federation, so no Google key is stored. Firefox only
+# offers a long-lived API secret, kept in the environment.
+#
+# Each store job is skipped until its repository variable is set.
+name: Release extension
+
+on:
+  push:
+    tags: ['extension@*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-extension
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Tagged commit is on main
+        run: |
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::Tag '$GITHUB_REF_NAME' points to $GITHUB_SHA, which is not on main. Tag a commit from main."
+            exit 1
+          fi
+
+      - name: Tag matches the manifest version
+        id: version
+        run: |
+          version="$(jq -r .version packages/extension/manifest.json)"
+          if [ "$GITHUB_REF_NAME" != "extension@$version" ]; then
+            echo "::error::Tag '$GITHUB_REF_NAME' does not match the manifest version '$version'."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      # No npm cache: a release never reuses files written by another run.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Build
+        run: npm run build --workspace=@paperwall/extension
+
+      - name: Unit tests
+        run: npm test --workspace=@paperwall/extension
+
+      - name: Lint Firefox build
+        run: npm run lint:firefox --workspace=@paperwall/extension
+
+      - name: Package
+        run: npm run pack:ext
+
+      - name: Source archive rebuilds the same extension
+        run: packages/extension/scripts/verify-source.sh
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: extension
+          path: packages/extension/releases/
+          if-no-files-found: error
+
+  chrome:
+    name: Chrome Web Store
+    needs: build
+    if: vars.CWS_PUBLISHER_ID != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: extension-stores
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: extension
+          path: release
+
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        id: google
+        with:
+          workload_identity_provider: ${{ vars.CWS_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.CWS_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/chromewebstore
+          access_token_lifetime: 900s
+          create_credentials_file: false
+
+      - name: Upload and submit for review
+        env:
+          CWS_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
+          CWS_PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}
+          CWS_ITEM_ID: mfiecfoahcjlhdangehcojnicmnhpako
+          VERSION: ${{ needs.build.outputs.version }}
+        run: packages/extension/scripts/publish-chrome.sh release/paperwall-chrome.zip "$VERSION"
+
+  firefox:
+    name: Firefox Add-ons
+    needs: build
+    if: vars.AMO_API_KEY != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: extension-stores
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: extension
+          path: release
+
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Prepare the submission
+        env:
+          RELEASE_URL: ${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ github.ref_name }}
+        run: |
+          unzip -q release/paperwall-firefox.xpi -d firefox
+          jq -n --arg url "$RELEASE_URL" '{
+            version: {
+              release_notes: { "en-US": "What changed: \($url)" },
+              approval_notes: "Build instructions are in packages/extension/BUILD.md inside the source archive."
+            }
+          }' > amo-metadata.json
+
+      # Does not wait for the review: it can take longer than a job may run.
+      - name: Upload and submit for review
+        env:
+          WEB_EXT_API_KEY: ${{ vars.AMO_API_KEY }}
+          WEB_EXT_API_SECRET: ${{ secrets.AMO_API_SECRET }}
+        run: |
+          node_modules/.bin/web-ext sign \
+            --no-input \
+            --no-config-discovery \
+            --channel listed \
+            --source-dir firefox \
+            --amo-metadata amo-metadata.json \
+            --upload-source-code release/paperwall-source.zip \
+            --approval-timeout 0
+
+  github-release:
+    name: GitHub release
+    needs: [build, chrome, firefox]
+    # Runs when a store job was skipped, not when one failed, was rejected or
+    # timed out (a timeout counts as cancelled, which failure() does not cover).
+    if: >-
+      ${{ !cancelled() && needs.build.result == 'success'
+      && contains(fromJSON('["success", "skipped"]'), needs.chrome.result)
+      && contains(fromJSON('["success", "skipped"]'), needs.firefox.result) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: extension
+          path: release
+
+      - name: Warn about skipped stores
+        env:
+          CHROME: ${{ needs.chrome.result }}
+          FIREFOX: ${{ needs.firefox.result }}
+        run: |
+          [ "$CHROME" = success ] || echo "::warning::Not submitted to the Chrome Web Store: CWS_PUBLISHER_ID is not set."
+          [ "$FIREFOX" = success ] || echo "::warning::Not submitted to Firefox Add-ons: AMO_API_KEY is not set."
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
+        # The .xpi stays out: it is unsigned, so Firefox refuses to install it.
+        # Other packages share these releases, so notes start at the previous
+        # extension release instead of the latest one.
+        run: |
+          args=(--verify-tag --title "Extension $VERSION" --generate-notes)
+          previous="$(gh release list --limit 200 --json tagName \
+            --jq '[.[].tagName | select(startswith("extension@"))][0] // empty')"
+          [ -z "$previous" ] || args+=(--notes-start-tag "$previous")
+          gh release create "$GITHUB_REF_NAME" "${args[@]}" \
+            release/paperwall-chrome.zip release/paperwall-source.zip

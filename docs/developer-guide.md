@@ -1061,4 +1061,5 @@ Look for issues labeled `good-first-issue` on GitHub. These are typically:
 - [A2A Server guide](a2a-server-guide.md) -- Running Paperwall as an A2A-compatible service
 - [Publisher guide](publisher-guide.md) -- How publishers integrate the SDK
 - [User guide](user-guide.md) -- End-user extension installation and usage
+- [Releasing the extension](releasing-extension.md) -- Build, store submission and one-time setup
 - [CONTRIBUTING.md](../CONTRIBUTING.md) -- Contribution guidelines
