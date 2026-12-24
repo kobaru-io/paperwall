@@ -395,7 +395,9 @@ The payment engine (`payment-engine.ts`) is the core of the agent. It handles fo
 
 3. **Server mode** (HTTP 200 + meta tag, `mode="server"`) -- The agent signs and POSTs the payload to the publisher's `paymentUrl`. The publisher's backend calls the facilitator for settlement and returns the gated content.
 
-4. **No payment** -- The page has no meta tag and returned HTTP 200. Content is returned as-is.
+4. **No payment** -- The page has no payment signal and returned HTTP 200. Content is returned as-is.
+
+The signal of modes 2 and 3 comes from the `<meta>` tag or, when the page only has the SDK, from its `<script>` tag or `Paperwall.init()` call (`meta-tag.ts`). `accepts` entries inherit the top-level price and `payTo`, as in the SDK.
 
 In all modes, the engine validates the USDC asset address against the expected address for the network, checks the budget before signing, and appends a history record after settlement.
 

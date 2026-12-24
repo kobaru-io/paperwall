@@ -497,7 +497,10 @@ The agent detects paywalls in this priority order:
 | 1 | HTTP 402 response | Uses `@x402/fetch` library to sign and retry |
 | 2 | `<meta>` tag, `mode="client"` | Agent calls facilitator `/supported` then `/settle` |
 | 3 | `<meta>` tag, `mode="server"` | Agent signs and POSTs to publisher's payment URL |
-| 4 | No signal | Returns content as-is (no payment) |
+| 4 | SDK `<script>` tag with `data-*` attributes, or a `Paperwall.init()` call | Same as the `<meta>` tag, with the mode of the config |
+| 5 | No signal | Returns content as-is (no payment) |
+
+The agent reads the page without running it, and only looks inside `<script>` elements. In a `Paperwall.init()` call, the price, the recipient and the networks must be written as plain strings. When one of them is a variable, the agent does not guess it and does not pay.
 
 ---
 
