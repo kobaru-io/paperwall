@@ -1,8 +1,9 @@
 // ── Dashboard Screen ────────────────────────────────────────────────
 // Main screen after wallet is unlocked. Shows balance, address, history.
 
-import { formatUsdcFromString, formatRelativeTime } from '../../shared/format.js';
+import { formatOrigin, formatUsdcFromString, formatRelativeTime } from '../../shared/format.js';
 import { getAllNetworks, isTestnet } from '../../shared/constants.js';
+import { buildPaymentStatus } from '../components/payment-status.js';
 
 interface NetworkBalance {
   raw: string;
@@ -17,21 +18,6 @@ export function renderDashboard(
   onViewAll?: () => void,
 ): void {
   container.innerHTML = '';
-
-  // Header
-  const header = document.createElement('header');
-  header.className = 'dashboard-header';
-
-  const heading = document.createElement('h1');
-  heading.textContent = 'Paperwall';
-  heading.className = 'screen-title';
-
-  const statusDot = document.createElement('span');
-  statusDot.className = 'status-dot status-dot--active';
-  statusDot.setAttribute('aria-label', 'Wallet unlocked');
-  heading.appendChild(statusDot);
-
-  header.appendChild(heading);
 
   // Balance Section
   const balanceSection = document.createElement('section');
@@ -97,13 +83,13 @@ export function renderDashboard(
 
   const historyHeading = document.createElement('h2');
   historyHeading.className = 'section-heading';
-  historyHeading.textContent = 'Last 5 Payments';
+  historyHeading.textContent = 'Recent payments';
 
   if (onViewAll) {
     const viewAllLink = document.createElement('button');
     viewAllLink.type = 'button';
     viewAllLink.className = 'view-all-link';
-    viewAllLink.textContent = 'View all →';
+    viewAllLink.textContent = 'View all';
     viewAllLink.addEventListener('click', onViewAll);
     historyHeading.appendChild(viewAllLink);
   }
@@ -125,7 +111,7 @@ export function renderDashboard(
 
   const pageHeading = document.createElement('h2');
   pageHeading.className = 'section-heading';
-  pageHeading.textContent = 'Current Page';
+  pageHeading.textContent = 'Current page';
 
   const pageStatus = document.createElement('p');
   pageStatus.className = 'page-status';
@@ -136,7 +122,6 @@ export function renderDashboard(
 
   // Assemble
   container.append(
-    header,
     balanceSection,
     addressSection,
     historySection,
@@ -144,6 +129,13 @@ export function renderDashboard(
   );
 
   // ── Load Data ───────────────────────────────────────────────────
+
+  function addBalanceNote(text: string): void {
+    const note = document.createElement('p');
+    note.className = 'balance-note';
+    note.textContent = text;
+    networkInfoContainer.appendChild(note);
+  }
 
   async function loadBalance(): Promise<void> {
     balanceAmount.textContent = 'Loading...';
@@ -158,6 +150,14 @@ export function renderDashboard(
       if (response.success && response.balances) {
         const balances = response.balances as Record<string, NetworkBalance>;
         const allNetworks = getAllNetworks();
+        const missing = [...allNetworks].filter(([caip2]) => !balances[caip2]).map(([, config]) => config.name);
+
+        // Networks that did not answer are left out of the response
+        if (missing.length === allNetworks.size) {
+          balanceAmount.textContent = 'Unavailable';
+          addBalanceNote('Could not reach any network. Check your connection and refresh.');
+          return;
+        }
 
         // Calculate which networks have non-zero balance
         const nonZeroNetworks: Array<{ caip2: string; name: string; formatted: string; raw: string }> = [];
@@ -187,12 +187,7 @@ export function renderDashboard(
           balanceAmount.textContent = '$0.00';
           balanceAsset.textContent = 'USDC';
 
-          const topUpButton = document.createElement('button');
-          topUpButton.type = 'button';
-          topUpButton.className = 'btn btn-secondary btn-small';
-          topUpButton.textContent = 'Top Up';
-          topUpButton.setAttribute('aria-label', 'Top up wallet balance');
-          networkInfoContainer.appendChild(topUpButton);
+          addBalanceNote('To add funds, send USDC on Base or SKALE to the address below.');
         } else if (nonZeroNetworks.length === 1) {
           // Case 1: Single network with balance
           const net = nonZeroNetworks[0];
@@ -218,7 +213,6 @@ export function renderDashboard(
           // Show ALL networks (including zero-balance ones)
           for (const [caip2, config] of allNetworks.entries()) {
             const bal = balances[caip2];
-            const formatted = bal ? bal.formatted : '0.00';
 
             const row = document.createElement('div');
             row.className = 'network-row';
@@ -238,7 +232,7 @@ export function renderDashboard(
 
             const amount = document.createElement('span');
             amount.className = 'network-row-amount';
-            amount.textContent = `$${formatted}`;
+            amount.textContent = bal ? `$${bal.formatted}` : 'Unavailable';
 
             row.append(nameContainer, amount);
             breakdown.appendChild(row);
@@ -246,11 +240,15 @@ export function renderDashboard(
 
           networkInfoContainer.appendChild(breakdown);
         }
+
+        if (missing.length > 0) {
+          addBalanceNote(`Not included, no answer from: ${missing.join(', ')}.`);
+        }
       } else {
-        balanceAmount.textContent = 'Error';
+        balanceAmount.textContent = 'Unavailable';
       }
     } catch {
-      balanceAmount.textContent = 'Error';
+      balanceAmount.textContent = 'Unavailable';
     } finally {
       refreshButton.disabled = false;
     }
@@ -278,7 +276,7 @@ export function renderDashboard(
           historyEmpty.style.display = 'block';
         } else {
           historyEmpty.style.display = 'none';
-          historyList.style.display = 'block';
+          historyList.style.display = '';
           historyList.innerHTML = '';
 
           for (const record of records) {
@@ -287,7 +285,8 @@ export function renderDashboard(
 
             const origin = document.createElement('span');
             origin.className = 'history-origin';
-            origin.textContent = record.origin;
+            origin.textContent = formatOrigin(record.origin);
+            origin.title = record.origin;
 
             const amount = document.createElement('span');
             amount.className = 'history-amount';
@@ -299,6 +298,8 @@ export function renderDashboard(
             time.textContent = formatRelativeTime(record.timestamp);
 
             li.append(origin, amount, time);
+            const status = buildPaymentStatus(record.status);
+            if (status) li.insertBefore(status, amount);
             historyList.appendChild(li);
           }
         }

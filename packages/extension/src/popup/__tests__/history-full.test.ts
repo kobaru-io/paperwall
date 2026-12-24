@@ -73,17 +73,51 @@ describe('renderHistoryFull', () => {
 
   it('clicking a row expands to show tx hash', () => {
     renderHistoryFull(container, [makeRecord({ txHash: '0xdeadbeef' })]);
-    const row = container.querySelector('.history-row') as HTMLElement;
-    row.click();
+    (container.querySelector('.history-row-summary') as HTMLElement).click();
     expect(container.querySelector('.history-row-detail')).not.toBeNull();
     expect(container.textContent).toContain('0xdeadbeef');
   });
 
   it('clicking expanded row again collapses it', () => {
     renderHistoryFull(container, [makeRecord()]);
-    const row = container.querySelector('.history-row') as HTMLElement;
-    row.click();
-    row.click();
+    const summary = (): HTMLElement => container.querySelector('.history-row-summary') as HTMLElement;
+    summary().click();
+    summary().click();
     expect(container.querySelector('.history-row-detail')).toBeNull();
+  });
+
+  it('opens from the keyboard and keeps focus on the payment', () => {
+    document.body.appendChild(container);
+    renderHistoryFull(container, [makeRecord({ requestId: 'a"b' }), makeRecord({ requestId: '2' })]);
+
+    const summary = container.querySelector('.history-row-summary') as HTMLButtonElement;
+    expect(summary.tagName).toBe('BUTTON');
+    summary.click();
+
+    expect(document.activeElement).toBe(container.querySelector('.history-row-summary'));
+    expect(document.activeElement?.getAttribute('aria-expanded')).toBe('true');
+    container.remove();
+  });
+
+  it.each([
+    ['failed', 'Failed'],
+    ['pending', 'Pending'],
+  ] as const)('labels a %s payment', (status, label) => {
+    renderHistoryFull(container, [makeRecord({ status })]);
+    expect(container.querySelector('.payment-state')?.textContent).toBe(label);
+  });
+
+  it('does not label a confirmed payment', () => {
+    renderHistoryFull(container, [makeRecord()]);
+    expect(container.querySelector('.payment-state')).toBeNull();
+  });
+
+  it('shows why a payment failed and no empty transaction', () => {
+    renderHistoryFull(container, [makeRecord({ status: 'failed', txHash: '', error: 'Settlement rejected' })]);
+    (container.querySelector('.history-row-summary') as HTMLElement).click();
+
+    const detail = container.querySelector('.history-row-detail')?.textContent;
+    expect(detail).toContain('Settlement rejected');
+    expect(detail).not.toContain('Tx Hash');
   });
 });

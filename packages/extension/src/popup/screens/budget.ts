@@ -2,7 +2,7 @@
 // Displays auto-pay budget overview: daily/monthly progress, trusted sites,
 // global limit editing, and denylist management.
 
-import { formatUsdcFromString, dollarToRaw, rawToDollar } from '../../shared/format.js';
+import { formatOrigin, formatUsdcFromString, dollarToRaw, rawToDollar } from '../../shared/format.js';
 import type { SiteRule, AutoPayRules } from '../../shared/auto-pay-types.js';
 
 function safeFormatUsdc(raw: string): string {
@@ -272,7 +272,7 @@ function buildSiteRow(container: HTMLElement, site: SiteRule): HTMLElement {
 
   const originEl = document.createElement('span');
   originEl.className = 'budget-site-origin';
-  originEl.textContent = site.origin;
+  originEl.textContent = formatOrigin(site.origin);
   originEl.title = site.origin;
 
   const spendEl = document.createElement('span');
@@ -619,7 +619,8 @@ function renderDenylistView(container: HTMLElement, rules: AutoPayRules): void {
 
       const originEl = document.createElement('span');
       originEl.className = 'budget-denylist-origin';
-      originEl.textContent = origin;
+      originEl.textContent = formatOrigin(origin);
+      originEl.title = origin;
 
       const removeBtn = document.createElement('button');
       removeBtn.type = 'button';

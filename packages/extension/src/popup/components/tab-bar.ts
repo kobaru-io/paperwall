@@ -30,7 +30,7 @@ export function renderTabBar(
     btn.className = 'tab-button' + (tab === activeTab ? ' tab-button--active' : '');
     btn.dataset['tab'] = tab;
     btn.textContent = label;
-    btn.setAttribute('aria-selected', String(tab === activeTab));
+    if (tab === activeTab) btn.setAttribute('aria-current', 'page');
     btn.addEventListener('click', () => onTabChange(tab));
     nav.appendChild(btn);
   }

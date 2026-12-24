@@ -185,9 +185,9 @@ describe('renderBudget', () => {
 
       const origins = container.querySelectorAll('.budget-site-origin');
       expect(origins.length).toBe(3);
-      expect(origins[0]!.textContent).toBe('https://high.com');
-      expect(origins[1]!.textContent).toBe('https://mid.com');
-      expect(origins[2]!.textContent).toBe('https://low.com');
+      expect(origins[0]!.textContent).toBe('high.com');
+      expect(origins[1]!.textContent).toBe('mid.com');
+      expect(origins[2]!.textContent).toBe('low.com');
     });
   });
 
@@ -669,8 +669,8 @@ describe('renderBudget', () => {
 
       const origins = container.querySelectorAll('.budget-denylist-origin');
       expect(origins.length).toBe(2);
-      expect(origins[0]!.textContent).toBe('https://spam.com');
-      expect(origins[1]!.textContent).toBe('https://ads.com');
+      expect(origins[0]!.textContent).toBe('spam.com');
+      expect(origins[1]!.textContent).toBe('ads.com');
     });
 
     it('shows empty message when denylist is empty', async () => {

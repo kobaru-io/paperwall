@@ -1,3 +1,5 @@
+import { buildFieldGroup } from '../components/field-group.js';
+
 // ── Setup Screen ────────────────────────────────────────────────────
 // Displayed when no wallet exists. Collects password to create wallet.
 
@@ -172,10 +174,8 @@ export function renderSetup(
     networkNote,
     heading,
     description,
-    passwordLabel,
-    passwordInput,
-    confirmLabel,
-    confirmInput,
+    buildFieldGroup(passwordLabel, passwordInput),
+    buildFieldGroup(confirmLabel, confirmInput),
     errorDisplay,
     submitButton,
   );

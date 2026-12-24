@@ -1,3 +1,5 @@
+import { buildFieldGroup } from '../components/field-group.js';
+
 // ── Unlock Screen ───────────────────────────────────────────────────
 // Displayed when wallet exists but is locked. Collects password to unlock.
 
@@ -105,8 +107,7 @@ export function renderUnlock(
   container.append(
     heading,
     description,
-    passwordLabel,
-    passwordInput,
+    buildFieldGroup(passwordLabel, passwordInput),
     errorDisplay,
     submitButton,
   );

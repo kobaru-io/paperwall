@@ -1,6 +1,7 @@
 import type { PaymentRecord } from '../../background/history.js';
-import { formatRelativeTime } from '../../shared/format.js';
+import { formatOrigin, formatRelativeTime } from '../../shared/format.js';
 import { getNetwork, isTestnet } from '../../shared/constants.js';
+import { buildPaymentStatus } from '../components/payment-status.js';
 
 // ── Types ──────────────────────────────────────────────────────────
 
@@ -61,22 +62,28 @@ export function renderHistoryFull(
   }
 
   function buildRow(record: PaymentRecord, filter: string): HTMLElement {
+    const expanded = expandedId === record.requestId;
+
     const row = document.createElement('div');
     row.className = 'history-row';
-    row.setAttribute('role', 'button');
-    row.setAttribute('tabindex', '0');
-    row.setAttribute('aria-expanded', String(expandedId === record.requestId));
 
-    const summary = document.createElement('div');
+    const summary = document.createElement('button');
+    summary.type = 'button';
     summary.className = 'history-row-summary';
+    summary.dataset['requestId'] = record.requestId;
+    summary.setAttribute('aria-expanded', String(expanded));
 
     const origin = document.createElement('span');
     origin.className = 'history-origin';
-    origin.textContent = record.origin;
+    origin.textContent = formatOrigin(record.origin);
+    origin.title = record.origin;
 
     const amount = document.createElement('span');
     amount.className = 'history-amount';
     amount.textContent = `$${record.formattedAmount}`;
+
+    const meta = document.createElement('span');
+    meta.className = 'history-meta';
 
     const networkBadge = document.createElement('span');
     networkBadge.className = 'network-badge';
@@ -90,21 +97,28 @@ export function renderHistoryFull(
       networkBadge.appendChild(testBadge);
     }
 
+    const status = buildPaymentStatus(record.status);
+
     const time = document.createElement('time');
     time.className = 'history-time';
     time.dateTime = new Date(record.timestamp).toISOString();
     time.textContent = formatRelativeTime(record.timestamp);
 
-    summary.append(origin, amount, networkBadge, time);
+    meta.append(networkBadge, ...(status ? [status] : []));
+    summary.append(origin, amount, meta, time);
     row.appendChild(summary);
 
-    if (expandedId === record.requestId) {
+    if (expanded) {
       row.appendChild(buildDetail(record));
     }
 
-    row.addEventListener('click', () => {
-      expandedId = expandedId === record.requestId ? null : record.requestId;
+    summary.addEventListener('click', () => {
+      expandedId = expanded ? null : record.requestId;
       renderList(filter);
+      // The list was rebuilt, so put keyboard focus back on the same payment
+      listContainer
+        .querySelector<HTMLElement>(`[data-request-id="${CSS.escape(record.requestId)}"]`)
+        ?.focus();
     });
 
     return row;
@@ -116,7 +130,9 @@ export function renderHistoryFull(
 
     const rows: [string, string][] = [
       ['URL', record.url],
-      ['Tx Hash', record.txHash],
+      ...(record.error ? [['Error', record.error] as [string, string]] : []),
+      // Pending and failed payments may have no transaction
+      ...(record.txHash ? [['Tx Hash', record.txHash] as [string, string]] : []),
       ['Network', record.network],
       ['Asset', record.asset],
     ];

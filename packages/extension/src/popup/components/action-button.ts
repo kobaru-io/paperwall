@@ -12,3 +12,11 @@ export function buildActionButton(
   btn.addEventListener('click', onClick);
   return btn;
 }
+
+/** Lays out the buttons that end a form or a confirmation side by side. */
+export function buildButtonRow(...buttons: readonly HTMLButtonElement[]): HTMLElement {
+  const row = document.createElement('div');
+  row.className = 'button-row';
+  row.append(...buttons);
+  return row;
+}
