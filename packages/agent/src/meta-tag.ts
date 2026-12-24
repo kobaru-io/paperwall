@@ -6,6 +6,8 @@
  * describing the payment terms.
  */
 
+import { findInitConfigs, findScripts } from './page-scripts.js';
+
 export interface AcceptedPayment {
   readonly scheme: string;
   readonly network: string;
@@ -165,82 +167,6 @@ export function parseMetaTag(html: string): MetaTagPayload | null {
 
 // -- Script Tag Parser ---
 
-interface ScriptElement {
-  readonly attributes: string;
-  readonly body: string;
-}
-
-/**
- * Yield the `<script>` elements of a page. HTML comments are skipped, and text
- * outside script elements is never returned: a visitor's comment that shows
- * payment code must not decide where the money goes.
- */
-function* scriptElements(html: string): Generator<ScriptElement> {
-  const lower = html.toLowerCase();
-  let pos = 0;
-
-  while (true) {
-    const script = lower.indexOf('<script', pos);
-    if (script === -1) return;
-
-    const comment = lower.indexOf('<!--', pos);
-    if (comment !== -1 && comment < script) {
-      const commentEnd = lower.indexOf('-->', comment + 4);
-      if (commentEnd === -1) return;
-      pos = commentEnd + 3;
-      continue;
-    }
-
-    const attributesStart = script + '<script'.length;
-    const attributesEnd = findTagEnd(html, attributesStart);
-    if (attributesEnd === -1) return;
-    const bodyEnd = lower.indexOf('</script', attributesEnd);
-    if (bodyEnd === -1) return;
-
-    yield {
-      attributes: html.slice(attributesStart, attributesEnd),
-      body: html.slice(attributesEnd + 1, bodyEnd),
-    };
-    pos = bodyEnd + '</script'.length;
-  }
-}
-
-/** Index of the `>` that closes a tag, ignoring the ones in quoted attributes. */
-function findTagEnd(html: string, start: number): number {
-  let quote = '';
-  for (let i = start; i < html.length; i++) {
-    const char = html[i];
-    if (quote) {
-      if (char === quote) quote = '';
-    } else if (char === '"' || char === "'") {
-      quote = char;
-    } else if (char === '>') {
-      return i;
-    }
-  }
-  return -1;
-}
-
-function isPaperwallScript(attributes: string): boolean {
-  const src = /\ssrc\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(attributes);
-  return (src?.[1] ?? src?.[2] ?? '').toLowerCase().includes('paperwall');
-}
-
-/**
- * Extract a data-* attribute value from a tag string.
- */
-function extractDataAttr(tag: string, name: string): string | undefined {
-  // Try single-quoted attribute first (allows double quotes inside, e.g. JSON)
-  const singleQuoteRegex = new RegExp(`data-${name}\\s*=\\s*'([^']+)'`, 'i');
-  const singleMatch = singleQuoteRegex.exec(tag);
-  if (singleMatch?.[1]) return singleMatch[1];
-
-  // Try double-quoted attribute (allows single quotes inside)
-  const doubleQuoteRegex = new RegExp(`data-${name}\\s*=\\s*"([^"]+)"`, 'i');
-  const doubleMatch = doubleQuoteRegex.exec(tag);
-  return doubleMatch?.[1];
-}
-
 /**
  * Parse SDK payment config from a `<script src="...paperwall..." data-*>` tag.
  *
@@ -248,221 +174,93 @@ function extractDataAttr(tag: string, name: string): string | undefined {
  * @returns Parsed and validated MetaTagPayload, or null if no valid tag found
  */
 export function parseScriptTag(html: string): MetaTagPayload | null {
-  for (const { attributes: tag } of scriptElements(html)) {
-    if (!isPaperwallScript(tag)) continue;
+  for (const { attributes } of findScripts(html)) {
+    if (!attributes.get('src')?.toLowerCase().includes('paperwall')) continue;
 
-    const facilitatorUrl = extractDataAttr(tag, 'facilitator-url');
-    const payTo = extractDataAttr(tag, 'pay-to');
-    const price = extractDataAttr(tag, 'price');
-    const network = extractDataAttr(tag, 'network');
-    const dataAccepts = extractDataAttr(tag, 'accepts');
-
-    // Mode B: multi-network via data-accepts attribute
-    if (!network && dataAccepts && facilitatorUrl) {
-      let parsedAccepts: unknown;
-      try {
-        parsedAccepts = JSON.parse(dataAccepts);
-      } catch {
-        continue;
-      }
-      if (!Array.isArray(parsedAccepts) || parsedAccepts.length === 0) continue;
-
-      const acceptEntries: RawAcceptEntry[] = [];
-      for (const entry of parsedAccepts) {
-        if (!isRecord(entry)) continue;
-        const resolved = resolveAcceptEntry(entry, { price, payTo });
-        if (resolved) acceptEntries.push(resolved);
-      }
-
-      const result = buildMultiNetworkPayload({
-        facilitatorUrl,
-        accepts: acceptEntries,
-        mode: extractDataAttr(tag, 'mode'),
-        paymentUrl: extractDataAttr(tag, 'payment-url'),
-        siteKey: extractDataAttr(tag, 'site-key'),
-        optimistic: extractDataAttr(tag, 'optimistic'),
-      });
-
-      if (result) return result;
-      continue;
-    }
-
-    // Mode A: single-network via individual data-* attributes
-    if (!facilitatorUrl || !payTo || !price || !network) continue;
-
-    const result = buildPayload({
-      facilitatorUrl,
-      payTo,
-      price,
-      network,
-      mode: extractDataAttr(tag, 'mode'),
-      asset: extractDataAttr(tag, 'asset'),
-      paymentUrl: extractDataAttr(tag, 'payment-url'),
-      siteKey: extractDataAttr(tag, 'site-key'),
-      optimistic: extractDataAttr(tag, 'optimistic'),
+    const data = (name: string): string | undefined => attributes.get(`data-${name}`) || undefined;
+    const result = buildFromConfig({
+      facilitatorUrl: data('facilitator-url'),
+      payTo: data('pay-to'),
+      price: data('price'),
+      network: data('network'),
+      accepts: parseJsonArray(data('accepts')),
+      mode: data('mode'),
+      asset: data('asset'),
+      paymentUrl: data('payment-url'),
+      siteKey: data('site-key'),
+      optimistic: data('optimistic'),
     });
-
     if (result) return result;
   }
 
   return null;
 }
 
+function parseJsonArray(json: string | undefined): readonly unknown[] | undefined {
+  if (json === undefined) return undefined;
+  try {
+    const value: unknown = JSON.parse(json);
+    return Array.isArray(value) ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 // -- Init Call Parser ---
-
-/** Longest config read after `Paperwall.init(`, in characters. */
-const MAX_INIT_CONFIG_LENGTH = 8192;
-
-/** Calls examined per page, so a hostile page cannot keep the parser busy. */
-const MAX_INIT_CALLS = 20;
 
 /**
  * Parse SDK payment config from a `Paperwall.init({ ... })` call in HTML.
  *
- * Reads the object literal without running it: only properties written as
- * plain strings are understood. A payment property that is present but not a
- * plain string (a variable, for example) makes the config unusable, because
- * guessing it could pay the wrong amount or address.
+ * Reads the call without running the page (see page-scripts.ts). A value that
+ * is not written in the call, such as a variable, is never guessed: guessing
+ * could pay the wrong amount or address.
  *
  * @param html - Raw HTML content
  * @returns Parsed and validated MetaTagPayload, or null if no valid call found
  */
 export function parseInitCall(html: string): MetaTagPayload | null {
-  const marker = 'Paperwall.init(';
-  let calls = 0;
+  if (!html.includes('Paperwall')) return null;
 
-  for (const { body } of scriptElements(html)) {
-    let idx = body.indexOf(marker);
-    while (idx !== -1) {
-      if (++calls > MAX_INIT_CALLS) return null;
-
-      const start = idx + marker.length;
-      const config = parseObjectLiteral(body.slice(start, start + MAX_INIT_CONFIG_LENGTH).trimStart());
-      const result = config && buildFromInitConfig(config);
+  for (const { code, isModule } of findScripts(html)) {
+    for (const config of findInitConfigs(code, isModule)) {
+      const result = buildFromConfig(config);
       if (result) return result;
-
-      idx = body.indexOf(marker, start);
     }
   }
 
   return null;
 }
 
-function buildFromInitConfig(config: LiteralProps): MetaTagPayload | null {
-  const facilitatorUrl = config['facilitatorUrl'];
+/** Build the payload from a config whose values may be missing or unreadable. */
+function buildFromConfig(config: Readonly<Record<string, unknown>>): MetaTagPayload | null {
+  const { facilitatorUrl, price, payTo, network, asset, accepts } = config;
   if (typeof facilitatorUrl !== 'string') return null;
 
-  const { price, payTo, network, asset, accepts } = config;
   const shared = {
     facilitatorUrl,
     mode: readString(config['mode']),
     paymentUrl: readString(config['paymentUrl']),
     siteKey: readString(config['siteKey']),
-    optimistic: readString(config['optimistic']),
+    optimistic: String(config['optimistic']),
   };
 
   // Mode A: single-network with individual properties
   if (network !== undefined) {
     if (typeof payTo !== 'string' || typeof price !== 'string' || typeof network !== 'string') return null;
-    if (asset !== undefined && typeof asset !== 'string') return null;
+    if (!isOptionalString(asset)) return null;
     return buildPayload({ ...shared, payTo, price, network, asset });
   }
 
-  // Mode B: multi-network with accepts array
+  // Mode B: multi-network with accepts array. Like in the SDK, one entry that
+  // cannot be used makes the whole config invalid.
   if (!Array.isArray(accepts)) return null;
   const entries: RawAcceptEntry[] = [];
-  for (const item of accepts) {
-    const entry = typeof item === 'string' ? parseObjectLiteral(item) : null;
-    const resolved = entry && resolveAcceptEntry(entry, { price, payTo });
-    if (resolved) entries.push(resolved);
+  for (const entry of accepts) {
+    const resolved = isRecord(entry) ? resolveAcceptEntry(entry, { price, payTo }) : null;
+    if (!resolved) return null;
+    entries.push(resolved);
   }
   return buildMultiNetworkPayload({ ...shared, accepts: entries });
-}
-
-// -- Object Literal Reader ---
-
-/** Marks a property that exists but is not a plain string, boolean or array. */
-const UNREADABLE = Symbol('unreadable');
-
-/** Array items keep their source text, to be read when needed. */
-type LiteralProps = Readonly<Record<string, string | readonly string[] | typeof UNREADABLE | undefined>>;
-
-const CLOSING: Readonly<Record<string, string>> = { '{': '}', '[': ']', '(': ')' };
-
-/**
- * Read the top-level properties of the JS object literal at the start of
- * `text`. Returns null when `text` does not start with an object literal or
- * the literal does not end inside it.
- */
-function parseObjectLiteral(text: string): LiteralProps | null {
-  const parts = splitLiteral(text, '{');
-  if (!parts) return null;
-
-  const props: Record<string, string | readonly string[] | typeof UNREADABLE> = Object.create(null);
-  for (const part of parts) {
-    // Methods, shorthand properties and spreads have no `key:` and are skipped
-    const match = /^(?:([\w$]+)|'([^']*)'|"([^"]*)")\s*:([\s\S]*)$/.exec(part);
-    const key = match?.[1] ?? match?.[2] ?? match?.[3];
-    if (!match || key === undefined) continue;
-    props[key] = parseLiteralValue((match[4] ?? '').trim());
-  }
-  return props;
-}
-
-function parseLiteralValue(source: string): string | readonly string[] | typeof UNREADABLE {
-  if (source === 'true' || source === 'false') return source;
-  if (source.startsWith('[')) return splitLiteral(source, '[') ?? UNREADABLE;
-  const match = /^(?:'([^'\\]*)'|"([^"\\]*)")$/.exec(source);
-  return match?.[1] ?? match?.[2] ?? UNREADABLE;
-}
-
-/**
- * Split the array or object literal at the start of `text` into its items,
- * at the commas that belong to it. Quotes, comments and nested brackets are
- * skipped over, and comments are left out of the result.
- */
-function splitLiteral(text: string, open: '{' | '['): string[] | null {
-  if (text[0] !== open) return null;
-
-  const items: string[] = [];
-  const closers: string[] = [];
-  let current = '';
-
-  for (let i = 1; i < text.length; i++) {
-    const char = text[i] ?? '';
-
-    if (char === '/' && (text[i + 1] === '/' || text[i + 1] === '*')) {
-      const line = text[i + 1] === '/';
-      const end = text.indexOf(line ? '\n' : '*/', i + 2);
-      if (end === -1) return null;
-      i = line ? end : end + 1;
-      current += ' ';
-      continue;
-    }
-
-    if (char === "'" || char === '"' || char === '`') {
-      let end = i + 1;
-      while (end < text.length && text[end] !== char) end += text[end] === '\\' ? 2 : 1;
-      if (end >= text.length) return null;
-      current += text.slice(i, end + 1);
-      i = end;
-      continue;
-    }
-
-    if (closers.length === 0 && (char === ',' || char === CLOSING[open])) {
-      if (current.trim()) items.push(current.trim());
-      current = '';
-      if (char !== ',') return items;
-      continue;
-    }
-
-    const closer = CLOSING[char];
-    if (closer) closers.push(closer);
-    else if (char === closers.at(-1)) closers.pop();
-    current += char;
-  }
-
-  return null;
 }
 
 // -- Shared Helpers ---
