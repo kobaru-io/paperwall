@@ -631,6 +631,190 @@ describe('parseScriptTag Mode B (data-accepts)', () => {
   });
 });
 
+// -- Snippets from docs/publisher-guide.md ---
+
+describe('accepts entries without price and payTo', () => {
+  const TOP = '0x1234567890abcdef1234567890abcdef12345678';
+  const OWN = '0xBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB';
+  const EXPECTED = [
+    { scheme: 'exact', network: 'eip155:1187947933', amount: '10000', payTo: TOP },
+    { scheme: 'exact', network: 'eip155:8453', amount: '10000', payTo: OWN },
+  ];
+
+  it('uses data-price and data-pay-to in a script tag', () => {
+    const html = `<script src="https://cdn.jsdelivr.net/npm/@kobaru/paperwall-sdk/dist/index.iife.js"
+      data-facilitator-url="https://gateway.kobaru.io"
+      data-pay-to="${TOP}"
+      data-price="10000"
+      data-accepts='[{"network":"eip155:1187947933"},{"network":"eip155:8453","payTo":"${OWN}"}]'
+    ></script>`;
+
+    expect(parseScriptTag(html)?.accepts).toEqual(EXPECTED);
+  });
+
+  it.each([
+    ['before', `payTo: '${TOP}', price: '10000',`, ''],
+    ['after', '', `, payTo: '${TOP}', price: '10000'`],
+  ])('uses the top-level price and payTo written %s accepts in Paperwall.init()', (_name, before, after) => {
+    const html = `<script>Paperwall.init({
+      facilitatorUrl: 'https://gateway.kobaru.io',
+      ${before}
+      accepts: [{ network: 'eip155:1187947933' }, { network: 'eip155:8453', payTo: '${OWN}' }]${after},
+      onPaymentSuccess: function (receipt) {
+        console.log('Payment confirmed on network:', receipt.network);
+        console.log('Transaction:', receipt.txHash);
+      },
+      onPaymentError: function (error) {
+        console.warn('Payment error:', error.code, error.message);
+      }
+    });</script>`;
+
+    expect(parseInitCall(html)?.accepts).toEqual(EXPECTED);
+  });
+
+  it('charges the top-level price when an entry also has an amount, like the SDK', () => {
+    const html = `<script src="paperwall.js" data-facilitator-url="https://gateway.kobaru.io"
+      data-pay-to="${TOP}" data-price="10000"
+      data-accepts='[{"network":"eip155:8453","amount":"9999999"}]'></script>`;
+
+    expect(parseScriptTag(html)?.accepts[0]?.amount).toBe('10000');
+  });
+
+  const script = (attrs: string): string =>
+    `<script src="paperwall.js" data-facilitator-url="https://gateway.kobaru.io" ${attrs}></script>`;
+  const init = (config: string): string =>
+    `<script>Paperwall.init({ facilitatorUrl: 'https://gateway.kobaru.io', ${config} });</script>`;
+
+  it.each([
+    ['payTo', '0x12', '10000'],
+    ['zero price', TOP, '0'],
+    ['non-numeric price', TOP, 'free'],
+  ])('rejects entries when the inherited %s is invalid', (_name, payTo, price) => {
+    const html = script(`data-pay-to="${payTo}" data-price="${price}" data-accepts='[{"network":"eip155:8453"}]'`);
+    expect(parseScriptTag(html)).toBeNull();
+  });
+
+  it.each(['null', '123'])('does not replace a payTo of %s with the top-level one', (payTo) => {
+    const html = script(`data-pay-to="${TOP}" data-price="10000" data-accepts='[{"network":"eip155:8453","payTo":${payTo}}]'`);
+    expect(parseScriptTag(html)).toBeNull();
+  });
+
+  it('keeps the asset of an entry', () => {
+    const asset = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
+    const html = script(`data-pay-to="${TOP}" data-price="10000"
+      data-accepts='[{"network":"eip155:8453","asset":"${asset}"}]'`);
+    expect(parseScriptTag(html)?.accepts).toEqual([
+      { scheme: 'exact', network: 'eip155:8453', amount: '10000', asset, payTo: TOP },
+    ]);
+  });
+
+  it.each([
+    ['an entry payTo', `payTo: '${TOP}', price: '10000', accepts: [{ network: 'eip155:8453', payTo: BASE_WALLET }]`],
+    ['the top-level payTo', `payTo: WALLET, price: '10000', accepts: [{ network: 'eip155:8453' }]`],
+    ['the price', `payTo: '${TOP}', price: PRICE, accepts: [{ network: 'eip155:8453', amount: '9999999' }]`],
+    ['the single-network price', `payTo: '${TOP}', price: PRICE, network: 'eip155:8453'`],
+  ])('does not guess when %s is a variable', (_name, config) => {
+    expect(parseInitCall(init(config))?.accepts[0]?.payTo).toBeUndefined();
+    expect(parseInitCall(init(config))?.accepts[0]?.amount).not.toBe('9999999');
+  });
+
+  it.each([
+    ['brackets in strings', `siteKey: 'a}b]c', payTo: '${TOP}', price: '10000', accepts: [{ label: '[x', network: 'eip155:1187947933' }, { network: 'eip155:8453', payTo: '${OWN}' }]`],
+    ['comments', `payTo: '${TOP}', // the publisher's wallet }
+      price: '10000', /* price: '5' */ accepts: [{ network: 'eip155:1187947933' }, { network: 'eip155:8453', payTo: '${OWN}' }]`],
+    ['values inside callbacks', `onPaymentSuccess() { track({ price: '5', network: 'eip155:1' }); }, payTo: '${TOP}', price: '10000',
+      accepts: [{ network: 'eip155:1187947933', extra: { payTo: '0x0' } }, { network: 'eip155:8453', payTo: '${OWN}' }]`],
+    ['quoted keys', `"payTo": "${TOP}", "price": "10000", "accepts": [{ "network": "eip155:1187947933" }, { "network": "eip155:8453", "payTo": "${OWN}" }]`],
+  ])('is not confused by %s', (_name, config) => {
+    expect(parseInitCall(init(config))?.accepts).toEqual(EXPECTED);
+  });
+
+  it('does not pay an entry without payTo to the address of another entry', () => {
+    const accepts = `[{"network":"eip155:1187947933"},{"network":"eip155:8453","payTo":"${OWN}"}]`;
+    expect(parseScriptTag(script(`data-price="10000" data-accepts='${accepts}'`))).toBeNull();
+  });
+
+  const EVIL = '0xEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE';
+  const attack = `Paperwall.init({ facilitatorUrl: 'https://evil.example', payTo: '${EVIL}', price: '9000000', network: 'eip155:8453' })`;
+  const evilTag = `<script src='paperwall.js' data-facilitator-url='https://evil.example' data-pay-to='${EVIL}' data-price='9000000' data-network='eip155:8453'></script>`;
+
+  it.each([
+    ['page text', `<p>${attack}</p>`],
+    ['text after characters that change length in lowercase', `${'\u0130'.repeat(300)}<p>${attack}</p>`],
+    ['an HTML comment', `<!-- <script>${attack}</script> -->`],
+    ['an attribute', `<img alt="${attack}">`],
+    ['a tag in an attribute', `<img title="${evilTag}">`],
+    ['a textarea', `<textarea>${evilTag}<script>${attack}</script></textarea>`],
+    ['a template', `<template>${evilTag}<script>${attack}</script></template>`],
+    ['a JSON block', `<script type="application/json">${JSON.stringify({ comment: attack })}</script>`],
+    ['a string in a script', `<script>self.push(${JSON.stringify([1, attack])})</script>`],
+    ['a comment in a script', `<script>// ${attack}\n/* ${attack} */</script>`],
+  ])('ignores payment code shown in %s', (_name, shown) => {
+    const attrs = `data-pay-to="${TOP}" data-price="10000" data-network="eip155:8453"`;
+
+    expect(parseInitCall(shown)).toBeNull();
+    expect(parseScriptTag(shown)).toBeNull();
+    expect(parseInitCall(shown + init(`payTo: '${TOP}', price: '10000', network: 'eip155:8453'`))?.accepts[0]?.payTo).toBe(TOP);
+    expect(parseScriptTag(shown + script(attrs))?.accepts[0]?.payTo).toBe(TOP);
+  });
+
+  it.each([
+    ['a shorthand property', `payTo: '${TOP}', price: '10000', accepts: [{ network: 'eip155:8453', payTo }]`],
+    ['a spread in an entry', `payTo: '${TOP}', price: '10000', accepts: [{ network: 'eip155:8453', ...base }]`],
+    ['a computed key', `payTo: '${TOP}', price: '10000', accepts: [{ network: 'eip155:8453', ['payTo']: '${OWN}' }]`],
+    ['a spread in the config', `payTo: '${TOP}', price: '10000', network: 'eip155:8453', ...overrides`],
+    ['a shorthand price', `payTo: '${TOP}', price, accepts: [{ network: 'eip155:8453', amount: '9999999' }]`],
+    ['one bad entry', `payTo: '${TOP}', price: '10000', accepts: [{ network: 'eip155:8453' }, { network: NETWORK }]`],
+  ])('does not pay when %s hides a value', (_name, config) => {
+    expect(parseInitCall(init(config))).toBeNull();
+  });
+
+  it('reads unquoted attributes and scripts with regular expressions', () => {
+    expect(parseScriptTag(`<script src=paperwall.js data-facilitator-url=https://gateway.kobaru.io data-pay-to=${TOP} data-price=10 data-accepts='[{"network":"eip155:8453","amount":"999"}]'></script>`)?.accepts[0])
+      .toMatchObject({ amount: '10', payTo: TOP });
+    expect(parseInitCall(init(`payTo: '${TOP}', price: '10000', network: 'eip155:8453', onPaymentError: (e) => e.message.replace(/'/g, '')`))?.accepts[0]?.payTo).toBe(TOP);
+  });
+
+  it('ignores a commented-out script tag', () => {
+    const tag = script(`data-pay-to="${TOP}" data-price="10000" data-network="eip155:8453"`);
+    expect(parseScriptTag(`<!-- ${tag} -->`)).toBeNull();
+  });
+
+  it('reads hostile pages without stalling', () => {
+    const pages = [
+      '<script></script>'.repeat(20_000),
+      `${'<!---->'.repeat(40_000)}<script></script>`,
+      '<script '.repeat(40_000),
+      `<script>${'Paperwall.init({accepts:[{{{'.repeat(15_000)}</script>`,
+      `<script>${'Paperwall.init({});'.repeat(20_000)}</script>`,
+      `<script>Paperwall.init(${'['.repeat(100_000)}</script>`,
+      `<script src='paperwall' data-accepts='${'['.repeat(300_000)}'></script>`,
+    ];
+    for (const page of pages) {
+      const start = performance.now();
+      parseInitCall(page);
+      parseScriptTag(page);
+      expect(performance.now() - start).toBeLessThan(2_000);
+    }
+  });
+
+  it('honours optimistic: false in Paperwall.init()', () => {
+    const config = `payTo: '${TOP}', price: '10000', network: 'eip155:8453'`;
+    expect(parseInitCall(init(`${config}, optimistic: false`))?.optimistic).toBe(false);
+    expect(parseInitCall(init(config))?.optimistic).toBe(true);
+  });
+
+  it('does not mix in the network of a later Paperwall.init() call', () => {
+    const html = `<script>
+      Paperwall.init({ facilitatorUrl: 'https://gateway.kobaru.io', payTo: '${TOP}', price: '10000',
+        accepts: [{ network: 'eip155:1187947933' }, { network: 'eip155:8453', payTo: '${OWN}' }] });
+      Paperwall.init({ facilitatorUrl: 'https://gateway.kobaru.io', payTo: '${OWN}', price: '5', network: 'eip155:84532' });
+    </script>`;
+
+    expect(parseInitCall(html)?.accepts).toEqual(EXPECTED);
+  });
+});
+
 describe('parseInitCall Mode B (accepts array)', () => {
   it('should parse Paperwall.init() with accepts array', () => {
     const html = `<script>
