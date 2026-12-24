@@ -10,9 +10,15 @@
  *   node demo/server.js [port]
  *
  * Default port: 8080
+ *
+ * The browser extension only runs on HTTPS pages and never on localhost. Set
+ * TLS_CERT and TLS_KEY to PEM files to serve the demo over HTTPS on a local
+ * domain (see demo/README.md).
  */
 
-import { createServer } from 'http';
+import { createServer as createHttpServer } from 'http';
+import { createServer as createHttpsServer } from 'https';
+import { readFileSync } from 'fs';
 import { readFile, stat } from 'fs/promises';
 import { join, extname, dirname } from 'path';
 import { fileURLToPath } from 'url';
@@ -22,6 +28,12 @@ const __dirname = dirname(__filename);
 
 const PORT = parseInt(process.argv[2] || process.env.PORT || '8080', 10);
 const ROOT = __dirname;
+const { TLS_CERT, TLS_KEY } = process.env;
+if (Boolean(TLS_CERT) !== Boolean(TLS_KEY)) {
+  console.error('Set both TLS_CERT and TLS_KEY to serve the demo over HTTPS.');
+  process.exit(1);
+}
+const USE_TLS = Boolean(TLS_CERT);
 
 // MIME type mappings
 const MIME_TYPES = {
@@ -65,7 +77,7 @@ function normalizePath(url) {
 /**
  * Create HTTP server
  */
-const server = createServer({ maxConnections: 100 }, async (req, res) => {
+async function handleRequest(req, res) {
   const startTime = Date.now();
 
   try {
@@ -119,7 +131,14 @@ const server = createServer({ maxConnections: 100 }, async (req, res) => {
       logRequest(req, 500, Date.now() - startTime);
     }
   }
-});
+}
+
+const server = USE_TLS
+  ? createHttpsServer(
+      { maxConnections: 100, cert: readFileSync(TLS_CERT), key: readFileSync(TLS_KEY) },
+      handleRequest,
+    )
+  : createHttpServer({ maxConnections: 100 }, handleRequest);
 
 /**
  * Log request to console
@@ -144,8 +163,14 @@ server.listen(PORT, '0.0.0.0', () => {
   console.log('/_/         /_/                                     ');
   console.log('');
   console.log(`  Paperwall Demo Server`);
-  console.log(`  Local:   http://localhost:${PORT}`);
-  console.log(`  Network: http://0.0.0.0:${PORT}`);
+  const scheme = USE_TLS ? 'https' : 'http';
+  console.log(`  Local:   ${scheme}://localhost:${PORT}`);
+  console.log(`  Network: ${scheme}://0.0.0.0:${PORT}`);
+  if (!USE_TLS) {
+    console.log('');
+    console.log('  The browser extension ignores HTTP pages and localhost.');
+    console.log('  To test it, see "Use a Local HTTPS Domain" in demo/README.md.');
+  }
   console.log('');
   console.log('  Press Ctrl+C to stop');
   console.log('');
