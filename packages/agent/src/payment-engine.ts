@@ -16,7 +16,8 @@ import type { AcceptedPayment } from './meta-tag.js';
 import { getSupported, settle } from './facilitator.js';
 import { submitPayment } from './publisher-client.js';
 import { resolvePrivateKey, getBalance } from './wallet.js';
-import { checkBudget, smallestToUsdc } from './budget.js';
+import { checkBudget, smallestToUsdc, isValidUsdcAmount, USDC_AMOUNT_FORMAT_HINT, describeInvalidBudget } from './budget.js';
+import type { BudgetCheckResult } from './budget.js';
 import { appendPayment } from './history.js';
 import { acquireLock } from './storage.js';
 import { log } from './logger.js';
@@ -27,7 +28,27 @@ export interface FetchOptions {
   readonly maxPrice?: string;
   readonly network?: string;
   readonly timeout?: number;
+  /**
+   * Explicit optimistic-settlement choice (e.g. from `--no-optimistic`).
+   * Leave undefined to fall back to PAPERWALL_OPTIMISTIC, then to true.
+   */
   readonly optimistic?: boolean;
+}
+
+// -- Optimistic Settlement Setting ---
+
+/**
+ * Resolve whether optimistic settlement is enabled.
+ *
+ * Precedence: explicit value (CLI flag / caller) > PAPERWALL_OPTIMISTIC env > true.
+ * The env var disables optimistic settlement only when it is "false" or "0"
+ * (case-insensitive, surrounding whitespace ignored); unset, empty or any
+ * other value keeps the default (enabled).
+ */
+export function resolveOptimistic(explicit?: boolean): boolean {
+  if (explicit !== undefined) return explicit;
+  const env = process.env['PAPERWALL_OPTIMISTIC']?.trim().toLowerCase();
+  return env !== 'false' && env !== '0';
 }
 
 // -- Pending Settlements ---
@@ -71,7 +92,9 @@ interface FetchDeclined {
   readonly url: string;
   readonly requestedAmount?: string;
   readonly requestedAmountFormatted?: string;
-  readonly budgetReason?: 'per_request' | 'daily' | 'total' | 'max_price' | 'no_budget';
+  readonly budgetReason?: BudgetCheckResult['reason'];
+  /** Stored budget limits that are malformed (only with error "invalid_budget"). */
+  readonly invalidKeys?: readonly string[];
 }
 
 interface FetchError {
@@ -108,14 +131,30 @@ export async function fetchWithPayment(
 ): Promise<FetchResult> {
   const timeout = options.timeout ?? 30000;
 
+  // Step 0: Reject a malformed price cap before any network activity.
+  // An empty string keeps its historical meaning of "no cap" (checkBudget ignores it).
+  if (options.maxPrice && !isValidUsdcAmount(options.maxPrice)) {
+    return {
+      ok: false,
+      error: 'invalid_max_price',
+      message: `Invalid max price "${options.maxPrice}": ${USDC_AMOUNT_FORMAT_HINT}`,
+      url,
+    };
+  }
+
+  // Step 0b: Only absolute http(s) URLs can be fetched
+  const urlError = validateFetchUrl(url);
+  if (urlError) {
+    return { ok: false, error: 'invalid_url', message: urlError, url };
+  }
+
   // Step 1: Make the initial fetch to detect what we're dealing with
   log(`Fetching ${url}...`);
   let response: Response;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeout);
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeout);
     response = await fetch(url, { signal: controller.signal });
-    clearTimeout(timer);
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : String(error);
     const errorCode = message.includes('aborted') ? 'timeout' : 'network_error';
@@ -125,6 +164,9 @@ export async function fetchWithPayment(
       message: `Failed to fetch: ${message}`,
       url,
     };
+  } finally {
+    // Always clear: a pending timer keeps the CLI process alive until it fires
+    clearTimeout(timer);
   }
 
   // Step 2: If HTTP 402, handle via @x402/fetch flow
@@ -414,15 +456,47 @@ async function resolvePaymentNetwork(
 }
 
 /**
+ * Return an error message if the URL is not an absolute http(s) URL, or null if it is.
+ */
+function validateFetchUrl(url: string): string | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return `Invalid URL "${url}": expected an absolute http:// or https:// URL`;
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return `Unsupported URL scheme "${parsed.protocol}" in "${url}": only http:// and https:// are supported`;
+  }
+  return null;
+}
+
+/**
  * Build a budget-declined response from a budget check result.
  */
 function buildBudgetDeclined(
   url: string,
   amount: string,
-  budgetCheck: { reason?: string; limit?: string; spent?: string },
+  budgetCheck: BudgetCheckResult,
 ): FetchDeclined {
   const reason = budgetCheck.reason ?? 'unknown';
   let message: string;
+
+  if (reason === 'invalid_budget') {
+    const invalid = budgetCheck.invalid ?? [];
+    const invalidKeys = invalid.map((entry) => entry.key);
+    log(`Budget check: DECLINED (invalid_budget: ${invalidKeys.join(', ')})`);
+    return {
+      ok: false,
+      error: 'invalid_budget',
+      message: describeInvalidBudget(invalid),
+      url,
+      requestedAmount: amount,
+      requestedAmountFormatted: smallestToUsdc(amount),
+      budgetReason: 'invalid_budget',
+      invalidKeys,
+    };
+  }
 
   if (reason === 'no_budget') {
     message = 'No budget configured and no --max-price flag. Set a budget or use --max-price.';
@@ -447,7 +521,7 @@ function buildBudgetDeclined(
     url,
     requestedAmount: amount,
     requestedAmountFormatted: smallestToUsdc(amount),
-    budgetReason: reason as FetchDeclined['budgetReason'],
+    budgetReason: budgetCheck.reason,
   };
 }
 
@@ -486,9 +560,12 @@ async function handle402Fallback(
   // We use a mutable container because TypeScript's control flow analysis cannot
   // track mutations inside async closures (the onAfterPaymentCreation hook sets
   // the value). Without this, TypeScript narrows captured.payment to 'never'.
-  const captured: { payment: CapturedX402Payment | null; budgetAbortReason: string | null } = {
+  const captured: {
+    payment: CapturedX402Payment | null;
+    budgetAbort: { readonly amount: string; readonly result: BudgetCheckResult } | null;
+  } = {
     payment: null,
-    budgetAbortReason: null,
+    budgetAbort: null,
   };
 
   // Set up x402Client with hooks for budget gate and payment capture
@@ -502,7 +579,8 @@ async function handle402Fallback(
       const budgetResult = checkBudget(amount, options.maxPrice);
 
       if (!budgetResult.allowed) {
-        captured.budgetAbortReason = amount;
+        // Keep the decline result itself so the response reports the actual reason
+        captured.budgetAbort = { amount, result: budgetResult };
         return { abort: true, reason: 'Budget exceeded' };
       }
 
@@ -540,12 +618,9 @@ async function handle402Fallback(
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeout);
     try {
-      const result = await fetch(input, { ...init, signal: controller.signal });
+      return await fetch(input, { ...init, signal: controller.signal });
+    } finally {
       clearTimeout(timer);
-      return result;
-    } catch (error: unknown) {
-      clearTimeout(timer);
-      throw error;
     }
   };
 
@@ -555,8 +630,8 @@ async function handle402Fallback(
     const retryResponse = await wrappedFetch(url);
 
     // Check if budget was rejected via hook
-    if (captured.budgetAbortReason) {
-      return buildBudgetDeclined(url, captured.budgetAbortReason, checkBudget(captured.budgetAbortReason, options.maxPrice));
+    if (captured.budgetAbort) {
+      return buildBudgetDeclined(url, captured.budgetAbort.amount, captured.budgetAbort.result);
     }
 
     const responseContentType = retryResponse.headers.get('content-type') ?? 'text/html';
@@ -630,8 +705,8 @@ async function handle402Fallback(
     const message = error instanceof Error ? error.message : String(error);
 
     // Check if budget hook aborted the payment
-    if (captured.budgetAbortReason) {
-      return buildBudgetDeclined(url, captured.budgetAbortReason, checkBudget(captured.budgetAbortReason, options.maxPrice));
+    if (captured.budgetAbort) {
+      return buildBudgetDeclined(url, captured.budgetAbort.amount, captured.budgetAbort.result);
     }
 
     return {
@@ -707,8 +782,8 @@ async function handleClientMode(
       accepts: [paymentRequirements],
     });
 
-    // Check if optimistic delivery is enabled
-    const optimistic = options.optimistic !== false && metaTag.optimistic !== false;
+    // Check if optimistic delivery is enabled (caller/env setting AND publisher opt-in)
+    const optimistic = resolveOptimistic(options.optimistic) && metaTag.optimistic !== false;
 
     if (optimistic) {
       // Return content immediately with pending status, settle in background

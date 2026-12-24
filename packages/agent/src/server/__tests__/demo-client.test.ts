@@ -153,6 +153,18 @@ describe('formatDemoStep', () => {
     expect(output).toContain('daily spent: $4.80');
   });
 
+  it('formats an invalid_budget decline without claiming a limit was exceeded', () => {
+    const output = formatDemoStep({
+      ...DECLINED_RESULT,
+      error: 'invalid_budget',
+      decline: { reason: 'invalid_budget', limit: 'invalid_budget', limitValue: '0.00', requestedAmount: '0.50' },
+    });
+
+    expect(output).toContain('DENIED');
+    expect(output).toContain('stored budget is invalid');
+    expect(output).not.toContain('exceeded');
+  });
+
   it('formats free content step', () => {
     const output = formatDemoStep(FREE_RESULT);
 
@@ -357,6 +369,70 @@ describe('runDemo', () => {
     await expect(
       runDemo({ server: 'http://localhost:4000', articles: [] }),
     ).rejects.toThrow('Failed to discover agent');
+  });
+
+  it('reports an invalid_budget refusal from the server as a decline', async () => {
+    const agentCard = { name: 'Test', protocolVersion: '0.3.0' };
+    const rpcResult = {
+      jsonrpc: '2.0',
+      id: 1,
+      result: {
+        kind: 'task',
+        status: { state: 'failed' },
+        history: [
+          {
+            kind: 'message',
+            role: 'agent',
+            parts: [
+              {
+                kind: 'data',
+                data: {
+                  ok: false,
+                  error: 'invalid_budget',
+                  message: 'Stored budget is invalid',
+                  receipt: {
+                    id: 'r-invalid',
+                    ap2Stage: 'declined',
+                    decline: {
+                      reason: 'invalid_budget',
+                      limit: 'invalid_budget',
+                      limitValue: '0.00',
+                      requestedAmount: '0.50',
+                    },
+                  },
+                },
+              },
+            ],
+          },
+        ],
+      },
+    };
+
+    let callIndex = 0;
+    globalThis.fetch = vi.fn(async () => {
+      callIndex++;
+      if (callIndex === 1) {
+        return new Response(JSON.stringify(agentCard), { status: 200 });
+      }
+      return new Response(JSON.stringify(rpcResult), { status: 200 });
+    }) as typeof fetch;
+
+    await runDemo({
+      server: 'http://localhost:4000',
+      articles: ['https://example.com/a'],
+    });
+
+    const output = (console.log as ReturnType<typeof vi.fn>).mock.calls[0]![0] as string;
+    const parsed = JSON.parse(output) as {
+      results: Array<{ outcome: string; receipt: { ap2Stage: string }; decline: { reason: string } | null }>;
+      summary: { declinedFetches: number };
+    };
+    expect(parsed.results[0]).toMatchObject({
+      outcome: 'declined',
+      receipt: { ap2Stage: 'declined' },
+      decline: { reason: 'invalid_budget' },
+    });
+    expect(parsed.summary.declinedFetches).toBe(1);
   });
 
   it('handles RPC error response', async () => {

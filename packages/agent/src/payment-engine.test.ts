@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
-import { fetchWithPayment } from './payment-engine.js';
+import { fetchWithPayment, flushPendingSettlements, resolveOptimistic } from './payment-engine.js';
 
 /**
  * Helper to create a base64-encoded meta tag payload.
@@ -282,6 +282,46 @@ describe('fetchWithPayment', () => {
     expect(result.payment?.txHash).toBe('0xsettled_tx_hash_abc123');
   });
 
+  describe('PAPERWALL_OPTIMISTIC', () => {
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    function mockClientModeFetch(): void {
+      globalThis.fetch = vi.fn()
+        .mockResolvedValueOnce(new Response(META_TAG_HTML, { status: 200, headers: { 'Content-Type': 'text/html' } }))
+        .mockResolvedValueOnce(new Response(JSON.stringify(SUPPORTED_RESPONSE), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+        .mockResolvedValueOnce(new Response(JSON.stringify(SETTLE_RESPONSE), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    }
+
+    it('waits for settlement when env is "false" and no explicit option is given', async () => {
+      vi.stubEnv('PAPERWALL_OPTIMISTIC', 'false');
+      mockClientModeFetch();
+
+      const result = await fetchWithPayment('https://example.com/premium', { maxPrice: '0.05' });
+
+      expect(result.ok).toBe(true);
+      if (!result.ok) throw new Error('Expected ok');
+      // Synchronous settlement: real txHash, no "pending" marker (the confirmed
+      // path does not set a status), and /settle already called before returning
+      expect(result.payment?.status).toBeUndefined();
+      expect(result.payment?.txHash).toBe('0xsettled_tx_hash_abc123');
+      expect(globalThis.fetch).toHaveBeenCalledTimes(3);
+    });
+
+    it('settles optimistically when env is unset and no explicit option is given', async () => {
+      vi.stubEnv('PAPERWALL_OPTIMISTIC', undefined);
+      mockClientModeFetch();
+
+      const result = await fetchWithPayment('https://example.com/premium', { maxPrice: '0.05' });
+      await flushPendingSettlements();
+
+      expect(result.ok).toBe(true);
+      if (!result.ok) throw new Error('Expected ok');
+      expect(result.payment?.status).toBe('pending');
+    });
+  });
+
   it('should record payment in history.jsonl after successful settlement', async () => {
     const fetchSpy = vi.fn()
       .mockResolvedValueOnce(
@@ -327,6 +367,97 @@ describe('fetchWithPayment', () => {
     expect(entry['network']).toBe('eip155:324705682');
     expect(entry['txHash']).toBe('0xsettled_tx_hash_abc123');
     expect(entry['mode']).toBe('client');
+  });
+
+  it.each(['abc', '-1', '1e2', '0x10', '0.0000001', 'Infinity'])(
+    'should reject invalid maxPrice %j before any network request',
+    async (maxPrice) => {
+      const fetchSpy = vi.fn();
+      globalThis.fetch = fetchSpy;
+
+      const result = await fetchWithPayment('https://example.com/premium', { maxPrice, optimistic: false });
+
+      expect(result.ok).toBe(false);
+      if (result.ok) throw new Error('Expected not ok');
+      expect(result.error).toBe('invalid_max_price');
+      expect(result.message).toContain(maxPrice);
+      expect(fetchSpy).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['not-a-url', '/relative/path', 'ftp://example.com', 'file:///etc/passwd', 'javascript:alert(1)'])(
+    'should reject non-http(s) URL %j before any network request',
+    async (url) => {
+      const fetchSpy = vi.fn();
+      globalThis.fetch = fetchSpy;
+
+      const result = await fetchWithPayment(url, { optimistic: false });
+
+      expect(result.ok).toBe(false);
+      if (result.ok) throw new Error('Expected not ok');
+      expect(result.error).toBe('invalid_url');
+      expect(result.message).toContain(url);
+      expect(result.message).toMatch(/http:\/\/ (or|and) https:\/\//);
+      expect(fetchSpy).not.toHaveBeenCalled();
+    },
+  );
+
+  it('treats an empty maxPrice as "no cap" and fetches normally', async () => {
+    const fetchSpy = vi.fn().mockResolvedValueOnce(
+      new Response(FREE_HTML, { status: 200, headers: { 'Content-Type': 'text/html' } }),
+    );
+    globalThis.fetch = fetchSpy;
+
+    const result = await fetchWithPayment('https://example.com/free', { maxPrice: '', optimistic: false });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error(`Expected ok, got ${result.error}`);
+    expect(result.content).toContain('Free content');
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  describe('malformed stored budget (fails closed)', () => {
+    function writeRawBudget(content: Record<string, unknown>): void {
+      const budgetDir = path.join(tmpDir, '.paperwall');
+      fs.mkdirSync(budgetDir, { recursive: true });
+      fs.writeFileSync(path.join(budgetDir, 'budget.json'), JSON.stringify(content));
+    }
+
+    it.each([
+      [{ perRequestMax: '0x10' }, 'perRequestMax', 'perRequestMax="0x10"'],
+      [{ perRequestMax: '1.00', dailyMax: 0 }, 'dailyMax', 'dailyMax=0'],
+      [{ totalMax: '' }, 'totalMax', 'totalMax=""'],
+    ])('declines a client-mode payment with invalid_budget for %j, before any facilitator call', async (budget, key, shown) => {
+      const fetchSpy = vi.fn().mockResolvedValueOnce(
+        new Response(META_TAG_HTML, { status: 200, headers: { 'Content-Type': 'text/html' } }),
+      );
+      globalThis.fetch = fetchSpy;
+      writeRawBudget(budget);
+
+      // A valid maxPrice does not bypass the broken stored budget
+      const result = await fetchWithPayment('https://example.com/premium', { maxPrice: '0.05', optimistic: false });
+
+      expect(result.ok).toBe(false);
+      if (result.ok) throw new Error('Expected not ok');
+      expect(result.error).toBe('invalid_budget');
+      expect(result.message).toContain(shown);
+      expect('invalidKeys' in result ? result.invalidKeys : undefined).toEqual([key]);
+      expect(fetchSpy).toHaveBeenCalledTimes(1); // page only: no /supported, no /settle
+    });
+  });
+
+  it('should clear the request timeout when the initial fetch rejects', async () => {
+    vi.useFakeTimers();
+    try {
+      globalThis.fetch = vi.fn().mockRejectedValueOnce(new TypeError('fetch failed'));
+
+      const result = await fetchWithPayment('https://example.com/down', { timeout: 60_000, optimistic: false });
+
+      expect(result.ok).toBe(false);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('should return error when initial fetch fails', async () => {
@@ -783,6 +914,58 @@ describe('fetchWithPayment', () => {
       expect(result.payment?.network).toBe('eip155:324705682');
     });
 
+    describe('paid retry timeout timer', () => {
+      function payment402Response(): Response {
+        return new Response('Payment Required', {
+          status: 402,
+          headers: {
+            'Content-Type': 'text/plain',
+            'PAYMENT-REQUIRED': encodePaymentRequired(PAYMENT_REQUIRED_HEADER_PAYLOAD),
+          },
+        });
+      }
+
+      function writeBudget(): void {
+        const budgetDir = path.join(tmpDir, '.paperwall');
+        fs.mkdirSync(budgetDir, { recursive: true });
+        fs.writeFileSync(path.join(budgetDir, 'budget.json'), JSON.stringify({ perRequestMax: '1.00' }));
+      }
+
+      it('is cleared when the paid retry returns 200', async () => {
+        vi.useFakeTimers();
+        try {
+          globalThis.fetch = vi.fn()
+            .mockResolvedValueOnce(payment402Response())
+            .mockResolvedValueOnce(new Response('paid', { status: 200, headers: { 'Content-Type': 'text/plain' } }));
+          writeBudget();
+
+          const result = await fetchWithPayment('https://api.example.com/paid-data', { timeout: 60_000, optimistic: false });
+
+          expect(result.ok).toBe(true);
+          expect(vi.getTimerCount()).toBe(0);
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it('is cleared when the paid retry rejects', async () => {
+        vi.useFakeTimers();
+        try {
+          globalThis.fetch = vi.fn()
+            .mockResolvedValueOnce(payment402Response())
+            .mockRejectedValueOnce(new TypeError('fetch failed'));
+          writeBudget();
+
+          const result = await fetchWithPayment('https://api.example.com/paid-data', { timeout: 60_000, optimistic: false });
+
+          expect(result.ok).toBe(false);
+          expect(vi.getTimerCount()).toBe(0);
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+    });
+
     it('should decline 402 payment when budget is exceeded', async () => {
       const fetchSpy = vi.fn().mockResolvedValueOnce(
         new Response('Payment Required', {
@@ -801,6 +984,31 @@ describe('fetchWithPayment', () => {
       expect(result.ok).toBe(false);
       if (result.ok) throw new Error('Expected not ok');
       expect(result.error).toBe('budget_exceeded');
+    });
+
+    it('should decline 402 payment with invalid_budget when a stored limit is malformed', async () => {
+      const fetchSpy = vi.fn().mockResolvedValueOnce(
+        new Response('Payment Required', {
+          status: 402,
+          headers: {
+            'Content-Type': 'text/plain',
+            'PAYMENT-REQUIRED': encodePaymentRequired(PAYMENT_REQUIRED_HEADER_PAYLOAD),
+          },
+        }),
+      );
+      globalThis.fetch = fetchSpy;
+
+      const budgetDir = path.join(tmpDir, '.paperwall');
+      fs.mkdirSync(budgetDir, { recursive: true });
+      fs.writeFileSync(path.join(budgetDir, 'budget.json'), JSON.stringify({ perRequestMax: '+1' }));
+
+      const result = await fetchWithPayment('https://api.example.com/paid-data', { maxPrice: '0.05', optimistic: false });
+
+      expect(result.ok).toBe(false);
+      if (result.ok) throw new Error('Expected not ok');
+      expect(result.error).toBe('invalid_budget');
+      expect(result.message).toContain('perRequestMax="+1"');
+      expect(fetchSpy).toHaveBeenCalledTimes(1); // no paid retry
     });
 
     it('should prioritize 402 over meta tag detection', async () => {
@@ -1535,5 +1743,38 @@ describe('fetchWithPayment multi-network', () => {
     if (result.ok) throw new Error('Expected not ok');
     expect(result.error).toBe('no_balance');
     expect(result.message).toContain('Insufficient balance');
+  });
+});
+
+describe('resolveOptimistic', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('defaults to true when no explicit value and env unset', () => {
+    vi.stubEnv('PAPERWALL_OPTIMISTIC', undefined);
+    expect(resolveOptimistic()).toBe(true);
+  });
+
+  it.each(['false', '0', 'FALSE', ' False '])('env %j disables it', (value) => {
+    vi.stubEnv('PAPERWALL_OPTIMISTIC', value);
+    expect(resolveOptimistic()).toBe(false);
+  });
+
+  it.each(['true', '1', '', 'no', 'off', 'yes'])('env %j keeps the default (true)', (value) => {
+    vi.stubEnv('PAPERWALL_OPTIMISTIC', value);
+    expect(resolveOptimistic()).toBe(true);
+  });
+
+  it('explicit false wins when env is unset', () => {
+    vi.stubEnv('PAPERWALL_OPTIMISTIC', undefined);
+    expect(resolveOptimistic(false)).toBe(false);
+  });
+
+  it('explicit value wins over env', () => {
+    vi.stubEnv('PAPERWALL_OPTIMISTIC', 'true');
+    expect(resolveOptimistic(false)).toBe(false);
+    vi.stubEnv('PAPERWALL_OPTIMISTIC', 'false');
+    expect(resolveOptimistic(true)).toBe(true);
   });
 });

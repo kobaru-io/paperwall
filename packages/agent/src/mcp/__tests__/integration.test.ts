@@ -20,7 +20,7 @@ vi.mock('../../budget.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../budget.js')>();
   return {
     ...actual,
-    getBudget: vi.fn(),
+    readStoredBudget: vi.fn(),
     setBudget: vi.fn(),
   };
 });
@@ -43,7 +43,7 @@ vi.mock('../../storage.js', async (importOriginal) => {
 import { createMcpServer } from '../index.js';
 import { orchestrateFetch } from '../../server/request-orchestrator.js';
 import { getAddress, getBalance } from '../../wallet.js';
-import { getBudget, setBudget } from '../../budget.js';
+import { readStoredBudget, setBudget } from '../../budget.js';
 import { getTodayTotal, getLifetimeTotal, getRecent } from '../../history.js';
 import { readJsonFile } from '../../storage.js';
 import type { OrchestrateResult } from '../../server/request-orchestrator.js';
@@ -88,7 +88,7 @@ describe('MCP server integration', () => {
 
     // Default mocks
     vi.mocked(getAddress).mockResolvedValue('0x742d35Cc6634C0532925a3b844Bc9e7595f2bD28');
-    vi.mocked(getBudget).mockReturnValue(null);
+    vi.mocked(readStoredBudget).mockReturnValue({ raw: null, budget: null, invalid: [] });
     vi.mocked(getTodayTotal).mockReturnValue('0');
     vi.mocked(getLifetimeTotal).mockReturnValue('0');
     vi.mocked(getRecent).mockReturnValue([]);
@@ -335,7 +335,7 @@ describe('MCP server integration', () => {
   });
 
   it('should read budget-status resource with no budget', async () => {
-    vi.mocked(getBudget).mockReturnValue(null);
+    vi.mocked(readStoredBudget).mockReturnValue({ raw: null, budget: null, invalid: [] });
 
     const result = await client.readResource({ uri: 'paperwall://budget/status' });
     const parsed = JSON.parse(result.contents[0]!.text as string);
@@ -343,11 +343,8 @@ describe('MCP server integration', () => {
   });
 
   it('should read budget-status resource with configured budget', async () => {
-    vi.mocked(getBudget).mockReturnValue({
-      perRequestMax: '0.10',
-      dailyMax: '5.00',
-      totalMax: '50.00',
-    });
+    const budget = { perRequestMax: '0.10', dailyMax: '5.00', totalMax: '50.00' };
+    vi.mocked(readStoredBudget).mockReturnValue({ raw: budget, budget, invalid: [] });
     vi.mocked(getTodayTotal).mockReturnValue('2300000');
     vi.mocked(getLifetimeTotal).mockReturnValue('15750000');
 
