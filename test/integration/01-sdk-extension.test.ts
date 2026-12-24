@@ -30,6 +30,27 @@ describe('SDK ↔ Extension Integration', () => {
     dom?.window.close();
   });
 
+  it('script tag bundle exposes Paperwall.init() for pages that configure it in JavaScript', () => {
+    const page = new JSDOM(`<!DOCTYPE html><html><head></head><body><script>${sdkCode}</script></body></html>`, {
+      url: 'https://example.com/article',
+      runScripts: 'dangerously',
+    });
+    const payTo = '0x1234567890123456789012345678901234567890';
+
+    page.window.eval(`Paperwall.init({
+      facilitatorUrl: 'https://gateway.kobaru.io',
+      payTo: '${payTo}',
+      price: '10000',
+      accepts: [{ network: 'eip155:324705682' }, { network: 'eip155:8453' }],
+    })`);
+
+    const metaTag = page.window.document.querySelector('meta[name="x402-payment-required"]');
+    const signal = JSON.parse(atob(metaTag?.getAttribute('content') ?? ''));
+    expect(signal.accepts.map((entry: { payTo: string }) => entry.payTo)).toEqual([payTo, payTo]);
+    expect(page.window.eval('typeof Paperwall.autoInit')).toBe('function');
+    page.window.close();
+  });
+
   it('SDK emits x402-payment-required meta tag with correct format', async () => {
     // Create a DOM environment
     dom = new JSDOM(`

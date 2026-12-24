@@ -236,7 +236,7 @@ Run a local demo news site to see Paperwall in action:
 npm run demo
 ```
 
-Then open http://localhost:8080 in your browser. The demo includes three paywalled articles at $0.01 each.
+Then open http://localhost:8080 in your browser. The demo includes four paywalled articles at $0.01 each. The browser extension only runs on HTTPS domains, so follow the demo README to test it.
 
 See **[demo/README.md](demo/README.md)** for detailed instructions including testing with the agent CLI and A2A server.
 

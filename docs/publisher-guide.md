@@ -81,7 +81,7 @@ Here is what each part means:
 
 | Attribute | What it does | Default |
 |-----------|-------------|---------|
-| `data-asset` | Token contract address on the target network | SKALE testnet USDC address |
+| `data-asset` | Token contract address on the target network | The network's USDC contract |
 | `data-accepts` | JSON array of networks to accept payments on (mutually exclusive with `data-network`) | -- |
 | `data-mode` | Payment mode: `"client"` (extension calls facilitator) or `"server"` (your server calls facilitator) | `"client"` |
 | `data-payment-url` | Your server endpoint for server-mode payments (required when `data-mode="server"`) | -- |
@@ -300,8 +300,9 @@ When using `accepts`, the reader's client automatically selects the best network
 
 | Field | Description | Example |
 |-------|-------------|---------|
-| `network` | Which network the payment is settling on | `eip155:324705682` |
+| `url` | The page being paid for | `https://yoursite.com/article` |
 | `amount` | Amount being paid in micro-units | `10000` |
+| `requestId` | Identifies this payment request | `550e8400-e29b-...` |
 
 This callback fires immediately after the reader approves payment, before blockchain confirmation. Use it to unlock content instantly. The `onPaymentSuccess` callback will fire later when settlement confirms, or `onPaymentError` if settlement fails. If you don't provide `onOptimisticAccess`, the SDK falls back to waiting for `onPaymentSuccess`.
 
