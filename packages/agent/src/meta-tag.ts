@@ -215,17 +215,20 @@ export function parseScriptTag(html: string): MetaTagPayload | null {
       }
       if (!Array.isArray(parsedAccepts) || parsedAccepts.length === 0) continue;
 
-      const acceptEntries: Array<{ scheme?: string; network: string; amount: string; asset?: string; payTo?: string }> = [];
+      const acceptEntries: RawAcceptEntry[] = [];
       for (const entry of parsedAccepts) {
         if (!isRecord(entry)) continue;
-        if (typeof entry['network'] !== 'string' || typeof entry['amount'] !== 'string') continue;
-        acceptEntries.push({
-          scheme: typeof entry['scheme'] === 'string' ? entry['scheme'] : undefined,
-          network: entry['network'],
-          amount: entry['amount'],
-          asset: typeof entry['asset'] === 'string' ? entry['asset'] : undefined,
-          payTo: typeof entry['payTo'] === 'string' ? entry['payTo'] : undefined,
-        });
+        const resolved = resolveAcceptEntry(
+          {
+            scheme: readString(entry['scheme']),
+            network: readString(entry['network']),
+            amount: readString(entry['amount']),
+            asset: readString(entry['asset']),
+            payTo: readString(entry['payTo']),
+          },
+          { price, payTo },
+        );
+        if (resolved) acceptEntries.push(resolved);
       }
 
       const result = buildMultiNetworkPayload({
@@ -281,7 +284,14 @@ export function parseInitCall(html: string): MetaTagPayload | null {
     const idx = html.indexOf(marker, searchFrom);
     if (idx === -1) return null;
 
-    const window = html.substring(idx + marker.length, idx + marker.length + 2048);
+    const config = firstObjectLiteral(html.substring(idx + marker.length, idx + marker.length + 2048));
+
+    // Entries of the accepts array have their own network and payTo, so read
+    // the top-level properties from the config without it.
+    const acceptsArray = findAcceptsArray(config);
+    const window = acceptsArray
+      ? config.slice(0, acceptsArray.start) + config.slice(acceptsArray.end)
+      : config;
 
     const facilitatorUrl = extractStringProp(window, 'facilitatorUrl');
     const payTo = extractStringProp(window, 'payTo');
@@ -305,9 +315,12 @@ export function parseInitCall(html: string): MetaTagPayload | null {
       if (result) return result;
     }
 
-    // Mode B: multi-network with accepts array (no top-level payTo/price required)
-    if (facilitatorUrl && (!payTo || !price)) {
-      const acceptEntries = extractAcceptsArray(window);
+    // Mode B: multi-network with accepts array
+    if (facilitatorUrl && !network && acceptsArray) {
+      const acceptEntries = parseAcceptsArray(
+        config.slice(acceptsArray.start, acceptsArray.end),
+        { price, payTo },
+      );
       if (acceptEntries.length > 0) {
         const result = buildMultiNetworkPayload({
           facilitatorUrl,
@@ -327,14 +340,26 @@ export function parseInitCall(html: string): MetaTagPayload | null {
 }
 
 /**
- * Extract an accepts array from a JS object literal window.
- * Matches: accepts: [ { network: '...', amount: '...', ... }, ... ]
+ * Cut the text after `Paperwall.init(` down to its config object, so that
+ * properties of a later call are not mixed in. Returns the text unchanged when
+ * the object does not close inside it.
  */
-function extractAcceptsArray(
-  window: string,
-): Array<{ scheme?: string; network: string; amount: string; asset?: string; payTo?: string }> {
+function firstObjectLiteral(text: string): string {
+  let depth = 0;
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === '{') depth++;
+    if (text[i] === '}' && --depth === 0) return text.slice(0, i + 1);
+  }
+  return text;
+}
+
+/**
+ * Locate the content of the accepts array in a JS object literal.
+ * Matches: accepts: [ { network: '...', ... }, ... ]
+ */
+function findAcceptsArray(window: string): { start: number; end: number } | null {
   const acceptsMatch = /accepts\s*:\s*\[/.exec(window);
-  if (!acceptsMatch) return [];
+  if (!acceptsMatch) return null;
 
   const startIdx = acceptsMatch.index + acceptsMatch[0].length;
   // Find the matching closing bracket
@@ -346,29 +371,32 @@ function extractAcceptsArray(
     endIdx++;
   }
 
-  if (depth !== 0) return [];
+  if (depth !== 0) return null;
 
-  // Extract the array content (without outer brackets)
-  const arrayContent = window.substring(startIdx, endIdx - 1);
+  return { start: startIdx, end: endIdx - 1 };
+}
 
-  // Parse individual objects by finding { ... } patterns
-  const entries: Array<{ scheme?: string; network: string; amount: string; asset?: string; payTo?: string }> = [];
+/**
+ * Parse the entries of an accepts array written as JS object literals.
+ */
+function parseAcceptsArray(arrayContent: string, defaults: AcceptDefaults): RawAcceptEntry[] {
+  const entries: RawAcceptEntry[] = [];
   const objectRegex = /\{[^}]+\}/g;
   let objMatch: RegExpExecArray | null;
 
   while ((objMatch = objectRegex.exec(arrayContent)) !== null) {
     const objStr = objMatch[0];
-    const networkVal = extractStringProp(objStr, 'network');
-    const amountVal = extractStringProp(objStr, 'amount');
-    if (!networkVal || !amountVal) continue;
-
-    entries.push({
-      scheme: extractStringProp(objStr, 'scheme'),
-      network: networkVal,
-      amount: amountVal,
-      asset: extractStringProp(objStr, 'asset'),
-      payTo: extractStringProp(objStr, 'payTo'),
-    });
+    const resolved = resolveAcceptEntry(
+      {
+        scheme: extractStringProp(objStr, 'scheme'),
+        network: extractStringProp(objStr, 'network'),
+        amount: extractStringProp(objStr, 'amount'),
+        asset: extractStringProp(objStr, 'asset'),
+        payTo: extractStringProp(objStr, 'payTo'),
+      },
+      defaults,
+    );
+    if (resolved) entries.push(resolved);
   }
 
   return entries;
@@ -398,19 +426,50 @@ interface RawPaymentConfig {
   readonly optimistic?: string;
 }
 
+interface RawAcceptEntry {
+  readonly scheme?: string | undefined;
+  readonly network: string;
+  readonly amount: string;
+  readonly asset?: string | undefined;
+  readonly payTo?: string | undefined;
+}
+
+interface AcceptDefaults {
+  readonly price: string | undefined;
+  readonly payTo: string | undefined;
+}
+
 interface RawMultiNetworkConfig {
   readonly facilitatorUrl: string;
-  readonly accepts: ReadonlyArray<{
-    readonly scheme?: string;
-    readonly network: string;
-    readonly amount: string;
-    readonly asset?: string;
-    readonly payTo?: string;
-  }>;
+  readonly accepts: readonly RawAcceptEntry[];
   readonly mode?: string;
   readonly paymentUrl?: string;
   readonly siteKey?: string;
   readonly optimistic?: string;
+}
+
+/**
+ * Complete an accepts entry with the top-level price and payTo, the same way
+ * the publisher SDK does: one price for every network, and the entry's own
+ * payTo when it has one. Returns null when network or price is missing.
+ */
+function resolveAcceptEntry(
+  entry: { readonly [K in keyof RawAcceptEntry]?: string | undefined },
+  defaults: AcceptDefaults,
+): RawAcceptEntry | null {
+  const amount = defaults.price ?? entry.amount;
+  if (!entry.network || !amount) return null;
+  return {
+    scheme: entry.scheme,
+    network: entry.network,
+    amount,
+    asset: entry.asset,
+    payTo: entry.payTo ?? defaults.payTo,
+  };
+}
+
+function readString(value: unknown): string | undefined {
+  return typeof value === 'string' ? value : undefined;
 }
 
 /**

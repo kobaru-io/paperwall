@@ -631,6 +631,60 @@ describe('parseScriptTag Mode B (data-accepts)', () => {
   });
 });
 
+// -- Snippets from docs/publisher-guide.md ---
+
+describe('accepts entries without price and payTo', () => {
+  const TOP = '0x1234567890abcdef1234567890abcdef12345678';
+  const OWN = '0xBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB';
+  const EXPECTED = [
+    { scheme: 'exact', network: 'eip155:1187947933', amount: '10000', payTo: TOP },
+    { scheme: 'exact', network: 'eip155:8453', amount: '10000', payTo: OWN },
+  ];
+
+  it('uses data-price and data-pay-to in a script tag', () => {
+    const html = `<script src="https://cdn.jsdelivr.net/npm/@kobaru/paperwall-sdk/dist/index.iife.js"
+      data-facilitator-url="https://gateway.kobaru.io"
+      data-pay-to="${TOP}"
+      data-price="10000"
+      data-accepts='[{"network":"eip155:1187947933"},{"network":"eip155:8453","payTo":"${OWN}"}]'
+    ></script>`;
+
+    expect(parseScriptTag(html)?.accepts).toEqual(EXPECTED);
+  });
+
+  it.each([
+    ['before', `payTo: '${TOP}', price: '10000',`, ''],
+    ['after', '', `, payTo: '${TOP}', price: '10000'`],
+  ])('uses the top-level price and payTo written %s accepts in Paperwall.init()', (_name, before, after) => {
+    const html = `<script>Paperwall.init({
+      facilitatorUrl: 'https://gateway.kobaru.io',
+      ${before}
+      accepts: [{ network: 'eip155:1187947933' }, { network: 'eip155:8453', payTo: '${OWN}' }]${after},
+      onPaymentSuccess: function (receipt) { console.log(receipt.txHash); }
+    });</script>`;
+
+    expect(parseInitCall(html)?.accepts).toEqual(EXPECTED);
+  });
+
+  it('charges the top-level price when an entry also has an amount, like the SDK', () => {
+    const html = `<script src="paperwall.js" data-facilitator-url="https://gateway.kobaru.io"
+      data-pay-to="${TOP}" data-price="10000"
+      data-accepts='[{"network":"eip155:8453","amount":"9999999"}]'></script>`;
+
+    expect(parseScriptTag(html)?.accepts[0]?.amount).toBe('10000');
+  });
+
+  it('does not mix in the network of a later Paperwall.init() call', () => {
+    const html = `<script>
+      Paperwall.init({ facilitatorUrl: 'https://gateway.kobaru.io', payTo: '${TOP}', price: '10000',
+        accepts: [{ network: 'eip155:1187947933' }, { network: 'eip155:8453', payTo: '${OWN}' }] });
+      Paperwall.init({ facilitatorUrl: 'https://gateway.kobaru.io', payTo: '${OWN}', price: '5', network: 'eip155:84532' });
+    </script>`;
+
+    expect(parseInitCall(html)?.accepts).toEqual(EXPECTED);
+  });
+});
+
 describe('parseInitCall Mode B (accepts array)', () => {
   it('should parse Paperwall.init() with accepts array', () => {
     const html = `<script>
