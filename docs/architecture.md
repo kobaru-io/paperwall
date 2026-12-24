@@ -227,7 +227,7 @@ A payment belongs to one document and URL. While it is `settling` or `paid`, the
 
 When the facilitator gives no clear answer (a timeout, a dropped connection, a 409 `settlement_pending`, a 5xx other than 503, or a service worker restart), the payment is `unknown`: it may still settle. The extension does not try another network, keeps the auto-pay budget deducted, never pays again by itself, and warns the reader before a manual retry.
 
-Only offers with the announced price can be paid, one per network. The popup shows the network that would be charged and sends back the page, price and network the reader approved. A payment approved on a testnet never falls back to a mainnet. If the page changed in the meantime, the payment is refused. Results carry the `pageId` and URL, and the content script drops the ones that belong to another page.
+Only offers with the announced price can be paid, one per network. The popup shows the network that would be charged and sends back the page, price and network the reader approved. A payment approved on a testnet never falls back to a mainnet. On a page that takes both, auto-pay only uses testnets and leaves real money to the popup. If the page changed in the meantime, the payment is refused. Results carry the `pageId` and URL, and the content script drops the ones that belong to another page.
 
 When `optimistic` is `true` (default for Tier 1 & 2), the `SIGN_AND_PAY` handler returns an optimistic response immediately after signing and dispatching settlement to the background. The page receives content access before on-chain confirmation. Background settlement then sends `PAYMENT_CONFIRMED` or `PAYMENT_SETTLE_FAILED` via the content script bridge.
 

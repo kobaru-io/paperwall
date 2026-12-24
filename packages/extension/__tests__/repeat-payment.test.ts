@@ -42,6 +42,7 @@ import {
 import { getSupported, settle, verify } from '../src/background/facilitator.js';
 import { fetchBalance, fetchBalances } from '../src/background/balance.js';
 import { _resetRateLimiterForTest } from '../src/background/auto-pay-rules.js';
+import { deductSpending, refundSpending } from '../src/background/auto-pay-storage.js';
 
 const SKALE = 'eip155:324705682';
 const BASE = 'eip155:84532';
@@ -115,6 +116,7 @@ describe('repeat payments', () => {
     _resetPageStateForTest();
     _resetRateLimiterForTest();
     vi.clearAllMocks();
+    sendToTab.mockReset().mockResolvedValue(undefined);
     const balance = { raw: '1000000', formatted: '1.00', network: SKALE, asset: 'USDC', fetchedAt: 0 };
     vi.mocked(fetchBalance).mockResolvedValue(balance);
     vi.mocked(fetchBalances).mockImplementation(async (_address, networks) =>
@@ -230,14 +232,49 @@ describe('repeat payments', () => {
   });
 
   describe('when the facilitator refuses', () => {
-    it('allows another try', async () => {
+    it.each(['true', 'false'])('allows another try (optimistic=%s)', async (optimistic) => {
       vi.mocked(settle).mockRejectedValueOnce(new Error('Settlement rejected'));
-      await announce();
+      await announce({ optimistic, signal: { x402Version: 2, resource: { url: URL_A }, accepts: [
+        { scheme: 'exact', network: SKALE, amount: '10000', payTo: '0x70997970C51812dc3A010C7d01b50e0d17dc79C8' },
+      ] } });
       await pay();
       await flush();
 
       expect((await pageState())['payment']).toBeUndefined();
       expect((await pay()).success).toBe(true);
+    });
+
+    it('does not give budget back for a payment the reader approved', async () => {
+      await trust();
+      await announce();
+      await flush();
+      vi.mocked(settle).mockRejectedValueOnce(new Error('Settlement rejected'));
+      const accepts = [{ scheme: 'exact', network: SKALE, amount: '20000', payTo: '0x70997970C51812dc3A010C7d01b50e0d17dc79C8' }];
+      await announce({ url: URL_B, price: '20000', signal: { x402Version: 2, resource: { url: URL_B }, accepts } });
+      await pay();
+      await flush();
+
+      expect(settle).toHaveBeenCalledTimes(2);
+      expect((await rules()).dailySpentRaw).toBe('10000');
+    });
+
+    it('counts only the payment that is running when a second page announces itself', async () => {
+      vi.mocked(settle).mockReturnValueOnce(new Promise(() => {}));
+      await trust();
+      await announce();
+      expect(await announce({ url: URL_B })).toMatchObject({ autoPaid: false });
+
+      expect((await rules()).dailySpentRaw).toBe('10000');
+    });
+
+    it('does not lose a deduction made during a refund', async () => {
+      await trust();
+      await announce();
+      await flush();
+
+      await Promise.all([refundSpending('https://example.com', '10000'), deductSpending('https://example.com', '30000')]);
+
+      expect((await rules()).dailySpentRaw).toBe('30000');
     });
 
     it('gives the auto-pay budget back', async () => {
@@ -276,18 +313,39 @@ describe('repeat payments', () => {
       expect(settle).toHaveBeenCalledTimes(1);
     });
 
-    it('keeps the warning when a manual retry is refused', async () => {
+    it.each(['true', 'false'])('keeps the warning when a manual retry is refused (optimistic=%s)', async (optimistic) => {
       vi.mocked(settle).mockRejectedValueOnce(unclear()).mockRejectedValue(new Error('Rate limited'));
       await trust();
-      await announce();
+      await announce({ optimistic });
       await flush();
       await pay();
       await flush();
+      const calls = vi.mocked(settle).mock.calls.length;
 
-      await announce({ requestId: 'sdk-2' });
+      await announce({ optimistic, requestId: 'sdk-2' });
 
       expect(await pageState()).toMatchObject({ payment: 'unknown' });
-      expect(settle).toHaveBeenCalledTimes(2);
+      expect(settle).toHaveBeenCalledTimes(calls);
+    });
+
+    it('keeps the warning when a manual retry cannot be saved', async () => {
+      vi.mocked(settle).mockRejectedValueOnce(unclear());
+      await announce();
+      await pay();
+      await flush();
+      local.set.mockRejectedValueOnce(new Error('Disk full'));
+
+      expect((await pay()).success).toBe(false);
+      expect(await pageState()).toMatchObject({ payment: 'unknown' });
+    });
+
+    it('settles while a frozen page does not answer', async () => {
+      await announce();
+      sendToTab.mockReturnValue(new Promise(() => {}));
+
+      expect((await pay()).success).toBe(true);
+      await flush();
+      expect((await pageState())['payment']).toBe('paid');
     });
 
     it('covers payments interrupted by a service worker restart', async () => {
@@ -314,7 +372,6 @@ describe('repeat payments', () => {
       registerMessageRouter();
 
       expect(await send({ type: 'GET_WALLET_STATE' })).toMatchObject({ exists: true });
-      sendToTab.mockResolvedValue(undefined);
     });
   });
 
@@ -415,6 +472,26 @@ describe('repeat payments', () => {
         expect(charged()).toEqual([]);
       });
 
+      it('leaves real money to the popup when auto-pay runs', async () => {
+        fund(MAINNET);
+        await trust();
+        await announce({ network: MAINNET, signal: signal(offer(MAINNET, '10000'), offer(SKALE, '10000')) });
+        await flush();
+
+        expect(charged()).toEqual([]);
+        expect((await rules()).dailySpentRaw).toBe('0');
+        expect(await pageState()).toMatchObject({ network: MAINNET, canAfford: true });
+      });
+
+      it('auto-pays a page that only takes mainnet', async () => {
+        fund(MAINNET);
+        await trust();
+        await announce({ network: MAINNET, signal: signal(offer(MAINNET, '10000')) });
+        await flush();
+
+        expect(charged()).toEqual([MAINNET]);
+      });
+
       it('shows mainnet first when only mainnet can pay', async () => {
         fund(MAINNET);
         const key = session._getStore()['privateKey'];
@@ -444,12 +521,12 @@ describe('repeat payments', () => {
 
       await Promise.all([
         announce({ signal: signal(offer(SKALE, '10000')) }),
-        announce({ price: '5000000', signal: signal(offer(SKALE, '5000000')) }),
+        announce({ price: '500000', signal: signal(offer(SKALE, '500000')) }),
       ]);
       await flush();
 
       const amounts = vi.mocked(settle).mock.calls.map((call) => call[3].amount);
-      expect(amounts).not.toContain('5000000');
+      expect(amounts).not.toContain('500000');
       expect((await rules()).dailySpentRaw).toBe(String(10000 * amounts.length));
     });
 

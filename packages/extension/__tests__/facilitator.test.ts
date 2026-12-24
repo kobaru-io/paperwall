@@ -277,7 +277,7 @@ describe('facilitator', () => {
     const answer = (status: number, body: string) =>
       vi.stubGlobal('fetch', vi.fn(async () => new Response(body, { status })));
 
-    it.each([400, 401, 422, 429, 503])('is a refusal on HTTP %i', async (status) => {
+    it.each([400, 401, 402, 403, 404, 422, 429, 503])('is a refusal on HTTP %i', async (status) => {
       answer(status, '{"error":"no"}');
       await expect(run()).rejects.toMatchObject({ name: 'FacilitatorError' });
     });
@@ -289,7 +289,11 @@ describe('facilitator', () => {
 
     it.each([
       [409, '{"error":"settlement_pending"}'],
+      [408, ''],
       [500, '{"error":"x"}'],
+      [502, ''],
+      [200, '{"success":true,"transaction":""}'],
+      [200, '{"success":false,"transaction":"0xabc"}'],
       [504, ''],
       [200, 'not json'],
       [200, 'null'],

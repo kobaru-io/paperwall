@@ -603,10 +603,14 @@ async function handleSignAndPay(tabId: number, options: PayOptions): Promise<Mes
       return { success: false, error: 'No wallet found' };
     }
 
-    // An approval that showed a testnet must never move real money
-    const offers = options.autoPay || !isTestnet(options.approved.network)
-      ? pageState.signal.accepts
-      : pageState.signal.accepts.filter((a) => isTestnet(a.network));
+    // An approval that showed a testnet must never move real money. Auto-pay
+    // shows nothing, so on a page that takes both it only uses testnets and
+    // leaves real money to the popup.
+    const { accepts } = pageState.signal;
+    const testnetOnly = options.autoPay
+      ? accepts.some((a) => isTestnet(a.network))
+      : isTestnet(options.approved.network);
+    const offers = testnetOnly ? accepts.filter((a) => isTestnet(a.network)) : accepts;
 
     // 2. Fetch balances for all advertised networks in parallel
     const acceptNetworks = offers.map((a) => a.network);
