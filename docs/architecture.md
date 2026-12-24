@@ -114,10 +114,10 @@ The SDK is a zero-dependency library that publishers add to their pages with a s
 
 ### How the SDK initializes
 
-When the IIFE bundle loads via a `<script>` tag, the entry point (`index.ts`) checks for `document.currentScript` and calls `autoInit()`. This reads `data-*` attributes from the script element and kicks off the full initialization:
+When the IIFE bundle loads via a `<script>` tag, the entry point (`iife.ts`, which re-exports `index.ts` and exposes `Paperwall.init()` on the global) checks for `document.currentScript` and calls `autoInit()`. This reads `data-*` attributes from the script element and kicks off the full initialization:
 
-1. **Parse config** -- `parseScriptTag()` reads `data-pay-to`, `data-price`, `data-network`, `data-facilitator-url`, `data-mode`, `data-asset`, `data-payment-url`, `data-site-key`, and `data-optimistic` from the script element. `parseConfig()` validates all fields: URL format, Ethereum address format (0x + 40 hex chars), CAIP-2 network format, and positive integer amounts.
-2. **Emit signal** -- `emitSignal()` creates a `<meta name="x402-payment-required">` tag in `<head>` with a base64-encoded JSON payload. The meta tag also carries `data-facilitator-url`, `data-mode`, and `data-site-key` attributes.
+1. **Parse config** -- `parseScriptTag()` reads `data-pay-to`, `data-price`, `data-network` or `data-accepts`, `data-facilitator-url`, `data-mode`, `data-asset`, `data-payment-url`, `data-site-key`, and `data-optimistic` from the script element. `parseConfig()` validates all fields: URL format, Ethereum address format (0x + 40 hex chars), CAIP-2 network format, and positive integer amounts.
+2. **Emit signal** -- `emitSignal()` creates a `<meta name="x402-payment-required">` tag in `<head>` with a base64-encoded JSON payload. The meta tag also carries `data-facilitator-url`, `data-mode`, `data-site-key`, `data-optimistic` and `data-request-id` attributes.
 3. **Start messaging** -- `initMessaging()` posts a `PAPERWALL_PAYMENT_REQUIRED` message via `window.postMessage` and registers a listener for `PAPERWALL_PAYMENT_RESULT` responses.
 4. **Show badge** -- `showBadge()` inserts a fixed-position visual indicator in the bottom-right corner of the page.
 
@@ -129,12 +129,13 @@ The `x402-payment-required` meta tag content is a base64-encoded JSON payload:
 
 ```json
 {
-  "version": "1",
+  "x402Version": 2,
   "resource": {
     "url": "https://example.com/article"
   },
-  "offers": [
+  "accepts": [
     {
+      "scheme": "exact",
       "payTo": "0x1234...abcd",
       "amount": "10000",
       "network": "eip155:324705682",
@@ -149,6 +150,7 @@ The meta tag also carries data attributes:
 - `data-mode` -- `"client"` or `"server"`
 - `data-site-key` -- optional authentication key
 - `data-optimistic` -- `"true"` (default) or `"false"`, controls optimistic settlement
+- `data-request-id` -- ID the SDK listens for in `PAPERWALL_PAYMENT_RESULT` messages
 
 ### Extension detection
 

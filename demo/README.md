@@ -48,7 +48,20 @@ Open your browser to:
 http://localhost:8080
 ```
 
-You'll see "The Daily Paper" homepage with three sample articles.
+You'll see "The Daily Paper" homepage with the sample articles.
+
+### 4. Use a Local HTTPS Domain to Test the Browser Extension
+
+The extension only runs on `https://` pages and never on `localhost` or private IP addresses, so it ignores `http://localhost:8080`. The agent CLI does not have this limit. To test the extension, point a local domain at your machine and create a certificate for it with [mkcert](https://github.com/FiloSottile/mkcert):
+
+```bash
+echo "127.0.0.1 demo.paperwall.test" | sudo tee -a /etc/hosts
+mkcert -install
+mkcert -cert-file /tmp/paperwall-demo.pem -key-file /tmp/paperwall-demo-key.pem demo.paperwall.test
+TLS_CERT=/tmp/paperwall-demo.pem TLS_KEY=/tmp/paperwall-demo-key.pem npm run demo
+```
+
+Then open `https://demo.paperwall.test:8080`.
 
 ## Demo Structure
 
@@ -306,7 +319,7 @@ Want to add Paperwall to your own site? Here's the minimal integration:
 ### 1. Include the SDK
 
 ```html
-<script src="https://unpkg.com/@paperwall/sdk@latest/dist/index.iife.js"
+<script src="https://unpkg.com/@kobaru/paperwall-sdk@latest/dist/index.iife.js"
   data-facilitator-url="https://gateway.kobaru.io"
   data-pay-to="YOUR_WALLET_ADDRESS"
   data-price="10000"

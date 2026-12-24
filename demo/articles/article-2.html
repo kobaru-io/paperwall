@@ -264,27 +264,6 @@
 
         removeAdsAndThank();
       });
-
-      if (typeof Paperwall !== 'undefined' && Paperwall.init) {
-        try {
-          Paperwall.init({
-            facilitatorUrl: 'https://gateway.kobaru.io',
-            payTo: '0x742d35Cc6634C0532925a3b844Bc9e7595f0bEb7',
-            price: '10000',
-            network: 'eip155:324705682',
-            onPaymentSuccess: function () {
-              removeAdsAndThank();
-            },
-            onPaymentError: function (err) {
-              if (typeof console !== 'undefined' && console.warn) {
-                console.warn('Paperwall payment error:', err.code, err.message);
-              }
-            }
-          });
-        } catch (e) {
-          // SDK may already be auto-initialized; message listener handles the callback.
-        }
-      }
     })();
   </script>
 

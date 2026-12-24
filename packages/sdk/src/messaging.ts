@@ -19,11 +19,12 @@ let paymentTimeoutId: ReturnType<typeof setTimeout> | null = null;
  * Fires onPaymentSuccess or onPaymentError callbacks accordingly.
  * Times out after 120 seconds with a TIMEOUT error.
  */
-export function initMessaging(config: PaperwallConfig): void {
+export function initMessaging(
+  config: PaperwallConfig,
+  requestId: string = crypto.randomUUID(),
+): void {
   // Clean up any previous listener
   destroyMessaging();
-
-  const requestId = crypto.randomUUID();
 
   // Post payment required message for extension to pick up
   window.postMessage(
@@ -69,13 +70,14 @@ export function initMessaging(config: PaperwallConfig): void {
       return;
     }
 
-    // Final result (confirmed or failed): clear timeout and handler
+    // Final result (confirmed or failed): clear timeout
     if (paymentTimeoutId !== null) {
       clearTimeout(paymentTimeoutId);
       paymentTimeoutId = null;
     }
 
-    if (activeHandler) {
+    // After a failure the reader can pay again, so keep listening
+    if (data.success && activeHandler) {
       window.removeEventListener('message', activeHandler);
       activeHandler = null;
     }
@@ -97,7 +99,7 @@ export function initMessaging(config: PaperwallConfig): void {
       };
       config.onPaymentSuccess(receipt);
     } else if (!data.success && config.onPaymentError) {
-      config.onPaymentError(data.error as PaymentError);
+      config.onPaymentError(toPaymentError(data.error, requestId));
     }
   };
 
@@ -114,6 +116,18 @@ export function initMessaging(config: PaperwallConfig): void {
       });
     }
   }, PAYMENT_TIMEOUT_MS);
+}
+
+/**
+ * The extension reports failures as plain strings; callers get a PaymentError.
+ */
+function toPaymentError(error: unknown, requestId: string): PaymentError {
+  if (error && typeof error === 'object') return error as PaymentError;
+  return {
+    code: 'UNKNOWN',
+    message: typeof error === 'string' && error ? error : 'Payment failed',
+    requestId,
+  };
 }
 
 /**

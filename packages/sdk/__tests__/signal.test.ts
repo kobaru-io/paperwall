@@ -97,6 +97,14 @@ describe('emitSignal', () => {
     expect(meta.getAttribute('data-optimistic')).toBe('true');
   });
 
+  it('sets data-request-id only when a request ID is given', () => {
+    emitSignal(VALID_CONFIG, 'req-1');
+    expect(getMetaTag()!.getAttribute('data-request-id')).toBe('req-1');
+
+    emitSignal(VALID_CONFIG);
+    expect(getMetaTag()!.hasAttribute('data-request-id')).toBe(false);
+  });
+
   it('calling emitSignal() twice replaces (not duplicates) the meta tag', () => {
     emitSignal(VALID_CONFIG);
     emitSignal({ ...VALID_CONFIG, price: '20000' });
@@ -181,11 +189,12 @@ describe('emitSignal', () => {
       expect(signal.accepts[1].asset).toBe('0x2e08028E3C4c2356572E096d8EF835cD5C6030bD');
     });
 
-    it('entry without payTo has no payTo field in signal', () => {
+    it('entry without payTo falls back to the top-level payTo', () => {
       emitSignal(MULTI_CONFIG);
       const meta = getMetaTag()!;
       const signal = decodeMetaContent(meta);
-      expect('payTo' in signal.accepts[0]).toBe(false);
+      expect(signal.accepts[0].payTo).toBe(MULTI_CONFIG.payTo);
+      expect(signal.accepts[1].payTo).toBe(MULTI_CONFIG.payTo);
     });
 
     it('entry with explicit payTo uses it in signal', () => {

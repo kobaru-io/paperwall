@@ -12,7 +12,7 @@ export default defineConfig([
   },
   // IIFE for <script> tag consumers
   {
-    entry: ['src/index.ts'],
+    entry: { index: 'src/iife.ts' },
     format: ['iife'],
     globalName: 'Paperwall',
     outDir: 'dist',
