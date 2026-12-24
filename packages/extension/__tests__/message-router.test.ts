@@ -80,6 +80,29 @@ describe('message-router', () => {
       expect(sessionData['privateKey']).toBeDefined();
       expect(typeof sessionData['privateKey']).toBe('string');
     });
+
+    it.each([undefined, false, 'true'])('keeps the existing wallet when replaceExisting is %j', async (replaceExisting) => {
+      const first = await sendMessage({ type: 'CREATE_WALLET', password: 'test-password-123' });
+      const stored = localStorageMock._getStore()['wallet'];
+
+      const second = await sendMessage({ type: 'CREATE_WALLET', password: 'other-password-123', replaceExisting });
+
+      expect(second.success).toBe(false);
+      expect(localStorageMock._getStore()['wallet']).toEqual(stored);
+      expect(first.success).toBe(true);
+    });
+
+    it('replaces the wallet and the unlocked key when asked to', async () => {
+      const first = await sendMessage({ type: 'CREATE_WALLET', password: 'test-password-123' });
+      const oldKey = sessionStorageMock._getStore()['privateKey'];
+
+      const second = await sendMessage({ type: 'CREATE_WALLET', password: 'other-password-123', replaceExisting: true });
+
+      expect(second.success).toBe(true);
+      expect(second.address).not.toBe(first.address);
+      expect((localStorageMock._getStore()['wallet'] as { address: string }).address).toBe(second.address);
+      expect(sessionStorageMock._getStore()['privateKey']).not.toBe(oldKey);
+    });
   });
 
   describe('GET_WALLET_STATE', () => {

@@ -132,12 +132,13 @@ async function setBruteForceState(state: BruteForceState): Promise<void> {
 
 async function handleCreateWallet(
   password: string,
+  replaceExisting: boolean,
 ): Promise<MessageResponse> {
-  // Check if wallet already exists to prevent accidental overwrite
+  // An existing key is only overwritten when the reader confirmed it in Settings
   const localData = await chrome.storage.local.get('wallet');
   const existingWallet = localData['wallet'] as WalletData | undefined;
 
-  if (existingWallet) {
+  if (existingWallet && !replaceExisting) {
     return {
       success: false,
       error: 'Wallet already exists. Cannot overwrite existing wallet.',
@@ -1190,7 +1191,7 @@ export function handleMessage(
         if (typeof password !== 'string' || password.length === 0) {
           return { success: false, error: 'Invalid password: must be a non-empty string' };
         }
-        return handleCreateWallet(password);
+        return handleCreateWallet(password, message['replaceExisting'] === true);
       }
       case 'GET_WALLET_STATE':
         return handleGetWalletState();

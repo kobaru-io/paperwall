@@ -18,10 +18,11 @@ import { renderBudget } from './screens/budget.js';
  */
 export function createTabContentRenderer(
   content: HTMLElement,
-  address: string,
+  initialAddress: string,
   initialRecords: readonly PaymentRecord[],
   onNavigate: (tab: TabName) => void,
 ): (tab: TabName) => void {
+  let address = initialAddress;
   let records = initialRecords;
   let activeTab: TabName | undefined;
 
@@ -30,6 +31,10 @@ export function createTabContentRenderer(
     if (activeTab === 'history' || activeTab === 'stats' || activeTab === 'dashboard') {
       renderTab(activeTab);
     }
+  }
+
+  function onWalletChanged(newAddress: string): void {
+    address = newAddress;
   }
 
   function renderTab(tab: TabName): void {
@@ -49,7 +54,7 @@ export function createTabContentRenderer(
         renderStats(content, records);
         break;
       case 'settings':
-        renderSettings(content, address, { onHistoryCleared });
+        renderSettings(content, address, { onHistoryCleared, onWalletChanged });
         break;
     }
   }

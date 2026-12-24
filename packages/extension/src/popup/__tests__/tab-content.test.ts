@@ -48,6 +48,18 @@ describe('createTabContentRenderer', () => {
     options.onHistoryCleared();
   }
 
+  it('shows the new address on Home after the wallet was replaced in Settings', () => {
+    const renderTab = createTabContentRenderer(content, '0xOLD', records, vi.fn());
+    renderTab('settings');
+
+    vi.mocked(renderSettings).mock.calls.at(-1)?.[2]?.onWalletChanged?.('0xNEW');
+    renderTab('dashboard');
+    renderTab('settings');
+
+    expect(vi.mocked(renderDashboard).mock.calls.at(-1)?.[1]).toBe('0xNEW');
+    expect(vi.mocked(renderSettings).mock.calls.at(-1)?.[1]).toBe('0xNEW');
+  });
+
   it('clears the content before rendering a tab', () => {
     content.textContent = 'previous tab';
     const renderTab = createTabContentRenderer(content, '0xABC', records, vi.fn());

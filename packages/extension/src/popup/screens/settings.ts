@@ -8,6 +8,8 @@ import { buildHistorySection } from './settings-history.js';
 export interface SettingsOptions {
   /** Called after the service worker confirms the payment history was cleared. */
   readonly onHistoryCleared?: () => void;
+  /** Called with the new address after the wallet was imported or replaced. */
+  readonly onWalletChanged?: (address: string) => void;
 }
 
 // ── Public API ────────────────────────────────────────────────────
@@ -53,8 +55,9 @@ export function renderSettings(
   const createNewBtn = buildActionButton('Create New Wallet', 'btn-danger', () => {
     renderDestructiveGate(flowContainer, () => {
       renderSetup(container, (newAddress: string) => {
+        options.onWalletChanged?.(newAddress);
         renderSettings(container, newAddress, options);
-      });
+      }, { replaceExisting: true });
     });
   });
 
@@ -337,6 +340,7 @@ function renderImportForm(
     });
 
     if (response.success) {
+      options.onWalletChanged?.(response.address as string);
       // Re-lock: route to unlock screen
       renderUnlock(pageContainer, async () => {
         const updated = await chrome.runtime.sendMessage({ type: 'GET_WALLET_STATE' });

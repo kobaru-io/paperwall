@@ -1,9 +1,15 @@
 // ── Setup Screen ────────────────────────────────────────────────────
 // Displayed when no wallet exists. Collects password to create wallet.
 
+export interface SetupOptions {
+  /** Replaces the current wallet. Only set it after the reader confirmed the loss. */
+  readonly replaceExisting?: boolean;
+}
+
 export function renderSetup(
   container: HTMLElement,
   onComplete: (address: string) => void,
+  { replaceExisting = false }: SetupOptions = {},
 ): void {
   container.innerHTML = '';
   container.style.padding = '16px';
@@ -18,7 +24,7 @@ export function renderSetup(
   intro.className = 'screen-description';
 
   const heading = document.createElement('h2');
-  heading.textContent = 'Create Your Wallet';
+  heading.textContent = replaceExisting ? 'Create a New Wallet' : 'Create Your Wallet';
   heading.className = 'screen-title';
   heading.style.fontSize = '16px';
   heading.style.marginTop = '8px';
@@ -133,6 +139,7 @@ export function renderSetup(
       const response = await chrome.runtime.sendMessage({
         type: 'CREATE_WALLET',
         password,
+        replaceExisting,
       });
 
       if (response.success) {
@@ -166,10 +173,8 @@ export function renderSetup(
   networkNote.className = 'screen-description';
   networkNote.textContent = 'We support USDC on Base and SKALE.';
 
+  if (!replaceExisting) container.append(welcome, intro, networkNote);
   container.append(
-    welcome,
-    intro,
-    networkNote,
     heading,
     description,
     passwordLabel,
