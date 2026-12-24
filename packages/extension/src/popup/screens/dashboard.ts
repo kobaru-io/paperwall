@@ -40,6 +40,7 @@ export function renderDashboard(
   // Container for network info (single network name or breakdown)
   const networkInfoContainer = document.createElement('div');
   networkInfoContainer.className = 'network-info-container';
+  networkInfoContainer.setAttribute('aria-live', 'polite');
 
   const refreshButton = document.createElement('button');
   refreshButton.type = 'button';
@@ -153,9 +154,10 @@ export function renderDashboard(
         const missing = [...allNetworks].filter(([caip2]) => !balances[caip2]).map(([, config]) => config.name);
 
         // Networks that did not answer are left out of the response
-        if (missing.length === allNetworks.size) {
+        const allEmpty = Object.values(balances).every((balance) => BigInt(balance.raw) === 0n);
+        if (missing.length > 0 && allEmpty) {
           balanceAmount.textContent = 'Unavailable';
-          addBalanceNote('Could not reach any network. Check your connection and refresh.');
+          addBalanceNote(`No answer from: ${missing.join(', ')}. Check your connection and refresh.`);
           return;
         }
 

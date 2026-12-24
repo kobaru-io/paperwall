@@ -8,7 +8,8 @@ export function renderUnlock(
   onComplete: () => void,
 ): void {
   container.innerHTML = '';
-  container.style.padding = '16px';
+  // Inside a tab, the tab content already has padding
+  if (container.id === 'app') container.style.padding = '16px';
 
   const heading = document.createElement('h1');
   heading.textContent = 'Unlock Wallet';

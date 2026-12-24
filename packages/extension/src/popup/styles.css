@@ -566,6 +566,7 @@ button, input { font-family: inherit; }
 
 .stats-top-site-row {
   display: flex;
+  gap: 12px;
   align-items: center;
   justify-content: space-between;
   padding: 6px 0;
@@ -573,7 +574,6 @@ button, input { font-family: inherit; }
   font-size: 13px;
 }
 
-.stats-top-site-row { gap: 12px; }
 .stats-site-origin { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stats-site-meta { font-variant-numeric: tabular-nums; font-size: 12px; color: var(--color-text-secondary); }
 .stats-empty { color: var(--color-text-secondary); font-size: 13px; }
@@ -1117,6 +1117,8 @@ button, input { font-family: inherit; }
   gap: 8px;
   margin-top: 12px;
 }
+
+.budget-denylist-add .btn { width: auto; }
 
 .budget-denylist-add input {
   flex: 1;

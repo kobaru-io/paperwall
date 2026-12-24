@@ -126,5 +126,6 @@ describe('renderStats', () => {
     expect(container.querySelector('.stats-period-total')?.textContent).toBe('$0.02 in 1 payment');
     expect(container.textContent).toContain('paid.com');
     expect(container.textContent).not.toContain('failed.com');
+    expect(container.textContent).toContain('Not included: 1 failed payment.');
   });
 });

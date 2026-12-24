@@ -8,7 +8,8 @@ export function renderSetup(
   onComplete: (address: string) => void,
 ): void {
   container.innerHTML = '';
-  container.style.padding = '16px';
+  // Inside a tab, the tab content already has padding
+  if (container.id === 'app') container.style.padding = '16px';
 
   const welcome = document.createElement('h1');
   welcome.textContent = 'Welcome to Paperwall';

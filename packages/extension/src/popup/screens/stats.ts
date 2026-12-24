@@ -30,8 +30,9 @@ export function renderStats(
 ): void {
   container.innerHTML = '';
 
-  // A failed payment moved no money
+  // A failed payment moved no money, so it is not spending
   const records = allRecords.filter((record) => record.status !== 'failed');
+  const failedCount = allRecords.length - records.length;
 
   const heading = document.createElement('h2');
   heading.className = 'screen-title';
@@ -57,6 +58,12 @@ export function renderStats(
   monthlySection.className = 'stats-monthly-section';
 
   container.append(rangeSelector, periodSection, topSitesSection, monthlySection);
+  if (failedCount > 0) {
+    const note = document.createElement('p');
+    note.className = 'stats-empty';
+    note.textContent = `Not included: ${failedCount} failed payment${failedCount !== 1 ? 's' : ''}. See History.`;
+    container.appendChild(note);
+  }
 
   renderPeriodSection(periodSection, records, currentRange);
   renderTopSites(topSitesSection, records, currentRange);

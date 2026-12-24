@@ -1,6 +1,7 @@
 import { renderUnlock } from './unlock.js';
 import { renderSetup } from './setup.js';
 import { buildActionButton, buildButtonRow } from '../components/action-button.js';
+import { buildFieldGroup } from '../components/field-group.js';
 import { buildHistorySection } from './settings-history.js';
 
 // ── Types ─────────────────────────────────────────────────────────
@@ -145,7 +146,9 @@ function renderExportStep2(flowContainer: HTMLElement): void {
   cancelBtn.textContent = 'Cancel';
   cancelBtn.addEventListener('click', () => { flowContainer.innerHTML = ''; });
 
-  form.append(label, input, errorEl, buildButtonRow(submitBtn, cancelBtn));
+  input.id = 'settings-export-password';
+  label.htmlFor = input.id;
+  form.append(buildFieldGroup(label, input), errorEl, buildButtonRow(submitBtn, cancelBtn));
   flowContainer.appendChild(form);
 
   form.addEventListener('submit', async (e) => {
@@ -431,6 +434,9 @@ function buildField(
   input.className = 'field-input';
   input.autocomplete = autocomplete;
   input.required = true;
+
+  input.id = `settings-field-${form.elements.length}`;
+  label.htmlFor = input.id;
 
   wrap.append(label, input);
   form.appendChild(wrap);
