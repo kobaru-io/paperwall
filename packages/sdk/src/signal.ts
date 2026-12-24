@@ -20,7 +20,7 @@ function buildSignal(config: PaperwallConfig): PaymentRequiredSignal {
         network: entry.network,
         amount: config.price,
         ...(entry.asset !== undefined ? { asset: entry.asset } : {}),
-        ...(entry.payTo !== undefined ? { payTo: entry.payTo } : {}),
+        payTo: entry.payTo ?? config.payTo,
       };
       return option;
     });
@@ -50,8 +50,11 @@ function buildSignal(config: PaperwallConfig): PaymentRequiredSignal {
 /**
  * Emits a <meta name="x402-payment-required"> tag in the document head.
  * If a tag already exists, it is replaced (not duplicated).
+ *
+ * `requestId` goes into the tag so the extension can answer with the same ID
+ * the SDK is listening for.
  */
-export function emitSignal(config: PaperwallConfig): void {
+export function emitSignal(config: PaperwallConfig, requestId?: string): void {
   removeSignal();
 
   const signal = buildSignal(config);
@@ -62,6 +65,10 @@ export function emitSignal(config: PaperwallConfig): void {
   meta.content = encoded;
   meta.setAttribute('data-facilitator-url', config.facilitatorUrl);
   meta.setAttribute('data-mode', config.mode);
+
+  if (requestId) {
+    meta.setAttribute('data-request-id', requestId);
+  }
 
   if (config.siteKey) {
     meta.setAttribute('data-site-key', config.siteKey);

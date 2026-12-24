@@ -51,6 +51,28 @@ describe('Paperwall.init', () => {
     instance.destroy();
   });
 
+  it('uses the same request ID in the meta tag and in the message listener', async () => {
+    let next = 0;
+    vi.stubGlobal('crypto', { randomUUID: () => `id-${++next}` });
+    const onPaymentSuccess = vi.fn();
+    const instance = Paperwall.init({ ...VALID_CONFIG, onPaymentSuccess });
+
+    const requestId = document
+      .querySelector('meta[name="x402-payment-required"]')
+      ?.getAttribute('data-request-id');
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        data: { type: 'PAPERWALL_PAYMENT_RESULT', requestId, success: true, receipt: { txHash: '0xabc' } },
+        origin: window.location.origin,
+      }),
+    );
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(requestId).toBeTruthy();
+    expect(onPaymentSuccess).toHaveBeenCalledOnce();
+    instance.destroy();
+  });
+
   it('shows badge', () => {
     const instance = Paperwall.init(VALID_CONFIG);
     expect(document.getElementById('paperwall-badge')).not.toBeNull();

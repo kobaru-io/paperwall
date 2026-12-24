@@ -127,6 +127,30 @@ describe('initMessaging', () => {
     expect(onError).toHaveBeenCalledOnce();
   });
 
+  it('turns an error string from the extension into a PaymentError', async () => {
+    const onError = vi.fn();
+    initMessaging({ ...VALID_CONFIG, onPaymentError: onError });
+
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        data: {
+          type: 'PAPERWALL_PAYMENT_RESULT',
+          requestId: '550e8400-e29b-41d4-a716-446655440000',
+          success: false,
+          error: 'Settlement rejected',
+        },
+        origin: window.location.origin,
+      }),
+    );
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onError).toHaveBeenCalledWith({
+      code: 'UNKNOWN',
+      message: 'Settlement rejected',
+      requestId: '550e8400-e29b-41d4-a716-446655440000',
+    });
+  });
+
   it('receiving message with non-matching requestId is ignored', async () => {
     const onSuccess = vi.fn();
     const config: PaperwallConfig = {

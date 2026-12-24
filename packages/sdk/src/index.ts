@@ -25,8 +25,10 @@ export const Paperwall = {
   init(input: Partial<PaperwallConfig>): PaperwallInstance {
     const config = parseConfig(input);
 
-    emitSignal(config);
-    initMessaging(config);
+    const requestId = crypto.randomUUID();
+
+    emitSignal(config, requestId);
+    initMessaging(config, requestId);
     showBadge();
 
     return {
