@@ -70,13 +70,14 @@ export function initMessaging(
       return;
     }
 
-    // Final result (confirmed or failed): clear timeout and handler
+    // Final result (confirmed or failed): clear timeout
     if (paymentTimeoutId !== null) {
       clearTimeout(paymentTimeoutId);
       paymentTimeoutId = null;
     }
 
-    if (activeHandler) {
+    // After a failure the reader can pay again, so keep listening
+    if (data.success && activeHandler) {
       window.removeEventListener('message', activeHandler);
       activeHandler = null;
     }

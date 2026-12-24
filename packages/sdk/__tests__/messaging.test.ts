@@ -127,6 +127,25 @@ describe('initMessaging', () => {
     expect(onError).toHaveBeenCalledOnce();
   });
 
+  it('reports a payment that succeeds after a failed one', async () => {
+    const onPaymentError = vi.fn();
+    const onPaymentSuccess = vi.fn();
+    initMessaging({ ...VALID_CONFIG, onPaymentError, onPaymentSuccess });
+    const deliver = (result: Record<string, unknown>): boolean =>
+      window.dispatchEvent(new MessageEvent('message', {
+        data: { type: 'PAPERWALL_PAYMENT_RESULT', requestId: '550e8400-e29b-41d4-a716-446655440000', ...result },
+        origin: window.location.origin,
+      }));
+
+    deliver({ success: false, error: 'Settlement rejected' });
+    deliver({ success: true, receipt: { txHash: '0xabc' } });
+    deliver({ success: true, receipt: { txHash: '0xabc' } });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(onPaymentError).toHaveBeenCalledOnce();
+    expect(onPaymentSuccess).toHaveBeenCalledOnce();
+  });
+
   it('turns an error string from the extension into a PaymentError', async () => {
     const onError = vi.fn();
     initMessaging({ ...VALID_CONFIG, onPaymentError: onError });
