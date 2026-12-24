@@ -228,4 +228,18 @@ describe('dashboard balance display', () => {
       }
     }
   });
+
+  it('says the current page is paid instead of offering it again', async () => {
+    sendMessageHandler = (msg) => {
+      if (msg['type'] === 'GET_PAGE_STATE') {
+        return { success: true, detected: true, paid: true, origin: 'https://example.com', price: '10000' };
+      }
+      return { success: false };
+    };
+
+    renderDashboard(container, '0x742d35Cc6634C0532925a3b844Bc9e7595f2bD18');
+    await flush();
+
+    expect(container.querySelector('.page-status')?.textContent).toBe('You paid $0.01 for this page.');
+  });
 });

@@ -81,7 +81,7 @@ async function showMainOrPayment(
     const tabId = tab?.id ?? 0;
     const pageState = await chrome.runtime.sendMessage({ type: 'GET_PAGE_STATE', tabId });
 
-    if (pageState.success && pageState.detected) {
+    if (pageState.success && pageState.detected && !pageState.paid) {
       renderPaymentPrompt(
         app,
         {

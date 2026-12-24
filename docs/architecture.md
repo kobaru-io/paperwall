@@ -207,6 +207,7 @@ Routes all extension message types to their handlers:
 | `SET_HISTORY_RECORDING` | Popup | `handleSetHistoryRecording` | Yes |
 | `CLEAR_HISTORY` | Popup | `handleClearHistory` | Yes |
 | `PAGE_HAS_PAPERWALL` | Content script | `handlePageHasPaperwall` | No |
+| `PAGE_LEFT` | Content script | `handlePageLeft` | No |
 | `GET_PAGE_STATE` | Popup | `handleGetPageState` | No |
 | `SIGN_AND_PAY` | Popup | `handleSignAndPay` | Yes |
 | `GET_AUTO_PAY_RULES` | Popup | `handleGetAutoPayRules` | Yes |
@@ -219,6 +220,10 @@ Routes all extension message types to their handlers:
 | `AUTO_PAY_REMOVE_DENYLIST` | Popup | `handleAutoPayRemoveDenylist` | Yes |
 | `AUTO_PAY_INIT_DEFAULTS` | Popup | `handleAutoPayInitDefaults` | Yes |
 | `DISMISS_EXPLAINER` | Popup | `handleDismissExplainer` | Yes |
+
+**Page state.** `page-state.ts` keeps the Paperwall page of each tab in `chrome.storage.session`, so it survives a service worker restart. The content script gives every loaded document a `pageId`, and the state remembers whether that document was already paid. A paid page is never charged again: `SIGN_AND_PAY` is refused, auto-pay is skipped, and an SDK that re-mounts gets the earlier result. A reload is a new document and can be charged again. The content script sends `PAGE_LEFT` when the reader navigates away or the page removes its signal.
+
+A settlement that times out may still go through, so the extension neither retries it on another network nor offers an optimistic payment again.
 
 When `optimistic` is `true` (default for Tier 1 & 2), the `SIGN_AND_PAY` handler returns an optimistic response immediately after signing and dispatching settlement to the background. The page receives content access before on-chain confirmation. Background settlement then sends `PAYMENT_CONFIRMED` or `PAYMENT_SETTLE_FAILED` via the content script bridge.
 
@@ -313,7 +318,7 @@ sequenceDiagram
 
     SDK->>CS: window.postMessage<br/>PAPERWALL_PAYMENT_REQUIRED
     CS->>SW: chrome.runtime.sendMessage<br/>PAGE_HAS_PAPERWALL
-    SW->>SW: stores in activePages Map<br/>sets badge
+    SW->>SW: stores page state in session storage<br/>sets badge
 
     Note over SDK,Fac: ... user opens popup,<br/>clicks "Approve" ...
 
@@ -534,7 +539,7 @@ sequenceDiagram
     SDK->>SDK: 1. emit <meta><br/>x402-payment-required
     CS->>CS: 2. scanForPaperwall()<br/>or MutationObserver
     CS->>SW: 3. sendMessage<br/>PAGE_HAS_PAPERWALL
-    SW->>SW: 4. Store in<br/>activePages map
+    SW->>SW: 4. Store page state in<br/>session storage
     SW->>SW: 5. Set badge "$"
 
     Note over SW: ... user clicks Paperwall icon ...

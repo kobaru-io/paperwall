@@ -203,11 +203,14 @@ export function renderPaymentPrompt(
           }
         }
 
+        // Optimistic payments unlock the page first and have no hash yet
         const txHash = (response.transaction as string) ?? '';
-        const truncatedHash = txHash
-          ? `${txHash.slice(0, 10)}...${txHash.slice(-6)}`
-          : 'confirmed';
-        showStatus(`Payment successful: ${truncatedHash}`, false);
+        showStatus(
+          txHash
+            ? `Payment successful: ${txHash.slice(0, 10)}...${txHash.slice(-6)}`
+            : 'Payment sent. The page is unlocked.',
+          false,
+        );
 
         setTimeout(() => onComplete(), 2000);
       } else {

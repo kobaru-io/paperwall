@@ -152,6 +152,15 @@ describe('detector', () => {
     });
   });
 
+  it('reads the request ID when the SDK sends one', () => {
+    const meta = createMetaTag(buildValidBase64(), { 'data-request-id': 'sdk-1' });
+    document.head.appendChild(meta);
+    expect(scanForPaperwall()?.requestId).toBe('sdk-1');
+
+    meta.removeAttribute('data-request-id');
+    expect(scanForPaperwall()?.requestId).toBeUndefined();
+  });
+
   describe('observeForPaperwall', () => {
     it('fires callback when meta tag is added dynamically', async () => {
       const callback = vi.fn();

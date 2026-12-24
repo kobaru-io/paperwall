@@ -12,6 +12,7 @@ import {
   type SupportedResponse,
   type PaymentRequirements,
   type PaymentPayload,
+  type SettleResponse,
 } from './facilitator.js';
 import { initializePaymentClient, createSignedPayload } from './payment-client.js';
 import {
@@ -22,6 +23,16 @@ import {
   setHistoryRecordingEnabled,
   updatePaymentStatus,
 } from './history.js';
+import {
+  announceActivePage,
+  currentRequestId,
+  deactivatePage,
+  getActivePage,
+  removeActivePage,
+  updateActivePage,
+  type ActivePageState,
+  type PageReceipt,
+} from './page-state.js';
 import { getAddress } from 'viem';
 import { formatUsdcFromString } from '../shared/format.js';
 import { getExpectedAsset, getAllNetworks } from '../shared/constants.js';
@@ -55,31 +66,6 @@ interface WalletData {
   keyIv: string;
 }
 
-interface ActivePageState {
-  origin: string;
-  url: string;
-  facilitatorUrl: string;
-  price: string;
-  network: string;
-  mode: string;
-  siteKey?: string;
-  autoPayReason?: string;
-  signal: {
-    x402Version: number;
-    resource: { url: string; mimeType?: string };
-    accepts: Array<{
-      scheme: string;
-      network: string;
-      amount: string;
-      asset: string;
-      payTo: string;
-      maxTimeoutSeconds?: number;
-      extra?: Record<string, unknown>;
-    }>;
-  };
-  optimistic: boolean;
-}
-
 type MessageResponse = Record<string, unknown>;
 type SendResponse = (response: MessageResponse) => void;
 
@@ -92,9 +78,7 @@ const BADGE_COLORS = {
   error: '#e74c3c',
 } as const;
 
-// ── Active Page Map ─────────────────────────────────────────────────
-
-const activePages = new Map<number, ActivePageState>();
+// ── In-Progress Payments ────────────────────────────────────────────
 
 // Track in-progress payments per tab to prevent concurrent payments
 const paymentsInProgress = new Set<number>();
@@ -353,7 +337,14 @@ async function handlePageHasPaperwall(
     }
   }
 
-  const state: ActivePageState = {
+  const requestId = readId(message['requestId']);
+  const announced: ActivePageState = {
+    pageId: readId(message['pageId']) ?? crypto.randomUUID(),
+    requestId,
+    active: true,
+    // The content script remembers a payment when the reader comes back to a
+    // page the browser kept in memory, after another page took over the tab.
+    paid: message['paid'] === true,
     origin,
     url,
     facilitatorUrl,
@@ -365,19 +356,29 @@ async function handlePageHasPaperwall(
     optimistic: (message['optimistic'] as string) !== 'false',
   };
 
-  console.log(`[paperwall ${ts()}] Page detected:`, { origin, price, mode: state.mode, optimistic: state.optimistic });
+  console.log(`[paperwall ${ts()}] Page detected:`, { origin, price, mode: announced.mode, optimistic: announced.optimistic });
+
+  const { page: state, previous } = await announceActivePage(tabId, announced);
+
+  // ── Already paid: never charge the same page twice ──────────────
+  if (state.paid) {
+    setBadge(tabId, '\u2713', BADGE_COLORS.success);
+    // A re-mounted SDK waits for a new request ID, so tell it about the payment
+    if (previous && requestId && requestId !== previous.requestId) {
+      await sendPaidResult(tabId, state, requestId);
+    }
+    return { success: true, alreadyPaid: true };
+  }
 
   // ── Auto-pay decision (atomic check+deduct to prevent TOCTOU race) ──
   const decision = await checkAndDeduct(origin, price);
 
   if (decision.action === 'block') {
     // Blocked site: suppress all signals — no badge, no storage
+    await removeActivePage(tabId);
     console.log(`[paperwall ${ts()}] Site blocked:`, { origin, reason: decision.reason });
     return { success: true, blocked: true };
   }
-
-  // Store page state for all non-blocked actions
-  activePages.set(tabId, state);
 
   if (decision.action === 'auto-pay') {
     // Auto-pay: trigger payment internally (budget already deducted atomically)
@@ -394,18 +395,8 @@ async function handlePageHasPaperwall(
     try {
       const payResult = await handleSignAndPay({ type: 'SIGN_AND_PAY', tabId });
       if (payResult.success) {
-        // Budget already deducted atomically by checkAndDeduct
-
-        // Send optimistic signal to content script
-        try {
-          await chrome.tabs.sendMessage(tabId, {
-            type: 'PAYMENT_OPTIMISTIC',
-            requestId: payResult['requestId'] as string,
-            amount: price,
-            url: state.url,
-          });
-        } catch { /* tab may be closed */ }
-
+        // Budget already deducted atomically by checkAndDeduct.
+        // handleSignAndPay already told the content script.
         return { success: true, autoPaid: true };
       }
 
@@ -428,8 +419,7 @@ async function handlePageHasPaperwall(
 
   // For prompt actions, store the reason for popup context
   if (decision.reason) {
-    state.autoPayReason = decision.reason;
-    activePages.set(tabId, state);
+    await updateActivePage(tabId, state, { autoPayReason: decision.reason });
   }
 
   // ── Affordability check for badge color ────────────────────────
@@ -459,8 +449,7 @@ async function handlePageHasPaperwall(
           return { success: true };
         }
         // Update page state with selected network
-        state.network = resolved.network;
-        activePages.set(tabId, state);
+        await updateActivePage(tabId, state, { network: resolved.network });
       } catch {
         // Fall through to default purple badge
       }
@@ -473,20 +462,33 @@ async function handlePageHasPaperwall(
   return { success: true };
 }
 
+async function handlePageLeft(
+  message: Record<string, unknown>,
+  sender: chrome.runtime.MessageSender,
+): Promise<MessageResponse> {
+  const tabId = sender.tab?.id;
+  const pageId = readId(message['pageId']);
+  if (!tabId || !pageId) {
+    return { success: false, error: 'Missing required fields' };
+  }
+  await deactivatePage(tabId, pageId);
+  return { success: true };
+}
+
 async function handleGetPageState(
   message: Record<string, unknown>,
 ): Promise<MessageResponse> {
   const tabId = (message['tabId'] as number | undefined) ?? 0;
-  const pageState = activePages.get(tabId);
+  const pageState = await getActivePage(tabId);
 
-  if (!pageState) {
+  if (!pageState?.active) {
     return { success: true, detected: false };
   }
 
   // Check if user can afford this page
   let canAfford: boolean | undefined;
   const sessionData = await chrome.storage.session.get('privateKey');
-  if (sessionData['privateKey']) {
+  if (sessionData['privateKey'] && !pageState.paid) {
     const localData = await chrome.storage.local.get('wallet');
     const wallet = localData['wallet'] as WalletData | undefined;
     if (wallet) {
@@ -502,6 +504,7 @@ async function handleGetPageState(
   return {
     success: true,
     detected: true,
+    paid: pageState.paid,
     canAfford,
     origin: pageState.origin,
     url: pageState.url,
@@ -528,11 +531,22 @@ async function handleSignAndPay(
   paymentsInProgress.add(tabId);
   let optimisticReturned = false;
 
-  const pageState = activePages.get(tabId);
+  let pageState: ActivePageState | undefined;
+  try {
+    pageState = await getActivePage(tabId);
+  } catch (err) {
+    paymentsInProgress.delete(tabId);
+    throw err;
+  }
 
-  if (!pageState) {
+  if (!pageState?.active) {
     paymentsInProgress.delete(tabId);
     return { success: false, error: 'No Paperwall page detected for this tab' };
+  }
+
+  if (pageState.paid) {
+    paymentsInProgress.delete(tabId);
+    return { success: false, error: 'This page is already paid' };
   }
 
   // 1. Check wallet is unlocked
@@ -606,7 +620,7 @@ async function handleSignAndPay(
 
     for (const resolved of viableNetworks) {
       const attemptResult = await attemptPaymentOnNetwork(
-        tabId, pageState, wallet, privateKey, resolved, requestId, message, optimisticReturned,
+        tabId, pageState, wallet, privateKey, resolved, requestId, optimisticReturned,
       );
 
       if (attemptResult.success) {
@@ -635,7 +649,7 @@ async function handleSignAndPay(
     try {
       await chrome.tabs.sendMessage(tabId, {
         type: 'PAYMENT_COMPLETE',
-        requestId: message['requestId'] as string,
+        requestId: pageState.requestId,
         success: false,
         error: errorMessage,
       });
@@ -687,7 +701,6 @@ async function attemptPaymentOnNetwork(
   privateKey: string,
   resolved: ResolvedPaymentOption,
   requestId: string,
-  message: Record<string, unknown>,
   _optimisticAlreadyReturned: boolean,
 ): Promise<{ success: boolean; response: MessageResponse; optimisticReturned?: boolean }> {
   // Find the matching signal offer for maxTimeoutSeconds and extra fields
@@ -781,11 +794,13 @@ async function attemptPaymentOnNetwork(
     // -- Optimistic flow: notify immediately, settle in background --
     console.log(`[paperwall ${ts()}] Optimistic flow: unlocking content immediately, settling in background`);
 
+    await updateActivePage(tabId, pageState, { paid: true });
+
     // Send PAYMENT_OPTIMISTIC to content script
     try {
       await chrome.tabs.sendMessage(tabId, {
         type: 'PAYMENT_OPTIMISTIC',
-        requestId,
+        requestId: await currentRequestId(tabId, pageState, requestId),
         amount: offer.amount,
         url: pageState.url,
       });
@@ -815,6 +830,7 @@ async function attemptPaymentOnNetwork(
     const pending = (sessionData2['pendingPayments'] as Record<string, unknown> | undefined) ?? {};
     pending[requestId] = {
       requestId,
+      pageRequestId: pageState.requestId,
       tabId,
       url: pageState.url,
       facilitatorUrl: pageState.facilitatorUrl,
@@ -825,8 +841,7 @@ async function attemptPaymentOnNetwork(
 
     // Settle in background (don't await before returning)
     settleInBackground(
-      tabId, requestId, wallet.address, offer,
-      pageState.facilitatorUrl, pageState.siteKey,
+      tabId, requestId, wallet.address, offer, pageState,
       paymentPayload, paymentRequirements,
     );
 
@@ -840,17 +855,43 @@ async function attemptPaymentOnNetwork(
   // -- Non-optimistic flow --
   console.log(`[paperwall ${ts()}] Non-optimistic flow: waiting for settlement before unlocking`);
 
+  let settleResult: SettleResponse;
   try {
-    const settleResult = await settle(
+    settleResult = await settle(
       pageState.facilitatorUrl,
       pageState.siteKey,
       paymentPayload,
       paymentRequirements,
     );
+  } catch (settleErr) {
+    // A timed-out request may still settle: paying on another network could
+    // charge the reader twice, so stop here instead of returning a failure
+    // that makes the caller try the next network.
+    if (isTimeout(settleErr)) {
+      throw new Error(
+        'The payment service did not answer in time. The payment may still go through, so check your balance before paying again.',
+      );
+    }
+    // Settlement failed on this network — allow retry on next
+    const errorMessage = settleErr instanceof Error ? settleErr.message : 'Settlement failed';
+    return { success: false, response: { success: false, error: errorMessage } };
+  }
 
-    console.log(`[paperwall ${ts()}] Settlement confirmed:`, { requestId, txHash: settleResult.transaction });
+  // The reader was charged. From here on nothing may report a failed payment
+  // to the caller, which would charge again on the next network.
+  console.log(`[paperwall ${ts()}] Settlement confirmed:`, { requestId, txHash: settleResult.transaction });
 
-    // Save payment record
+  const receipt: PageReceipt = {
+    txHash: settleResult.transaction,
+    network: settleResult.network,
+    amount: offer.amount,
+    from: wallet.address,
+    to: offer.payTo,
+    payer: settleResult.payer,
+  };
+
+  try {
+    await updateActivePage(tabId, pageState, { paid: true, receipt });
     await addPayment({
       requestId,
       origin: pageState.origin,
@@ -865,44 +906,36 @@ async function attemptPaymentOnNetwork(
       status: 'confirmed',
       timestamp: Date.now(),
     });
+  } catch (err) {
+    console.error(`[paperwall ${ts()}] Could not save a settled payment:`, err);
+  }
 
-    // Update badge to green
-    setBadge(tabId, '\u2713', BADGE_COLORS.success);
+  // Update badge to green
+  setBadge(tabId, '\u2713', BADGE_COLORS.success);
 
-    const result = {
+  // Send payment result to content script
+  try {
+    await chrome.tabs.sendMessage(tabId, {
+      type: 'PAYMENT_COMPLETE',
+      requestId: await currentRequestId(tabId, pageState, requestId),
+      success: true,
+      receipt,
+    });
+  } catch (err) {
+    // Tab may have been closed, ignore error
+    console.warn('Failed to notify content script:', err);
+  }
+
+  return {
+    success: true,
+    response: {
       success: true,
       transaction: settleResult.transaction,
       network: settleResult.network,
       payer: settleResult.payer,
-      receipt: {
-        txHash: settleResult.transaction,
-        network: settleResult.network,
-        amount: offer.amount,
-        from: wallet.address,
-        to: offer.payTo,
-        payer: settleResult.payer,
-      },
-    };
-
-    // Send payment result to content script
-    try {
-      await chrome.tabs.sendMessage(tabId, {
-        type: 'PAYMENT_COMPLETE',
-        requestId,
-        success: true,
-        receipt: result.receipt,
-      });
-    } catch (err) {
-      // Tab may have been closed, ignore error
-      console.warn('Failed to notify content script:', err);
-    }
-
-    return { success: true, response: result };
-  } catch (settleErr) {
-    // Settlement failed on this network — allow retry on next
-    const errorMessage = settleErr instanceof Error ? settleErr.message : 'Settlement failed';
-    return { success: false, response: { success: false, error: errorMessage } };
-  }
+      receipt,
+    },
+  };
 }
 
 // ── Background Settlement ───────────────────────────────────────────
@@ -912,14 +945,13 @@ async function settleInBackground(
   requestId: string,
   walletAddress: string,
   offer: { amount: string; network: string; asset: string; payTo: string },
-  facilitatorUrl: string,
-  siteKey: string | undefined,
+  page: ActivePageState,
   paymentPayload: PaymentPayload,
   paymentRequirements: PaymentRequirements,
 ): Promise<void> {
   console.log(`[paperwall ${ts()}] Background settlement started for request:`, requestId);
   try {
-    const settleResult = await settle(facilitatorUrl, siteKey, paymentPayload, paymentRequirements);
+    const settleResult = await settle(page.facilitatorUrl, page.siteKey, paymentPayload, paymentRequirements);
     console.log(`[paperwall ${ts()}] Settlement confirmed:`, { requestId, txHash: settleResult.transaction });
 
     // Update history to confirmed
@@ -928,20 +960,23 @@ async function settleInBackground(
       settledAt: Date.now(),
     });
 
+    const receipt: PageReceipt = {
+      txHash: settleResult.transaction,
+      network: settleResult.network,
+      amount: offer.amount,
+      from: walletAddress,
+      to: offer.payTo,
+      payer: settleResult.payer,
+    };
+    await updateActivePage(tabId, page, { receipt });
+
     // Notify content script
     try {
       await chrome.tabs.sendMessage(tabId, {
         type: 'PAYMENT_CONFIRMED',
-        requestId,
+        requestId: await currentRequestId(tabId, page, requestId),
         success: true,
-        receipt: {
-          txHash: settleResult.transaction,
-          network: settleResult.network,
-          amount: offer.amount,
-          from: walletAddress,
-          to: offer.payTo,
-          payer: settleResult.payer,
-        },
+        receipt,
       });
     } catch { /* tab may be closed */ }
 
@@ -954,11 +989,17 @@ async function settleInBackground(
     // Update history to failed
     await updatePaymentStatus(requestId, 'failed', { error: errorMessage });
 
+    // Let the reader pay again, unless the request timed out: the facilitator
+    // may still settle it, and a second payment would charge twice.
+    if (!isTimeout(err)) {
+      await updateActivePage(tabId, page, { paid: false });
+    }
+
     // Notify content script
     try {
       await chrome.tabs.sendMessage(tabId, {
         type: 'PAYMENT_SETTLE_FAILED',
-        requestId,
+        requestId: await currentRequestId(tabId, page, requestId),
         success: false,
         error: errorMessage,
       });
@@ -999,7 +1040,7 @@ export async function recoverPendingPayments(): Promise<void> {
     try {
       await chrome.tabs.sendMessage(tabId, {
         type: 'PAYMENT_SETTLE_FAILED',
-        requestId,
+        requestId: payment['pageRequestId'] ?? requestId,
         success: false,
         error: errorMsg,
       });
@@ -1043,6 +1084,35 @@ async function handleClearHistory(): Promise<MessageResponse> {
 }
 
 // ── Helpers ─────────────────────────────────────────────────────────
+
+/** True when the request was aborted by the facilitator timeout. */
+function isTimeout(err: unknown): boolean {
+  return err instanceof Error && err.name === 'AbortError';
+}
+
+const MAX_ID_LENGTH = 128;
+
+/** Reads an ID sent by a page, which may be missing or malformed. */
+function readId(value: unknown): string | undefined {
+  return typeof value === 'string' && value.length > 0 && value.length <= MAX_ID_LENGTH
+    ? value
+    : undefined;
+}
+
+async function sendPaidResult(
+  tabId: number,
+  page: ActivePageState,
+  requestId: string,
+): Promise<void> {
+  try {
+    await chrome.tabs.sendMessage(
+      tabId,
+      page.receipt
+        ? { type: 'PAYMENT_CONFIRMED', requestId, success: true, receipt: page.receipt }
+        : { type: 'PAYMENT_OPTIMISTIC', requestId, amount: page.price, url: page.url },
+    );
+  } catch { /* tab may be closed */ }
+}
 
 function setBadge(tabId: number, text: string, color: string): void {
   try {
@@ -1207,6 +1277,8 @@ export function handleMessage(
         return handleGetBalancesAllNetworks();
       case 'PAGE_HAS_PAPERWALL':
         return handlePageHasPaperwall(message, sender);
+      case 'PAGE_LEFT':
+        return handlePageLeft(message, sender);
       case 'GET_PAGE_STATE':
         return handleGetPageState(message);
       case 'SIGN_AND_PAY': {
@@ -1352,7 +1424,6 @@ export async function _resetBruteForceStateForTest(): Promise<void> {
 /** @internal Reset per-tab module state. Use only in tests. */
 export function _resetPageStateForTest(): void {
   if (process.env.NODE_ENV !== 'test') return;
-  activePages.clear();
   paymentsInProgress.clear();
 }
 
@@ -1363,7 +1434,7 @@ export function registerMessageRouter(): void {
 
   // Clean up active pages when tabs are closed
   chrome.tabs.onRemoved.addListener((tabId: number) => {
-    activePages.delete(tabId);
+    removeActivePage(tabId).catch(console.warn);
   });
 
   // Recover any pending optimistic payments from previous SW lifecycle
