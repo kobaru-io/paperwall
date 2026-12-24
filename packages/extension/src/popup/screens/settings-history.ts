@@ -166,7 +166,10 @@ function renderClearHistoryConfirm(
   cancelBtn.type = 'button';
   cancelBtn.className = 'btn btn-secondary';
   cancelBtn.textContent = 'Cancel';
-  cancelBtn.addEventListener('click', () => { flowContainer.innerHTML = ''; });
+  cancelBtn.addEventListener('click', () => {
+    flowContainer.innerHTML = '';
+    clearBtn.focus();
+  });
 
   function setBusy(busy: boolean): void {
     confirmBtn.disabled = busy;
@@ -201,8 +204,14 @@ function renderClearHistoryConfirm(
     if (hadFocus) confirmBtn.focus();
   });
 
-  panel.append(icon, title, text, errorEl, confirmBtn, cancelBtn);
+  const actions = document.createElement('div');
+  actions.className = 'settings-history-confirm-actions';
+  actions.append(confirmBtn, cancelBtn);
+
+  panel.append(icon, title, text, errorEl, actions);
   flowContainer.appendChild(panel);
+  // The panel opens below the popup's visible area; focusing the safe choice scrolls to it
+  cancelBtn.focus();
 }
 
 function renderClearHistoryDone(flowContainer: HTMLElement): void {

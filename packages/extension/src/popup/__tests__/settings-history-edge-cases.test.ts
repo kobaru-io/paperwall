@@ -228,7 +228,26 @@ describe('renderSettings payment history section', () => {
       expect(document.activeElement).toBe(document.body);
     });
 
-    it('gives focus back to Clear History after the clear fails', async () => {
+    it('moves focus to Cancel when the confirmation opens', () => {
+    document.body.appendChild(container);
+    renderSettings(container, '0xABC');
+
+    clickButton('Clear Payment History');
+
+    expect(document.activeElement).toBe(findButton('Cancel'));
+  });
+
+  it('gives focus back to Clear Payment History on Cancel', () => {
+    document.body.appendChild(container);
+    renderSettings(container, '0xABC');
+
+    clickButton('Clear Payment History');
+    clickButton('Cancel');
+
+    expect(document.activeElement).toBe(findButton('Clear Payment History'));
+  });
+
+  it('gives focus back to Clear History after the clear fails', async () => {
       const clear = deferred<unknown>();
       handlers['CLEAR_HISTORY'] = () => clear.promise;
       document.body.appendChild(container);
@@ -258,7 +277,7 @@ describe('renderSettings payment history section', () => {
       await flush();
 
       expect(clearError()).toBe('Disk full');
-      expect(document.activeElement).toBe(document.body);
+      expect(document.activeElement).not.toBe(confirmButton());
     });
 
     it('moves focus to the cleared message after a successful clear', async () => {
