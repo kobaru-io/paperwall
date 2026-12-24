@@ -115,6 +115,7 @@ describe('Firefox Android Compatibility', () => {
       const response = await sendFromContentScript(
         {
           type: 'PAGE_HAS_PAPERWALL',
+        pageId: 'doc-1',
           origin: 'https://example.com',
           url: 'https://example.com/article',
           facilitatorUrl: 'https://gateway.kobaru.io',
@@ -157,6 +158,7 @@ describe('Firefox Android Compatibility', () => {
       const response = await sendFromContentScript(
         {
           type: 'PAGE_HAS_PAPERWALL',
+        pageId: 'doc-1',
           origin: 'https://example.com',
           url: 'https://example.com/article',
           facilitatorUrl: 'https://gateway.kobaru.io',
@@ -202,6 +204,7 @@ describe('Firefox Android Compatibility', () => {
       const response = await sendFromContentScript(
         {
           type: 'PAGE_HAS_PAPERWALL',
+        pageId: 'doc-1',
           origin: 'https://example.com',
           url: 'https://example.com/article',
           facilitatorUrl: 'https://gateway.kobaru.io',

@@ -589,7 +589,7 @@ All packages use **Vitest**. Tests are co-located with source files (agent) or i
 - `signal.test.ts` -- Meta tag emission and removal
 - `badge.test.ts` -- Badge DOM insertion and removal
 
-**Extension tests** -- 579 tests across 36 files:
+**Extension tests** -- 683 tests across 39 files:
 
 Background tests (`packages/extension/__tests__/`):
 - `message-router.test.ts` -- All message types, auth checks, error paths
@@ -601,6 +601,9 @@ Background tests (`packages/extension/__tests__/`):
 - `bridge.test.ts` -- Content script bridge behavior
 - `detector.test.ts` -- Meta tag scanning and observation
 - `history.test.ts` -- Payment history storage (10 tests). Covers adding, paging, status updates and the 1000-record cap
+- `page-state.test.ts` -- Page state and payment records in session storage
+- `repeat-payment.test.ts` -- Never charging a page twice: repeated announcements, unclear answers, storage failures, changed prices and shared budgets
+- `content-page-lifecycle.test.ts` -- Page ID, leaving and restoring a page, and dropping results that belong to another page
 - `history-writes.test.ts` -- Payment history write queue (18 tests). Covers concurrent writes, `clearHistory` racing pending writes, status updates on cleared records, and the history recording setting
 - `x402-compliance.test.ts` -- x402 protocol compliance
 

@@ -31,6 +31,8 @@ export interface DetectedPage {
   mode: string;
   /** Optional site key from data-site-key attribute. */
   siteKey?: string;
+  /** ID the publisher SDK listens for in payment results. */
+  requestId?: string;
   /** Whether optimistic delivery is enabled (defaults to 'true'). */
   optimistic: string;
 }
@@ -53,19 +55,27 @@ export function scanForPaperwall(): DetectedPage | null {
 
 /**
  * Observes the document `<head>` for dynamically added Paperwall meta tags.
- * Calls `callback` with the parsed DetectedPage when one appears.
+ * Calls `callback` with the parsed DetectedPage when one appears, and
+ * `onRemoved` when the page takes its last Paperwall tag away.
  * Returns a disconnect function to stop observing.
  */
 export function observeForPaperwall(
   callback: (detected: DetectedPage) => void,
+  onRemoved?: () => void,
 ): () => void {
   const observer = new MutationObserver((mutations) => {
+    const removed = mutations.some((mutation) =>
+      [...mutation.removedNodes].some(isPaperwallTag),
+    );
+    // The SDK replaces its tag by removing and adding it, so look at the result
+    if (removed && !document.querySelector(`meta[name="${META_NAME}"]`)) {
+      onRemoved?.();
+      return;
+    }
+
     for (const mutation of mutations) {
       for (const node of mutation.addedNodes) {
-        if (
-          node instanceof HTMLMetaElement &&
-          node.name === META_NAME
-        ) {
+        if (isPaperwallTag(node)) {
           const detected = parseMetaTag(node);
           if (detected) {
             callback(detected);
@@ -82,6 +92,10 @@ export function observeForPaperwall(
 
 // ── Internal ────────────────────────────────────────────────────────
 
+function isPaperwallTag(node: Node): node is HTMLMetaElement {
+  return node instanceof HTMLMetaElement && node.name === META_NAME;
+}
+
 function parseMetaTag(meta: HTMLMetaElement): DetectedPage | null {
   const content = meta.content;
   if (!content) {
@@ -90,15 +104,17 @@ function parseMetaTag(meta: HTMLMetaElement): DetectedPage | null {
 
   try {
     const json = atob(content);
-    const signal = JSON.parse(json) as DetectedPage['signal'];
+    const signal = JSON.parse(json) as DetectedPage['signal'] | null;
+    if (!Array.isArray(signal?.accepts)) return null;
 
     const facilitatorUrl =
       meta.getAttribute('data-facilitator-url') ?? '';
     const mode = meta.getAttribute('data-mode') ?? 'client';
     const siteKey = meta.getAttribute('data-site-key') ?? undefined;
+    const requestId = meta.getAttribute('data-request-id') ?? undefined;
     const optimistic = meta.getAttribute('data-optimistic') ?? 'true';
 
-    return { signal, facilitatorUrl, mode, siteKey, optimistic };
+    return { signal, facilitatorUrl, mode, siteKey, requestId, optimistic };
   } catch {
     // Malformed base64 or invalid JSON
     return null;

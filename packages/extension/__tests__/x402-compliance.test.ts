@@ -64,13 +64,21 @@ import { addPayment } from '../src/background/history.js';
 
 // ── Helpers ──────────────────────────────────────────────────────────
 
+// Fills in what the popup sends back on approval: the page it showed
+async function withPage(message: Record<string, unknown>): Promise<Record<string, unknown>> {
+  if (message['type'] !== 'SIGN_AND_PAY') return { pageId: 'doc-1', ...message };
+  const { url = '', price = '', network = '' } =
+    (await chrome.storage.session.get('activePage:1'))['activePage:1'] as Record<string, string> ?? {};
+  return { pageId: 'doc-1', url, price, network, ...message };
+}
+
 function sendMessage(
   message: Record<string, unknown>,
   senderOverride?: Partial<chrome.runtime.MessageSender>,
 ): Promise<Record<string, unknown>> {
-  return new Promise((resolve) => {
+  return new Promise(async (resolve) => {
     handleMessage(
-      message,
+      await withPage(message),
       { tab: { id: 1 }, url: 'chrome-extension://test-extension-id/popup.html', ...senderOverride } as chrome.runtime.MessageSender,
       (response: unknown) => resolve(response as Record<string, unknown>),
     );

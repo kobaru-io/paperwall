@@ -1,10 +1,18 @@
 import { scanForPaperwall, observeForPaperwall } from './detector.js';
 import { initBridge, destroyBridge } from './bridge.js';
 import type { DetectedPage } from './detector.js';
+import { pageUrl } from '../shared/page-url.js';
 
 // ── Content Script Entry Point ───────────────────────────────────
 
+// Identifies this document to the service worker. A reload or a navigation runs
+// the script again and gets a new ID.
+// Plain HTTP pages have no randomUUID, and the script does nothing there.
+const pageId = window.location.protocol === 'https:' ? crypto.randomUUID() : '';
+
 let stopObserving: (() => void) | null = null;
+let lastDetected: DetectedPage | null = null;
+let announcedUrl: string | null = null;
 
 function handleDetection(detected: DetectedPage): void {
   if (window.location.protocol !== 'https:') return;
@@ -13,6 +21,9 @@ function handleDetection(detected: DetectedPage): void {
   const offer = detected.signal.accepts[0];
   if (!offer) return;
 
+  lastDetected = detected;
+  announcedUrl = pageUrl(window.location.href);
+
   const price = offer.amount;
   const network = offer.network;
 
@@ -20,6 +31,8 @@ function handleDetection(detected: DetectedPage): void {
   chrome.runtime.sendMessage(
     {
       type: 'PAGE_HAS_PAPERWALL',
+      pageId,
+      requestId: detected.requestId,
       facilitatorUrl: detected.facilitatorUrl,
       mode: detected.mode,
       siteKey: detected.siteKey,
@@ -41,19 +54,38 @@ function handleDetection(detected: DetectedPage): void {
           stopObserving();
           stopObserving = null;
         }
+        lastDetected = null;
         return;
       }
 
-      // If autoPaid, the service worker already handled payment and sent
-      // PAYMENT_OPTIMISTIC to unlock content. No further action needed.
+      // If autoPaid or alreadyPaid, the service worker also sent the result.
+      // No further action needed.
     },
   );
+}
+
+async function handleLeave(): Promise<void> {
+  if (!lastDetected) return;
+  try {
+    await chrome.runtime.sendMessage({ type: 'PAGE_LEFT', pageId });
+  } catch {
+    // The extension was reloaded or updated: there is no one left to tell
+  }
+}
+
+function handleReturn(event: PageTransitionEvent): void {
+  if (!event.persisted || !lastDetected) return;
+  try {
+    handleDetection(lastDetected);
+  } catch {
+    // Same as above
+  }
 }
 
 // Skip initialization entirely on non-HTTPS pages
 if (window.location.protocol === 'https:') {
   // Initialize bridge for SDK <-> SW messaging
-  initBridge();
+  initBridge(pageId, () => announcedUrl);
 
   // Scan immediately for existing meta tags
   const existing = scanForPaperwall();
@@ -61,8 +93,13 @@ if (window.location.protocol === 'https:') {
     handleDetection(existing);
   }
 
-  // Observe for dynamically added meta tags
-  stopObserving = observeForPaperwall((detected) => {
-    handleDetection(detected);
+  // Observe for dynamically added and removed meta tags
+  stopObserving = observeForPaperwall(handleDetection, () => {
+    void handleLeave();
+    lastDetected = null;
   });
+
+  window.addEventListener('pagehide', () => void handleLeave());
+  // Going back can restore this document from memory without running the script
+  window.addEventListener('pageshow', handleReturn);
 }

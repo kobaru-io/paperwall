@@ -228,4 +228,21 @@ describe('dashboard balance display', () => {
       }
     }
   });
+
+  it.each([
+    ['paid', 'You paid $0.01 for this page.'],
+    ['settling', 'Your payment of $0.01 for this page is being confirmed.'],
+  ])('describes a page whose payment is %s', async (payment, text) => {
+    sendMessageHandler = (msg) => {
+      if (msg['type'] === 'GET_PAGE_STATE') {
+        return { success: true, detected: true, payment, origin: 'https://example.com', price: '10000' };
+      }
+      return { success: false };
+    };
+
+    renderDashboard(container, '0x742d35Cc6634C0532925a3b844Bc9e7595f2bD18');
+    await flush();
+
+    expect(container.querySelector('.page-status')?.textContent).toBe(text);
+  });
 });

@@ -60,6 +60,22 @@ describe('renderPaymentPrompt', () => {
     vi.mocked(chrome.tabs.query).mockResolvedValue([{ id: 1 }] as chrome.tabs.Tab[]);
   });
 
+  it('warns when an earlier payment may still go through', () => {
+    renderPaymentPrompt(container, makePageState({ paymentUnknown: true }), onComplete);
+    expect(container.querySelector('.payment-alert')?.textContent).toContain('may still go through');
+  });
+
+  it('sends back what the reader saw when approving', async () => {
+    vi.mocked(chrome.runtime.sendMessage).mockResolvedValueOnce({ success: false, error: 'x' } as never);
+    renderPaymentPrompt(container, makePageState({ pageId: 'doc-1', url: 'https://example.com/a' }), onComplete);
+    Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('once'))?.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(chrome.runtime.sendMessage).toHaveBeenCalledWith({
+      type: 'SIGN_AND_PAY', tabId: 1, pageId: 'doc-1', url: 'https://example.com/a', price: '10000', network: 'eip155:324705682',
+    });
+  });
+
   describe('3-button rendering', () => {
     it('renders auto-approve, pay once, reject, and block buttons', () => {
       renderPaymentPrompt(container, makePageState(), onComplete);

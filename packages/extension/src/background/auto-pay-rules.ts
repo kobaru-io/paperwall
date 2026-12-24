@@ -2,7 +2,7 @@
 // Decision engine that evaluates whether a page should be auto-paid,
 // prompted, or blocked. Called from the service worker on page detection.
 
-import { getRules } from './auto-pay-storage';
+import { loadRules } from './auto-pay-storage';
 import { validatePaymentOrigin, normalizeOrigin } from '../shared/origin-security';
 
 // ── Types ────────────────────────────────────────────────────────
@@ -103,7 +103,7 @@ export async function checkAutoPayEligibility(
     return { action: 'prompt', reason: 'Invalid price value' };
   }
 
-  const rules = await getRules();
+  const rules = await loadRules();
 
   // Step 2: Denylist
   if (rules.denylist.includes(normalizedOrigin)) {

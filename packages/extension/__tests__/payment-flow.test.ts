@@ -73,13 +73,21 @@ import { _resetRateLimiterForTest } from '../src/background/auto-pay-rules.js';
 
 // ── Helpers ──────────────────────────────────────────────────────────
 
+// Fills in what the popup sends back on approval: the page it showed
+async function withPage(message: Record<string, unknown>): Promise<Record<string, unknown>> {
+  if (message['type'] !== 'SIGN_AND_PAY') return { pageId: 'doc-1', ...message };
+  const { url = '', price = '', network = '' } =
+    (await chrome.storage.session.get('activePage:1'))['activePage:1'] as Record<string, string> ?? {};
+  return { pageId: 'doc-1', url, price, network, ...message };
+}
+
 function sendMessage(message: Record<string, unknown>): Promise<Record<string, unknown>> {
   const sender = message.type === 'PAGE_HAS_PAPERWALL'
     ? { tab: { id: 1, url: message['url'] as string }, url: message['url'] as string }
     : { tab: { id: 1 }, url: 'chrome-extension://test-extension-id/popup.html' };
-  return new Promise((resolve) => {
+  return new Promise(async (resolve) => {
     handleMessage(
-      message,
+      await withPage(message),
       sender as chrome.runtime.MessageSender,
       (response: unknown) => resolve(response as Record<string, unknown>),
     );
@@ -184,7 +192,7 @@ describe('payment-flow', () => {
     ): Promise<Record<string, unknown>> {
       return new Promise((resolve) => {
         handleMessage(
-          message,
+          { pageId: 'doc-1', ...message },
           sender as chrome.runtime.MessageSender,
           (response: unknown) => resolve(response as Record<string, unknown>),
         );
@@ -1377,10 +1385,7 @@ describe('payment-flow', () => {
       });
 
       // GET_PAGE_STATE should return the selected network (Base Sepolia, since SKALE was insufficient)
-      vi.mocked(fetchBalance).mockResolvedValueOnce({
-        raw: '100000', formatted: '0.10', network: 'eip155:84532',
-        asset: '0x036CbD53842c5426634e7929541eC2318f3dCF7e', fetchedAt: Date.now(),
-      });
+      vi.mocked(fetchBalances).mockResolvedValueOnce(mockBalancesMap('eip155:84532', '100000', '0.10'));
 
       const pageState = await sendMessage({ type: 'GET_PAGE_STATE', tabId: 1 });
       expect(pageState.success).toBe(true);

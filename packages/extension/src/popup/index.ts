@@ -81,7 +81,7 @@ async function showMainOrPayment(
     const tabId = tab?.id ?? 0;
     const pageState = await chrome.runtime.sendMessage({ type: 'GET_PAGE_STATE', tabId });
 
-    if (pageState.success && pageState.detected) {
+    if (pageState.success && pageState.detected && (!pageState.payment || pageState.payment === 'unknown')) {
       renderPaymentPrompt(
         app,
         {
@@ -90,6 +90,9 @@ async function showMainOrPayment(
           network: pageState.network as string,
           facilitatorUrl: pageState.facilitatorUrl as string,
           autoPayReason: pageState.autoPayReason as string | undefined,
+          paymentUnknown: pageState.payment === 'unknown',
+          pageId: pageState.pageId as string,
+          url: pageState.url as string,
         },
         () => {
           clearHistoryCache();

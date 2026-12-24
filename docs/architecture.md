@@ -209,6 +209,7 @@ Routes all extension message types to their handlers:
 | `SET_HISTORY_RECORDING` | Popup | `handleSetHistoryRecording` | Yes |
 | `CLEAR_HISTORY` | Popup | `handleClearHistory` | Yes |
 | `PAGE_HAS_PAPERWALL` | Content script | `handlePageHasPaperwall` | No |
+| `PAGE_LEFT` | Content script | `handlePageLeft` | No |
 | `GET_PAGE_STATE` | Popup | `handleGetPageState` | No |
 | `SIGN_AND_PAY` | Popup | `handleSignAndPay` | Yes |
 | `GET_AUTO_PAY_RULES` | Popup | `handleGetAutoPayRules` | Yes |
@@ -221,6 +222,14 @@ Routes all extension message types to their handlers:
 | `AUTO_PAY_REMOVE_DENYLIST` | Popup | `handleAutoPayRemoveDenylist` | Yes |
 | `AUTO_PAY_INIT_DEFAULTS` | Popup | `handleAutoPayInitDefaults` | Yes |
 | `DISMISS_EXPLAINER` | Popup | `handleDismissExplainer` | Yes |
+
+**Page state.** `page-state.ts` keeps the Paperwall page of each tab and what was paid for in `chrome.storage.session`, so both survive a service worker restart. The content script gives every loaded document a `pageId` and sends `PAGE_LEFT` when the reader navigates away or the page removes its signal.
+
+A payment belongs to one document and URL. While it is `settling` or `paid`, the page is never charged again: `SIGN_AND_PAY` is refused, auto-pay is skipped, and a page that announces itself again gets the earlier result. A reload is a new document and can be charged again.
+
+When the facilitator gives no clear answer (a timeout, a dropped connection, a 409 `settlement_pending`, a 5xx other than 503, or a service worker restart), the payment is `unknown`: it may still settle. The extension does not try another network, keeps the auto-pay budget deducted, never pays again by itself, and warns the reader before a manual retry.
+
+Only offers with the announced price can be paid, one per network. The popup shows the network that would be charged and sends back the page, price and network the reader approved. A payment approved on a testnet never falls back to a mainnet. On a page that takes both, auto-pay only uses testnets and leaves real money to the popup. If the page changed in the meantime, the payment is refused. Results carry the `pageId` and URL, and the content script drops the ones that belong to another page.
 
 When `optimistic` is `true` (default for Tier 1 & 2), the `SIGN_AND_PAY` handler returns an optimistic response immediately after signing and dispatching settlement to the background. The page receives content access before on-chain confirmation. Background settlement then sends `PAYMENT_CONFIRMED` or `PAYMENT_SETTLE_FAILED` via the content script bridge.
 
@@ -315,7 +324,7 @@ sequenceDiagram
 
     SDK->>CS: window.postMessage<br/>PAPERWALL_PAYMENT_REQUIRED
     CS->>SW: chrome.runtime.sendMessage<br/>PAGE_HAS_PAPERWALL
-    SW->>SW: stores in activePages Map<br/>sets badge
+    SW->>SW: stores page state in session storage<br/>sets badge
 
     Note over SDK,Fac: ... user opens popup,<br/>clicks "Approve" ...
 
@@ -536,7 +545,7 @@ sequenceDiagram
     SDK->>SDK: 1. emit <meta><br/>x402-payment-required
     CS->>CS: 2. scanForPaperwall()<br/>or MutationObserver
     CS->>SW: 3. sendMessage<br/>PAGE_HAS_PAPERWALL
-    SW->>SW: 4. Store in<br/>activePages map
+    SW->>SW: 4. Store page state in<br/>session storage
     SW->>SW: 5. Set badge "$"
 
     Note over SW: ... user clicks Paperwall icon ...
@@ -825,7 +834,8 @@ Response (x402 `SettleResponse`):
 | Decrypted private key | `chrome.storage.session` | Service worker + popup only, cleared on browser close |
 | Payment history | `chrome.storage.local` | Persistent, max 1000 records; the reader can clear it from Settings |
 | History recording setting | `chrome.storage.local` (`historyRecordingEnabled`) | Persistent; absent means recording is on |
-| Active page state | In-memory `Map<tabId, state>` | Service worker only, cleared on restart |
+| Active page state | `chrome.storage.session` (`activePage:<tabId>`) | Survives a service worker restart, removed with the tab |
+| Payments per page | `chrome.storage.session` (`pagePayments:<tabId>:<pageId>`) | Survives a service worker restart, removed with the tab |
 | Payment-in-progress lock | In-memory `Set<tabId>` | Service worker only, prevents concurrent payments |
 | Pending optimistic payments | `chrome.storage.session` | Service worker only, recovered on SW restart via `recoverPendingPayments()` |
 | Unlock attempt counter | In-memory variables | Service worker only, reset on restart |

@@ -275,7 +275,9 @@ Daily budgets reset after 24 hours. Monthly budgets reset at the start of each c
 
 **Yes, auto-pay is safe.** Your spending is always capped by your daily, monthly, and per-site limits. Paperwall checks all limits before every auto-payment.
 
-If a payment fails after the budget was charged, Paperwall automatically refunds the amount back to your budget. Your actual wallet balance is not affected by failed payments -- only successful on-chain transactions move real money.
+If a payment is refused after the budget was charged, Paperwall refunds the amount back to your budget. Your wallet balance is not affected by failed payments -- only successful on-chain transactions move real money.
+
+Sometimes the payment service gives no clear answer, for example when the connection drops. The payment may still go through, so the amount stays counted in your budget and Paperwall does not pay that page again by itself. If you open the popup, it warns you to check your balance before paying again.
 
 ---
 

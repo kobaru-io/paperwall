@@ -13,6 +13,9 @@ import { isPrivateIP } from '../shared/origin-security.js';
 
 export type { PaymentPayload, PaymentRequirements, VerifyResponse, SettleResponse, SupportedResponse };
 
+/** Longest hash or error text kept from a facilitator. */
+const MAX_TEXT_LENGTH = 300;
+
 /** Request timeout in milliseconds. */
 const REQUEST_TIMEOUT_MS = 30_000;
 
@@ -52,13 +55,7 @@ export async function getSupported(
   const url = `${facilitatorUrl.replace(/\/$/, '')}/supported`;
   const headers = buildHeaders(siteKey);
 
-  const response = await fetchWithTimeout(url, {
-    method: 'GET',
-    headers,
-  });
-
-  await assertOk(response);
-  const data = (await response.json()) as SupportedResponse;
+  const data = await fetchWithTimeout(url, { method: 'GET', headers }, readJson<SupportedResponse>);
   supportedCache.set(cacheKey, { data, timestamp: Date.now() });
   return data;
 }
@@ -83,21 +80,28 @@ export async function verify(
   const url = `${facilitatorUrl.replace(/\/$/, '')}/verify`;
   const headers = buildHeaders(siteKey);
 
-  const response = await fetchWithTimeout(url, {
+  return fetchWithTimeout(url, {
     method: 'POST',
     headers: {
       ...headers,
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({ paymentPayload: payload, paymentRequirements: requirements }),
-  });
-
-  await assertOk(response);
-  return response.json() as Promise<VerifyResponse>;
+  }, readJson<VerifyResponse>);
 }
 
 /**
+ * Statuses that mean the facilitator refused before sending anything on-chain.
+ * Any other error may come after the broadcast: a 409 `settlement_pending`, a
+ * gateway timeout or a dropped connection, for example.
+ */
+const REFUSED_STATUSES: ReadonlySet<number> = new Set([400, 401, 402, 403, 404, 422, 429, 503]);
+
+/**
  * Settles a signed payment on-chain via the facilitator.
+ *
+ * Throws SettlementUnknownError when the payment may have gone through, and any
+ * other error only when the reader was not charged.
  */
 export async function settle(
   facilitatorUrl: string,
@@ -116,17 +120,43 @@ export async function settle(
   const url = `${facilitatorUrl.replace(/\/$/, '')}/settle`;
   const headers = buildHeaders(siteKey);
 
-  const response = await fetchWithTimeout(url, {
-    method: 'POST',
-    headers: {
-      ...headers,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ paymentPayload: payload, paymentRequirements: requirements }),
-  });
+  let status: number;
+  let result: Partial<SettleResponse> & { readonly error?: unknown };
+  try {
+    [status, result] = await fetchWithTimeout(
+      url,
+      {
+        method: 'POST',
+        headers: {
+          ...headers,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ paymentPayload: payload, paymentRequirements: requirements }),
+      },
+      async (response) => {
+        // A refusal is final even without a readable body
+        const body: unknown = await response.json().catch(() => null);
+        return [response.status, body !== null && typeof body === 'object' ? body : {}];
+      },
+    );
+  } catch (err) {
+    throw new SettlementUnknownError(err);
+  }
 
-  await assertOk(response);
-  return response.json() as Promise<SettleResponse>;
+  // A failure that names a transaction, or says it is pending, was broadcast
+  const broadcast = Boolean(result.transaction) || [result.errorReason, result.error].includes('settlement_pending');
+
+  if (status === 200 && result.success !== false && typeof result.transaction === 'string' && result.transaction) {
+    return { ...result, transaction: result.transaction.slice(0, MAX_TEXT_LENGTH) } as SettleResponse;
+  }
+  if (!broadcast && (REFUSED_STATUSES.has(status) || (status === 200 && result.success === false))) {
+    const reason = result.errorReason ?? result.error;
+    throw new FacilitatorError(
+      typeof reason === 'string' ? reason.slice(0, MAX_TEXT_LENGTH) : `Facilitator error: HTTP ${status}`,
+      'FACILITATOR_ERROR',
+    );
+  }
+  throw new SettlementUnknownError(new Error(`HTTP ${status}`));
 }
 
 // ── URL Validation ──────────────────────────────────────────────
@@ -167,10 +197,12 @@ function buildHeaders(
   return headers;
 }
 
-async function fetchWithTimeout(
+/** The timeout also covers `read`, because a response body can stall too. */
+async function fetchWithTimeout<T>(
   url: string,
   options: RequestInit,
-): Promise<Response> {
+  read: (response: Response) => Promise<T>,
+): Promise<T> {
   const controller = new AbortController();
   const timeoutId = setTimeout(
     () => controller.abort(),
@@ -178,13 +210,18 @@ async function fetchWithTimeout(
   );
 
   try {
-    return await fetch(url, {
+    return await read(await fetch(url, {
       ...options,
       signal: controller.signal,
-    });
+    }));
   } finally {
     clearTimeout(timeoutId);
   }
+}
+
+async function readJson<T>(response: Response): Promise<T> {
+  await assertOk(response);
+  return (await response.json()) as T;
 }
 
 async function assertOk(response: Response): Promise<void> {
@@ -216,6 +253,17 @@ async function assertOk(response: Response): Promise<void> {
   }
 
   throw new FacilitatorError(message, 'FACILITATOR_ERROR');
+}
+
+/** The payment may have gone through, although no confirmation arrived. */
+export class SettlementUnknownError extends Error {
+  constructor(cause: unknown) {
+    super(
+      'The payment service gave no clear answer. The payment may still go through, so check your balance before paying again.',
+      { cause },
+    );
+    this.name = 'SettlementUnknownError';
+  }
 }
 
 export class FacilitatorError extends Error {
