@@ -5,6 +5,8 @@
 // SW sends response → bridge posts PAPERWALL_PAYMENT_RESULT back to page
 // SDK posts PAPERWALL_PING → bridge immediately posts PAPERWALL_PONG (no SW)
 
+import { resolvePublisherKey } from '../shared/publisher-key.js';
+
 const PAPERWALL_PREFIX = 'PAPERWALL_';
 
 let windowListener: ((event: MessageEvent) => void) | null = null;
@@ -144,7 +146,8 @@ export function initBridge(pageId?: string, announcedUrl?: () => string | null):
         price: data.price,
         network: data.network,
         mode: data.mode,
-        siteKey: data.siteKey,
+        // `siteKey` is the deprecated name, the only one older SDKs send
+        publisherKey: resolvePublisherKey(data.publisherKey, data.siteKey),
         signal: data.signal, // FIX CRITICAL-2: Include signal field
         origin: window.location.origin,
         url: window.location.href,

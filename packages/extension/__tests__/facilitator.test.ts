@@ -79,7 +79,7 @@ describe('facilitator', () => {
       expect(result.kinds[0]!.scheme).toBe('exact');
     });
 
-    it('includes Bearer token when siteKey is provided', async () => {
+    it('includes Bearer token when publisherKey is provided', async () => {
       const fetchSpy = vi
         .spyOn(globalThis, 'fetch')
         .mockResolvedValueOnce(
@@ -99,7 +99,7 @@ describe('facilitator', () => {
       expect(headers['Authorization']).toBe('Bearer sk_test_abc123');
     });
 
-    it('omits Authorization header when no siteKey', async () => {
+    it('omits Authorization header when no publisherKey', async () => {
       const fetchSpy = vi
         .spyOn(globalThis, 'fetch')
         .mockResolvedValueOnce(
@@ -169,7 +169,7 @@ describe('facilitator', () => {
       vi.useRealTimers();
     });
 
-    it('never caches with a site key', async () => {
+    it('never caches with a publisher key', async () => {
       vi.spyOn(globalThis, 'fetch')
         .mockResolvedValueOnce(
           new Response(JSON.stringify({ kinds: [{ x402Version: 2, scheme: 'exact', network: 'eip155:a', extra: {} }], extensions: [], signers: {} }), {
@@ -371,7 +371,7 @@ describe('facilitator', () => {
       expect(result.transaction).toBe('0xabc123');
     });
 
-    it('includes Bearer token when siteKey is provided', async () => {
+    it('includes Bearer token when publisherKey is provided', async () => {
       const fetchSpy = vi
         .spyOn(globalThis, 'fetch')
         .mockResolvedValueOnce(

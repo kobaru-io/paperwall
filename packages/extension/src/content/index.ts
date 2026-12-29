@@ -35,7 +35,7 @@ function handleDetection(detected: DetectedPage): void {
       requestId: detected.requestId,
       facilitatorUrl: detected.facilitatorUrl,
       mode: detected.mode,
-      siteKey: detected.siteKey,
+      publisherKey: detected.publisherKey,
       optimistic: detected.optimistic,
       signal: detected.signal,
       price, // Include price at top level

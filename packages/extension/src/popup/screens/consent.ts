@@ -16,7 +16,7 @@ const DETAILS: ReadonlyArray<readonly [heading: string, items: readonly string[]
   ]],
   ['Sent when you open Paperwall or a page asks for payment', [
     'To the network servers: your wallet address, to read your balance',
-    'To the payment service, on some pages: the site key, to find out whom the page pays',
+    'To the payment service, on some pages: the publisher key, to find out whom the page pays',
   ]],
 ];
 

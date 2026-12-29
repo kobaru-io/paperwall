@@ -7,7 +7,7 @@ import { fetchWithPayment } from '../../payment-engine.js';
 export const PAGE_URL = 'https://example.com/article';
 export const FACILITATOR = 'https://gateway.kobaru.io';
 const PUBLISHER_URL = 'https://example.com/pay';
-export const SITE_KEY = 'kbr_pub_abc123';
+export const PUBLISHER_KEY = 'kbr_pub_abc123';
 
 export const SKALE = 'eip155:324705682';
 export const BASE = 'eip155:84532';
@@ -34,7 +34,7 @@ interface Offer {
 interface Backend {
   offers: readonly Offer[];
   mode: 'client' | 'server';
-  siteKey: string | undefined;
+  publisherKey: string | undefined;
   /** Wallet that /supported returns for each network, or null for a network without one. */
   wallets: Readonly<Record<string, unknown>>;
   /** Balance of the reader on each network. Undefined makes the RPC fail. */
@@ -73,7 +73,7 @@ function defaultBackend(): Backend {
   return {
     offers: [{ network: SKALE }],
     mode: 'client',
-    siteKey: SITE_KEY,
+    publisherKey: PUBLISHER_KEY,
     wallets: { [SKALE]: WALLET_A },
     balances: { [SKALE]: 5_000_000, [BASE]: 5_000_000 },
     supported: undefined,
@@ -93,7 +93,7 @@ function supportedResponse(wallets: Backend['wallets']): Response {
 }
 
 /** Registers the hooks that install the fake backend. Call it inside a `describe`. */
-export function useSiteKeyBackend(): FakeBackend {
+export function usePublisherKeyBackend(): FakeBackend {
   let tmpDir: string;
   let stderr = '';
   const requests: string[] = [];
@@ -101,7 +101,7 @@ export function useSiteKeyBackend(): FakeBackend {
   const backend = defaultBackend();
 
   beforeEach(() => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'paperwall-site-key-test-'));
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'paperwall-publisher-key-test-'));
     vi.stubEnv('HOME', tmpDir);
     vi.stubEnv('PAPERWALL_PRIVATE_KEY', TEST_PRIVATE_KEY);
     fs.mkdirSync(path.join(tmpDir, '.paperwall'));
@@ -149,7 +149,7 @@ export function useSiteKeyBackend(): FakeBackend {
       x402Version: 2,
       mode: backend.mode,
       facilitatorUrl: FACILITATOR,
-      siteKey: backend.siteKey,
+      publisherKey: backend.publisherKey,
       ...(backend.mode === 'server' ? { paymentUrl: PUBLISHER_URL } : {}),
       accepts: backend.offers.map((offer) => ({ scheme: 'exact', amount: '10000', ...offer })),
     };

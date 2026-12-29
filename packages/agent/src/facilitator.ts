@@ -2,7 +2,7 @@
  * Facilitator client for x402 payment settlement (client mode).
  *
  * In client mode, the agent calls the facilitator directly — the same role
- * that the browser extension plays. Uses the publisher's site key (kbr_pub_*)
+ * that the browser extension plays. Uses the publisher's key (kbr_pub_*)
  * for authentication.
  */
 
@@ -62,24 +62,24 @@ export interface SettleResult {
 }
 
 /**
- * Fetch the facilitator's /supported endpoint. Never cached: with a site key it
+ * Fetch the facilitator's /supported endpoint. Never cached: with a publisher key it
  * carries the publisher's wallets, which can change between two payments.
  *
  * @param facilitatorUrl - Base URL of the facilitator (e.g., "https://gateway.kobaru.io")
- * @param siteKey - Publisher site key (kbr_pub_*)
- * @throws PaymentNotAcceptedError if a request with a site key is refused
+ * @param publisherKey - Publisher key (kbr_pub_*)
+ * @throws PaymentNotAcceptedError if a request with a publisher key is refused
  * @throws Error on any other failure, or if the response has no `kinds` list
  */
 export async function fetchSupported(
   facilitatorUrl: string,
-  siteKey: string,
+  publisherKey: string,
 ): Promise<X402SupportedResponse> {
   assertAllowedUrl(facilitatorUrl, 'Facilitator URL');
   const url = `${facilitatorUrl}/supported`;
 
   const headers: Record<string, string> = {};
-  if (siteKey) {
-    headers['Authorization'] = `Bearer ${siteKey}`;
+  if (publisherKey) {
+    headers['Authorization'] = `Bearer ${publisherKey}`;
   }
 
   const response = await fetch(url, {
@@ -90,7 +90,7 @@ export async function fetchSupported(
   });
 
   if (!response.ok) {
-    if (siteKey && REFUSED_STATUSES.has(response.status)) {
+    if (publisherKey && REFUSED_STATUSES.has(response.status)) {
       throw new PaymentNotAcceptedError(refusalReason(response.status, await readBody(response)));
     }
     throw new Error(`Facilitator /supported failed: HTTP ${response.status}`);
@@ -128,18 +128,18 @@ export function readPayTo(supported: X402SupportedResponse, network: string): st
  * Get EIP-712 domain info from the facilitator's /supported endpoint.
  *
  * @param facilitatorUrl - Base URL of the facilitator (e.g., "https://gateway.kobaru.io")
- * @param siteKey - Publisher site key (kbr_pub_*)
+ * @param publisherKey - Publisher key (kbr_pub_*)
  * @param network - CAIP-2 network identifier to match
  * @param supported - Response already fetched for this payment, used instead of a new request
  * @returns EIP-712 domain info (name, version, verifyingContract)
  */
 export async function getSupported(
   facilitatorUrl: string,
-  siteKey: string,
+  publisherKey: string,
   network: string,
   supported?: X402SupportedResponse,
 ): Promise<EIP712DomainInfo> {
-  const data = supported ?? (await fetchSupported(facilitatorUrl, siteKey));
+  const data = supported ?? (await fetchSupported(facilitatorUrl, publisherKey));
   const matchingKind = findExactKind(data, network);
 
   if (!matchingKind) {
@@ -172,7 +172,7 @@ export async function getSupported(
  * Submit a signed payment to the facilitator's /settle endpoint.
  *
  * @param facilitatorUrl - Base URL of the facilitator
- * @param siteKey - Publisher site key (kbr_pub_*)
+ * @param publisherKey - Publisher key (kbr_pub_*)
  * @param paymentPayload - Signed payment payload (x402 v2 envelope)
  * @param paymentRequirements - The payment requirements for settlement
  * @returns Settlement result with txHash
@@ -181,7 +181,7 @@ export async function getSupported(
  */
 export async function settle(
   facilitatorUrl: string,
-  siteKey: string,
+  publisherKey: string,
   paymentPayload: X402PaymentPayload,
   paymentRequirements: X402PaymentRequirements,
 ): Promise<SettleResult> {
@@ -191,8 +191,8 @@ export async function settle(
   const settleHeaders: Record<string, string> = {
     'Content-Type': 'application/json',
   };
-  if (siteKey) {
-    settleHeaders['Authorization'] = `Bearer ${siteKey}`;
+  if (publisherKey) {
+    settleHeaders['Authorization'] = `Bearer ${publisherKey}`;
   }
 
   // Covers the body too
