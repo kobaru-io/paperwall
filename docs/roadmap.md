@@ -257,6 +257,8 @@ Every feature ships with:
 - No percentage cuts
 - No hidden costs
 
+This covers Paperwall itself: the protocol, SDK, extension, CLI and A2A server. The facilitator that processes payments is a separate service, chosen by the publisher, and may charge for processing.
+
 **Gasless for readers:**
 
 - Readers pay exactly the listed price

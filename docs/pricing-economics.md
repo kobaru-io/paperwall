@@ -315,6 +315,6 @@ Paperwall mitigates this with:
 - **AI agent demand** -- the Agent CLI and A2A server provide a second source of demand beyond human readers
 - **Low integration cost** -- a single script tag means publishers can add it speculatively
 
-### Potential Facilitator Fees
+### Facilitator Fees and Limits
 
-Paperwall currently charges zero fees (SKALE has ultra-low fees, Kobaru facilitator is free during testnet). In the future, the facilitator service may introduce a small fee to cover operating costs. Any such fee would be transparently disclosed and kept minimal to preserve the micropayment economics. The x402 protocol is facilitator-agnostic, so publishers could switch to alternative facilitators if pricing doesn't suit them.
+Paperwall itself charges no fees. The facilitator that processes your payments is a separate service: it pays the network fees and may set monthly limits or charge for processing. Check its terms before you set your prices, because a fixed fee per payment weighs more on a $0.01 article than on a $0.10 one. For Kobaru, the default facilitator, see [Plans and limits](https://docs.kobaru.io/concepts/plans-limits). To use another one, see [Choosing a facilitator](publisher-guide.md#choosing-a-facilitator).

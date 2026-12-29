@@ -142,6 +142,9 @@ A: Chrome and Chromium-based browsers (Edge, Brave, Arc), and Firefox. Safari su
 Q: How do I add Paperwall to my website?
 A: Add a single script tag to your HTML. It takes less than 60 seconds.
 
+Q: Can I use a facilitator other than Kobaru?
+A: Yes. The facilitator is the service that processes the payments, and each site chooses its own. Kobaru is the default. Another one works if it supports x402 v2 and meets Paperwall's requirements, which not all of them do yet. Our publisher guide on GitHub lists them. Each facilitator may have its own limits and fees. https://github.com/kobaru-io/paperwall/blob/main/docs/publisher-guide.md#choosing-a-facilitator
+
 ## Technical Overview
 - Protocol: x402 (HTTP native payments)
 - Blockchains: SKALE (ultra-low-fee EVM chain) and Base (low-fee L2)

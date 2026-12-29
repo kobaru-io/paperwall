@@ -118,7 +118,9 @@
     "q9": "¿Qué navegadores son compatibles?",
     "a9": "Actualmente Chrome y navegadores basados en Chromium (Edge, Brave, Arc). El soporte para Firefox y Safari está en nuestra hoja de ruta.",
     "q10": "¿Cómo agrego Paperwall a mi sitio web?",
-    "a10": "Agrega una sola etiqueta de script a tu HTML. Toma menos de 60 segundos. Revisa la sección 'Para Editores' arriba para más detalles."
+    "a10": "Agrega una sola etiqueta de script a tu HTML. Toma menos de 60 segundos. Revisa la sección 'Para Editores' arriba para más detalles.",
+    "q11": "¿Puedo usar un facilitador que no sea Kobaru?",
+    "a11": "Sí. El facilitador es el servicio que procesa los pagos, y cada sitio elige el suyo. Kobaru es el predeterminado. Otro funciona si es compatible con x402 v2 y cumple los requisitos de Paperwall, algo que no todos hacen todavía. Nuestra guía para editores en GitHub los enumera. Cada facilitador puede tener sus propios límites y tarifas."
   },
   "demo": {
     "title": "Prueba Paperwall",
