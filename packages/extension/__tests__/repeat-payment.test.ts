@@ -577,7 +577,7 @@ describe('repeat payments', () => {
   });
 
   it('does not store a signal that could fill the session storage', async () => {
-    const response = await announce({ siteKey: 'x'.repeat(40_000) });
+    const response = await announce({ publisherKey: 'x'.repeat(40_000) });
 
     expect(response['error']).toBe('Payment signal is too large');
     expect(await pageState()).toEqual({ success: true, detected: false });

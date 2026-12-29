@@ -36,7 +36,8 @@ export function initMessaging(
       price: config.price,
       network: config.network ?? '',
       mode: config.mode,
-      siteKey: config.siteKey,
+      publisherKey: config.publisherKey,
+      siteKey: config.publisherKey,
     },
     window.location.origin,
   );

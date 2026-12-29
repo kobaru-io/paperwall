@@ -59,29 +59,31 @@ describe('initMessaging', () => {
     expect(message.network).toBe(VALID_CONFIG.network);
   });
 
-  it('leaves payTo out of the message when only a site key is set', () => {
+  it('leaves payTo out of the message when only a publisher key is set', () => {
     const postSpy = vi.spyOn(window, 'postMessage');
     const { payTo: _payTo, ...withoutWallet } = VALID_CONFIG;
-    initMessaging({ ...withoutWallet, siteKey: 'kbr_pub_0123456789ABCDEFGHIJabcdefghij01' });
+    initMessaging({ ...withoutWallet, publisherKey: 'kbr_pub_0123456789ABCDEFGHIJabcdefghij01' });
 
     const message = postSpy.mock.calls[0][0] as Record<string, unknown>;
     expect(message).not.toHaveProperty('payTo');
+    expect(message.publisherKey).toBe('kbr_pub_0123456789ABCDEFGHIJabcdefghij01');
     expect(message.siteKey).toBe('kbr_pub_0123456789ABCDEFGHIJabcdefghij01');
   });
 
-  it('sends both the wallet and the site key when both are set', () => {
+  it('sends both the wallet and the publisher key when both are set', () => {
     const postSpy = vi.spyOn(window, 'postMessage');
-    initMessaging({ ...VALID_CONFIG, siteKey: 'kbr_pub_0123456789ABCDEFGHIJabcdefghij01' });
+    initMessaging({ ...VALID_CONFIG, publisherKey: 'kbr_pub_0123456789ABCDEFGHIJabcdefghij01' });
 
     const message = postSpy.mock.calls[0][0] as Record<string, unknown>;
     expect(message.payTo).toBe(VALID_CONFIG.payTo);
+    expect(message.publisherKey).toBe('kbr_pub_0123456789ABCDEFGHIJabcdefghij01');
     expect(message.siteKey).toBe('kbr_pub_0123456789ABCDEFGHIJabcdefghij01');
   });
 
-  it('reports the wallet the extension paid when only a site key is set', async () => {
+  it('reports the wallet the extension paid when only a publisher key is set', async () => {
     const onPaymentSuccess = vi.fn();
     const { payTo: _payTo, ...withoutWallet } = VALID_CONFIG;
-    initMessaging({ ...withoutWallet, siteKey: 'kbr_pub_0123456789ABCDEFGHIJabcdefghij01', onPaymentSuccess });
+    initMessaging({ ...withoutWallet, publisherKey: 'kbr_pub_0123456789ABCDEFGHIJabcdefghij01', onPaymentSuccess });
 
     const to = '0x3333333333333333333333333333333333333333';
     window.dispatchEvent(

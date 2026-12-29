@@ -52,31 +52,39 @@ function isSecretApiKey(value: string): boolean {
   return /kbr_(live|test)_/i.test(value.replace(/[\s\p{Cf}]/gu, ''));
 }
 
-function refuseSecretApiKey(siteKey: string | undefined): void {
-  if (siteKey && isSecretApiKey(siteKey)) {
-    throw new PaperwallError(
-      'This is a secret API key. Never put it in a page. Use your public site key (kbr_pub_…).'
-    );
-  }
+/**
+ * Picks the publisher key among its current and deprecated names: the first
+ * non-blank one wins. Each is validated, so a secret in the ignored one is
+ * refused too.
+ */
+function resolvePublisherKey(publisherKey: unknown, siteKey: unknown): string | undefined {
+  const [current, deprecated] = Object.entries({ publisherKey, siteKey }).map(([name, value]) => {
+    // Plain JavaScript callers can pass any type
+    if (value && typeof value !== 'string') {
+      throw new PaperwallError(`Invalid ${name}: must be a string`);
+    }
+    const key = ((value || '') as string).trim();
+    if (isSecretApiKey(key)) {
+      throw new PaperwallError(
+        'This is a secret API key. Never put it in a page. Use your publisher key (kbr_pub_…).'
+      );
+    }
+    return key;
+  });
+  return current || deprecated || undefined;
 }
 
 /**
  * Parses and validates a partial config into a full PaperwallConfig.
  * Throws PaperwallError for missing or invalid fields.
  *
- * payTo may be left out in client mode when there is a siteKey: the facilitator
+ * payTo may be left out in client mode when there is a publisherKey: the facilitator
  * then returns the wallet registered for each network.
  */
 export function parseConfig(input: Partial<PaperwallConfig>): PaperwallConfig {
   const mode = input.mode ?? 'client';
-  // Plain JavaScript callers can pass any type
-  if (input.siteKey && typeof input.siteKey !== 'string') {
-    throw new PaperwallError('Invalid siteKey: must be a string');
-  }
-  const siteKey = (input.siteKey || '').trim() || undefined;
+  const publisherKey = resolvePublisherKey(input.publisherKey, input.siteKey);
   const payTo = input.payTo || undefined;
-
-  refuseSecretApiKey(siteKey);
 
   if (!input.facilitatorUrl) {
     throw new PaperwallError('Missing required field: facilitatorUrl');
@@ -85,7 +93,7 @@ export function parseConfig(input: Partial<PaperwallConfig>): PaperwallConfig {
     throw new PaperwallError('Invalid facilitatorUrl: must be a valid HTTP(S) URL');
   }
 
-  if (!payTo && !(siteKey && mode === 'client')) {
+  if (!payTo && !(publisherKey && mode === 'client')) {
     throw new PaperwallError('Missing required field: payTo');
   }
   if (payTo && !isValidEthAddress(payTo)) {
@@ -151,7 +159,7 @@ export function parseConfig(input: Partial<PaperwallConfig>): PaperwallConfig {
     asset: input.asset,
     mode,
     paymentUrl: input.paymentUrl,
-    siteKey,
+    publisherKey,
     onPaymentSuccess: input.onPaymentSuccess,
     onPaymentError: input.onPaymentError,
     optimistic: input.optimistic,
@@ -167,13 +175,15 @@ export function parseConfig(input: Partial<PaperwallConfig>): PaperwallConfig {
 export function parseScriptTag(scriptElement: HTMLScriptElement): PaperwallConfig | null {
   const facilitatorUrl = scriptElement.getAttribute('data-facilitator-url');
   const payTo = scriptElement.getAttribute('data-pay-to') ?? undefined;
-  const siteKey = scriptElement.getAttribute('data-site-key')?.trim() || undefined;
+  // Resolved before the checks below: a secret key is refused even on an incomplete tag
+  const publisherKey = resolvePublisherKey(
+    scriptElement.getAttribute('data-publisher-key'),
+    scriptElement.getAttribute('data-site-key'),
+  );
   const price = scriptElement.getAttribute('data-price');
   const network = scriptElement.getAttribute('data-network');
 
-  refuseSecretApiKey(siteKey);
-
-  if (!facilitatorUrl || (!payTo && !siteKey) || !price) {
+  if (!facilitatorUrl || (!payTo && !publisherKey) || !price) {
     return null;
   }
 
@@ -212,7 +222,7 @@ export function parseScriptTag(scriptElement: HTMLScriptElement): PaperwallConfi
     asset,
     mode,
     paymentUrl,
-    siteKey,
+    publisherKey,
     optimistic,
   });
 }

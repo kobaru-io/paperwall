@@ -9,7 +9,7 @@ const META_NAME = 'x402-payment-required';
  * - Single-network: uses config.network (backwards compatible)
  * - Multi-network: uses config.accepts[] entries
  *
- * An option without a wallet has no payTo: the client resolves it from the site key.
+ * An option without a wallet has no payTo: the client resolves it from the publisher key.
  */
 function buildSignal(config: PaperwallConfig): PaymentRequiredSignal {
   let accepts: PaymentOption[];
@@ -73,8 +73,11 @@ export function emitSignal(config: PaperwallConfig, requestId?: string): void {
     meta.setAttribute('data-request-id', requestId);
   }
 
-  if (config.siteKey) {
-    meta.setAttribute('data-site-key', config.siteKey);
+  // The old site key name is also sent, here and in the payment message, because
+  // already installed extensions read only that one
+  if (config.publisherKey) {
+    meta.setAttribute('data-publisher-key', config.publisherKey);
+    meta.setAttribute('data-site-key', config.publisherKey);
   }
 
   // Optimistic defaults to true; emit as data attribute for extension/agent to read

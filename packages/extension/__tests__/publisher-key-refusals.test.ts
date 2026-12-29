@@ -18,15 +18,15 @@ import {
   popup,
   session,
   setBalances,
-  setUpSiteKeyTests,
+  setUpPublisherKeyTests,
   signed,
   toPage,
   type Answer,
-} from './helpers/site-key-setup.js';
+} from './helpers/publisher-key-setup.js';
 import { clearBalanceCache } from '../src/background/balance.js';
 
-describe('site key refusals', () => {
-  setUpSiteKeyTests();
+describe('publisher key refusals', () => {
+  setUpPublisherKeyTests();
 
   describe('refusals', () => {
     const refusals = (['/supported', '/verify', '/settle'] as const).flatMap((path) =>
@@ -47,14 +47,14 @@ describe('site key refusals', () => {
     });
 
     it('hides the reason of a failed verification', async () => {
-      answers['/verify'] = () => json({ isValid: false, invalidReason: 'site_key_recipient_mismatch' });
+      answers['/verify'] = () => json({ isValid: false, invalidReason: 'publisher_key_recipient_mismatch' });
       await announce([offer(SKALE)]);
 
       expect(await pay()).toEqual({ success: false, error: REFUSED });
       await flush();
 
       expect(toPage()).toEqual([expect.objectContaining({ type: 'PAYMENT_COMPLETE', error: REFUSED })]);
-      expect(JSON.stringify(vi.mocked(console.error).mock.calls)).toContain('site_key_recipient_mismatch');
+      expect(JSON.stringify(vi.mocked(console.error).mock.calls)).toContain('publisher_key_recipient_mismatch');
     });
 
     it('hides the reason in the history and the page after an optimistic unlock', async () => {
