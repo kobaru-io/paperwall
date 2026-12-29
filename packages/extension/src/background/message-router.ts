@@ -664,14 +664,18 @@ async function handleSignAndPay(tabId: number, options: PayOptions): Promise<Mes
     const balances = await fetchBalances(wallet.address, acceptNetworks);
 
     // 3. Build the priority list of viable networks, for retry support
-    const viableNetworks = buildViableNetworkList(offers, balances, pageState.price);
+    const byPriority = buildViableNetworkList(offers, balances, pageState.price);
+    // Auto-pay showed no network, so nothing goes before the priority order
+    const viableNetworks = options.autoPay
+      ? byPriority
+      : putNetworkFirst(byPriority, options.approved.network);
 
     if (viableNetworks.length === 0) {
       setBadgeError(tabId);
       return insufficientBalance(balances, pageState.price, await getPagePayment(tabId, pageState));
     }
 
-    // 4. Try each viable network in priority order
+    // 4. Try each viable network in order
     const supported = announced ?? await getSupported(pageState.facilitatorUrl, pageState.publisherKey);
     const requestId = crypto.randomUUID();
     let lastReason = '';
@@ -883,6 +887,17 @@ function buildViableNetworkList(
   return result;
 }
 
+/** Moves a network to the front. The order stays the same when it is not in the list. */
+function putNetworkFirst(
+  options: ReadonlyArray<ResolvedPaymentOption>,
+  network: string,
+): ResolvedPaymentOption[] {
+  return [
+    ...options.filter((option) => option.network === network),
+    ...options.filter((option) => option.network !== network),
+  ];
+}
+
 // ── Single-Network Payment Attempt ────────────────────────────────
 
 async function attemptPaymentOnNetwork(
@@ -1038,7 +1053,7 @@ async function attemptPaymentOnNetwork(
     return {
       success: true,
       optimisticReturned: true,
-      response: { success: true, optimistic: true },
+      response: { success: true, optimistic: true, network: offer.network },
     };
   }
 
@@ -1075,7 +1090,8 @@ async function attemptPaymentOnNetwork(
     response: {
       success: true,
       transaction: receipt.txHash,
-      network: receipt.network,
+      // What was signed, not what the facilitator claims
+      network: offer.network,
       payer: receipt.payer,
       receipt,
     },

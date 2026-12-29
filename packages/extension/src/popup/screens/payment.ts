@@ -227,10 +227,13 @@ export function renderPaymentPrompt(
 
         // Optimistic payments unlock the page first and have no hash yet
         const txHash = (response.transaction as string) ?? '';
+        // It may differ from the network shown, when that one could not be used
+        const network = response.network as string | undefined;
+        const onNetwork = network ? ` on ${formatNetworkName(network)}` : '';
         showStatus(
           txHash
-            ? `Payment successful: ${txHash.slice(0, 10)}...${txHash.slice(-6)}`
-            : 'Payment sent. The page is unlocked.',
+            ? `Payment successful${onNetwork}: ${txHash.slice(0, 10)}...${txHash.slice(-6)}`
+            : `Payment sent${onNetwork}. The page is unlocked.`,
           false,
         );
 
