@@ -285,7 +285,7 @@ paperwall wallet create
 
 ## Network Configuration
 
-The demo uses SKALE Base Sepolia testnet:
+The demo accepts payments only on test networks, SKALE Testnet and Base Sepolia (`eip155:84532`), so it never charges real money. The settings for SKALE Testnet:
 
 | Parameter | Value |
 |-----------|-------|
@@ -306,10 +306,13 @@ The demo uses SKALE Base Sepolia testnet:
 - `data-price="100000"` = $0.10 USDC (100,000 micro-USDC)
 - `data-price="1000000"` = $1.00 USDC (1,000,000 micro-USDC)
 
-To use mainnet, update the `data-network` attribute:
+The demo wallet is a sample address. To receive real payments on your own site, use your wallet address and a mainnet:
 
 ```html
-<script src="..." data-network="eip155:1187947933"></script>
+<script src="..."
+  data-pay-to="YOUR_WALLET_ADDRESS"
+  data-network="eip155:8453"
+></script>
 ```
 
 ## Integration Guide
