@@ -66,6 +66,8 @@ Common failures:
 - settle_failed, payment_error: The payment may have gone through. Do not retry; ask the user to
   check the wallet's balance or transactions before paying again.
 - no_viable_network: No offered network can be used, or the publisher has no wallet there. Not retryable.
+- unsupported_network: The site does not accept the network the user requires (--network or
+  PAPERWALL_NETWORK), or that network is unknown. Do not retry; ask the user to change the setting.
 - invalid_url: URL is not an absolute http:// or https:// URL. Not retryable; fix the input.
 - invalid_max_price: maxPrice is not a valid amount. Not retryable; fix the input.
 - invalid_budget: Stored budget (~/.paperwall/budget.json) has a malformed limit, so all payments

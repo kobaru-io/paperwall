@@ -65,6 +65,7 @@ export interface ServerConfig {
   readonly port: number;
   readonly host: string;
   readonly accessKeys: string[];
-  readonly network: string;
+  /** The only network the server may pay on. Undefined means automatic. */
+  readonly network?: string;
   readonly authTtl: number;
 }

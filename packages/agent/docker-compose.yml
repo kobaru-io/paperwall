@@ -14,7 +14,8 @@ services:
       - PAPERWALL_WALLET_KEY=${PAPERWALL_WALLET_KEY}
       - PAPERWALL_PORT=4000
       - PAPERWALL_HOST=0.0.0.0
-      - PAPERWALL_NETWORK=${PAPERWALL_NETWORK:-eip155:324705682}
+      # Leave empty to choose the network automatically; set it to pay only there
+      - PAPERWALL_NETWORK=${PAPERWALL_NETWORK:-}
       - PAPERWALL_AUTH_TTL=${PAPERWALL_AUTH_TTL:-300}
       - PAPERWALL_ACCESS_KEYS=${PAPERWALL_ACCESS_KEYS:-}
     volumes:

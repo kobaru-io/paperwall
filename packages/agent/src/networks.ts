@@ -64,6 +64,24 @@ export function getNetwork(caip2: string): NetworkConfig {
   return config;
 }
 
+/**
+ * Resolve the only network payments may use, or undefined to choose one
+ * automatically for each payment.
+ *
+ * Precedence: explicit value (CLI flag / caller) > PAPERWALL_NETWORK. An empty
+ * PAPERWALL_NETWORK counts as unset, because Docker Compose passes it that way;
+ * an empty explicit value is an error, so a flag with a missing value never
+ * widens the choice.
+ *
+ * @throws If the network is not a supported CAIP-2 identifier
+ */
+export function resolveRequiredNetwork(explicit?: string): string | undefined {
+  const network = explicit?.trim() ?? (process.env['PAPERWALL_NETWORK']?.trim() || undefined);
+  if (network === undefined) return undefined;
+  getNetwork(network);
+  return network;
+}
+
 export function parseChainId(caip2: string): number {
   const match = /^eip155:(\d+)$/.exec(caip2);
   if (!match?.[1]) {

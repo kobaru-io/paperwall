@@ -93,7 +93,7 @@ paperwall history [--last N]  # View payment history
 ### A2A Server
 
 ```bash
-paperwall serve [--port 4000] [--host 0.0.0.0] [--network eip155:324705682]
+paperwall serve [--port 4000] [--host 0.0.0.0] [--network <caip2>]
 ```
 
 Starts an A2A protocol server. Other agents discover it via
@@ -139,7 +139,7 @@ Error example:
 | `PAPERWALL_PRIVATE_KEY` | Private key as 0x-prefixed hex (automation/CI) |
 | `PAPERWALL_PORT` | A2A server port (default: 4000) |
 | `PAPERWALL_HOST` | A2A server bind address (default: 0.0.0.0) |
-| `PAPERWALL_NETWORK` | CAIP-2 network ID (default: `eip155:324705682`) |
+| `PAPERWALL_NETWORK` | Pay only on this network (CAIP-2). Unset or empty: chosen automatically for each payment. `--network` wins |
 | `PAPERWALL_ACCESS_KEYS` | Comma-separated Bearer tokens for server auth |
 | `PAPERWALL_OPTIMISTIC` | `false` or `0` (case-insensitive) disables optimistic settlement for `fetch`, MCP and A2A; `--no-optimistic` always wins (default: enabled) |
 

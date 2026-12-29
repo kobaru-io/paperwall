@@ -9,7 +9,7 @@
  */
 
 import { privateKeyToAccount } from 'viem/accounts';
-import { wrapFetchWithPayment, x402Client, decodePaymentResponseHeader } from '@x402/fetch';
+import { wrapFetchWithPayment, x402Client, x402HTTPClient, decodePaymentResponseHeader } from '@x402/fetch';
 import { ExactEvmScheme, toClientEvmSigner } from '@x402/evm';
 import { parseMetaTag, parseScriptTag, parseInitCall } from './meta-tag.js';
 import type { AcceptedPayment } from './meta-tag.js';
@@ -22,11 +22,15 @@ import type { BudgetCheckResult } from './budget.js';
 import { appendPayment } from './history.js';
 import { acquireLock } from './storage.js';
 import { log } from './logger.js';
-import { getExpectedAsset, getNetwork, getPaymentSpendControls } from './networks.js';
+import { getExpectedAsset, getPaymentSpendControls, resolveRequiredNetwork } from './networks.js';
 import { selectNetwork } from './network-selector.js';
 
 export interface FetchOptions {
   readonly maxPrice?: string;
+  /**
+   * The only network to pay on. Leave undefined to fall back to
+   * PAPERWALL_NETWORK, then to automatic selection.
+   */
   readonly network?: string;
   readonly timeout?: number;
   /**
@@ -128,8 +132,21 @@ interface CapturedX402Payment {
  */
 export async function fetchWithPayment(
   url: string,
-  options: FetchOptions,
+  fetchOptions: FetchOptions,
 ): Promise<FetchResult> {
+  // Resolve the required network first: every payment path below reads it from options
+  let options: FetchOptions;
+  try {
+    options = { ...fetchOptions, network: resolveRequiredNetwork(fetchOptions.network) };
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : String(error);
+    return {
+      ok: false,
+      error: 'unsupported_network',
+      message: `Unknown network (${message}). Use a supported CAIP-2 network identifier.`,
+      url,
+    };
+  }
   const timeout = options.timeout ?? 30000;
 
   // Step 0: Reject a malformed price cap before any network activity.
@@ -309,7 +326,7 @@ function fillPayTo(
  * An offer without a wallet is never used: the wallet of another offer may not
  * belong to the publisher on this network.
  *
- * - If `--network` is specified, force that network and verify the publisher accepts it.
+ * - If a network is required (flag or PAPERWALL_NETWORK), use only that one and verify the publisher accepts it.
  * - Otherwise, fetch balances for all advertised networks and pick the best via selectNetwork().
  */
 async function resolvePaymentNetwork(
@@ -336,20 +353,6 @@ async function resolvePaymentNetwork(
 
   if (options.network) {
     // Forced mode: verify publisher accepts this network
-    try {
-      getNetwork(options.network);
-    } catch {
-      return {
-        ok: false,
-        result: {
-          ok: false,
-          error: 'unsupported_network',
-          message: `Unknown network: ${options.network}. Use a supported CAIP-2 network identifier.`,
-          url,
-        },
-      };
-    }
-
     const matchingAccept = accepts.find((a) => a.network === options.network);
     if (!matchingAccept) {
       const advertisedNetworks = accepts.map((a) => a.network).join(', ');
@@ -558,6 +561,29 @@ function buildBudgetDeclined(
 }
 
 /**
+ * Read the offers of an HTTP 402 response that the agent can sign (scheme
+ * "exact"). Returns an empty list when the PAYMENT-REQUIRED header is missing
+ * or malformed.
+ */
+function read402Offers(response: Response): AcceptedPayment[] {
+  try {
+    const required = new x402HTTPClient(new x402Client())
+      .getPaymentRequiredResponse((name) => response.headers.get(name));
+    return required.accepts.filter((offer) => offer.scheme === 'exact');
+  } catch {
+    return [];
+  }
+}
+
+/** Whether an x402 offer has the terms resolved for this payment. */
+function isSameOffer(offer: ResolvedAccept, accept: ResolvedAccept): boolean {
+  return offer.network === accept.network
+    && offer.amount === accept.amount
+    && offer.payTo.toLowerCase() === accept.payTo.toLowerCase()
+    && offer.asset.toLowerCase() === accept.asset.toLowerCase();
+}
+
+/**
  * Handle HTTP 402 response using @x402/fetch.
  *
  * Sets up an x402Client with ExactEvmScheme, wires budget check via
@@ -583,6 +609,16 @@ async function handle402Fallback(
       message,
       url,
     };
+  }
+
+  // With a required network, settle on the offer before anything is signed
+  let required: ResolvedAccept | undefined;
+  if (options.network) {
+    const resolved = await resolvePaymentNetwork(url, read402Offers(initialResponse), options);
+    if (!resolved.ok) {
+      return resolved.result;
+    }
+    required = resolved.accept;
   }
 
   const account = privateKeyToAccount(privateKey);
@@ -635,6 +671,12 @@ async function handle402Fallback(
 
       log(`402 payment signed: ${smallestToUsdc(requirements.amount)} USDC`);
     });
+
+  // x402 picks the first offer it can sign. Leave it only the resolved one.
+  if (required) {
+    const accept = required;
+    client.registerPolicy((_version, offers) => offers.filter((offer) => isSameOffer(offer, accept)));
+  }
 
   // Create payment-aware fetch that wraps the native fetch
   // We use a custom fetch that returns the initial 402 response on the first call

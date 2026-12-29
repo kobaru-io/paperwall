@@ -268,7 +268,7 @@ paperwall serve [options]
 |------|---------|---------|-------------|
 | `-p, --port <number>` | `PAPERWALL_PORT` | 4000 | Listening port |
 | `-H, --host <string>` | `PAPERWALL_HOST` | 0.0.0.0 | Listening interface |
-| `-n, --network <caip2>` | `PAPERWALL_NETWORK` | eip155:324705682 | Blockchain network |
+| `-n, --network <caip2>` | `PAPERWALL_NETWORK` | automatic | Pay only on this network |
 
 ### Config Resolution
 
@@ -377,7 +377,7 @@ paperwall demo --server <url> [options]
 | `PAPERWALL_PRIVATE_KEY` | Private key as 0x-prefixed hex (for automation/CI, bypasses wallet file) |
 | `PAPERWALL_PORT` | A2A server port (default: 4000) |
 | `PAPERWALL_HOST` | A2A server bind address (default: 0.0.0.0) |
-| `PAPERWALL_NETWORK` | CAIP-2 network ID (default: `eip155:324705682` = SKALE Base Sepolia testnet) |
+| `PAPERWALL_NETWORK` | Pay only on this network (CAIP-2). Unset or empty: chosen automatically for each payment. `--network` wins |
 | `PAPERWALL_ACCESS_KEYS` | Comma-separated Bearer tokens for A2A server authentication |
 | `PAPERWALL_OPTIMISTIC` | Set to `"false"` or `"0"` (case-insensitive) to disable optimistic settlement for `fetch`, the MCP server and the A2A server. Any other value, or unset, keeps it enabled. `--no-optimistic` always wins. |
 

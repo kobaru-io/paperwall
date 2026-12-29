@@ -784,7 +784,7 @@ Paperwall.init({
 
 **Extension:** Checks balances on all configured networks and selects the best one automatically. The popup balance display shows balances across all networks. Payments made on a testnet network show a **TEST** badge in the payment history.
 
-**Agent CLI:** `paperwall wallet balance` lists balances on all four networks. `paperwall fetch <url>` auto-selects a network from the publisher's signal. Use `--network eip155:8453` to force a specific network.
+**Agent CLI:** `paperwall wallet balance` lists balances on all four networks. `paperwall fetch <url>` auto-selects a network from the publisher's signal. Use `--network eip155:8453` to pay only on that network.
 
 ### Why these networks?
 
