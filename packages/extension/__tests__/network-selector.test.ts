@@ -1,5 +1,12 @@
 import { describe, it, expect } from 'vitest';
-import { selectNetwork } from '../src/background/network-selector.js';
+import {
+  PAGE_CHANGED_MESSAGE,
+  applyPreference,
+  orderNetworks,
+  planPayment,
+  selectNetwork,
+} from '../src/background/network-selector.js';
+import type { NetworkPreference, StoredNetworkPreference } from '../src/shared/network-preference.js';
 
 function balancesFrom(entries: Array<[string, string]>): Map<string, { raw: string }> {
   return new Map(entries.map(([network, raw]) => [network, { raw }]));
@@ -162,5 +169,103 @@ describe('selectNetwork (extension)', () => {
     expect(result).not.toBeNull();
     // Should skip eip155:8453 (bad asset) and select eip155:324705682
     expect(result?.network).toBe('eip155:324705682');
+  });
+});
+
+const SKALE_TEST = 'eip155:324705682';
+const BASE_TEST = 'eip155:84532';
+const SKALE_REAL = 'eip155:1187947933';
+const BASE_REAL = 'eip155:8453';
+const PAGE_ORDER = [BASE_REAL, SKALE_REAL, BASE_TEST, SKALE_TEST];
+const BASE_ONLY: NetworkPreference = { order: ['base'], fallback: false };
+const BASE_PREFERRED: NetworkPreference = { order: ['base'], fallback: true };
+
+const offers = (...networks: string[]) => networks.map((network) => ({ network }));
+const valid = (preference: NetworkPreference): StoredNetworkPreference => ({ status: 'valid', preference });
+
+describe('network preference', () => {
+  const AUTOMATIC = [SKALE_TEST, BASE_TEST, SKALE_REAL, BASE_REAL];
+  const BASE_FIRST = [BASE_TEST, SKALE_TEST, BASE_REAL, SKALE_REAL];
+
+  const cases: ReadonlyArray<readonly [NetworkPreference | undefined, readonly string[]]> = [
+    [undefined, AUTOMATIC],
+    [{ order: ['skale'], fallback: true }, AUTOMATIC],
+    [BASE_PREFERRED, BASE_FIRST],
+    [{ order: ['base', 'skale'], fallback: true }, BASE_FIRST],
+    [{ order: ['base', 'skale'], fallback: false }, BASE_FIRST],
+    [{ order: ['skale'], fallback: false }, [SKALE_TEST, SKALE_REAL]],
+    [BASE_ONLY, [BASE_TEST, BASE_REAL]],
+  ];
+
+  it.each(cases)('with %j, orders the networks and selects the first one', (preference, expected) => {
+    expect(orderNetworks(preference)).toEqual(expected);
+    const rich = balancesFrom(PAGE_ORDER.map((network) => [network, '1000']));
+    expect(selectNetwork(offers(...PAGE_ORDER), rich, '1000', preference)?.network).toBe(expected[0]);
+  });
+
+  it('selects by preference among the networks with balance', () => {
+    const onlySkale = balancesFrom([[SKALE_REAL, '1000'], [BASE_REAL, '999']]);
+    const accepts = offers(SKALE_REAL, BASE_REAL);
+    expect(selectNetwork(accepts, onlySkale, '1000', BASE_PREFERRED)?.network).toBe(SKALE_REAL);
+    expect(selectNetwork(accepts, onlySkale, '1000', BASE_ONLY)).toBeNull();
+  });
+});
+
+describe('applyPreference', () => {
+  it('keeps the order of the page without a preference', () => {
+    expect(applyPreference(offers(...PAGE_ORDER), { status: 'absent' })).toEqual({ offers: offers(...PAGE_ORDER) });
+  });
+
+  it('orders the offers, and leaves out the ones that are not allowed', () => {
+    expect(applyPreference(offers(...PAGE_ORDER), valid(BASE_ONLY))).toEqual({
+      offers: offers(BASE_TEST, BASE_REAL),
+      preference: BASE_ONLY,
+    });
+  });
+
+  it('tells why nothing is left', () => {
+    expect(applyPreference(offers(SKALE_TEST), valid(BASE_ONLY))).toMatchObject({ offers: [], problem: 'not_accepted' });
+    expect(applyPreference(offers(SKALE_TEST), { status: 'invalid', problem: 'it is wrong' })).toEqual({
+      offers: [],
+      problem: 'invalid_preference',
+    });
+  });
+});
+
+describe('planPayment', () => {
+  const plan = (
+    accepts: string[],
+    stored: StoredNetworkPreference,
+    approved: { network: string; networkPreference?: unknown },
+    autoPay = false,
+  ) => planPayment(offers(...accepts), stored, { autoPay, approved });
+  const networks = (result: ReturnType<typeof plan>) => result.offers.map((offer) => offer.network);
+
+  it('never moves real money after an approval that showed a test network', () => {
+    expect(networks(plan([BASE_REAL, SKALE_TEST], { status: 'absent' }, { network: SKALE_TEST }))).toEqual([SKALE_TEST]);
+    expect(networks(plan([BASE_REAL, SKALE_TEST], { status: 'absent' }, { network: BASE_REAL }))).toEqual([BASE_REAL, SKALE_TEST]);
+  });
+
+  it('refuses an approval given under another preference', () => {
+    const page = [SKALE_TEST, BASE_TEST];
+    const refusal = PAGE_CHANGED_MESSAGE;
+    expect(plan(page, valid(BASE_PREFERRED), { network: SKALE_TEST })).toMatchObject({ refusal });
+    expect(plan(page, valid(BASE_PREFERRED), { network: SKALE_TEST, networkPreference: null })).toMatchObject({ refusal });
+    expect(plan(page, valid(BASE_PREFERRED), { network: BASE_TEST, networkPreference: BASE_ONLY })).toMatchObject({ refusal });
+    expect(plan(page, valid(BASE_PREFERRED), { network: BASE_TEST, networkPreference: 'base' })).toMatchObject({ refusal });
+    expect(plan(page, { status: 'absent' }, { network: BASE_TEST, networkPreference: BASE_ONLY })).toMatchObject({ refusal });
+    expect(plan(page, valid(BASE_ONLY), { network: BASE_TEST, networkPreference: { ...BASE_ONLY } }).refusal).toBeUndefined();
+  });
+
+  it('refuses an approved network outside the allowed families', () => {
+    expect(plan([SKALE_TEST, BASE_REAL], valid(BASE_ONLY), { network: SKALE_TEST, networkPreference: BASE_ONLY }))
+      .toMatchObject({ refusal: PAGE_CHANGED_MESSAGE });
+  });
+
+  it('leaves real money to the reader on a page that takes both, whatever the preference', () => {
+    const page = [SKALE_TEST, BASE_REAL];
+    expect(plan(page, valid(BASE_ONLY), { network: SKALE_TEST }, true).refusal).toBeDefined();
+    expect(networks(plan(page, valid(BASE_PREFERRED), { network: SKALE_TEST }, true))).toEqual([SKALE_TEST]);
+    expect(networks(plan([SKALE_REAL, BASE_REAL], valid(BASE_ONLY), { network: SKALE_REAL }, true))).toEqual([BASE_REAL]);
   });
 });

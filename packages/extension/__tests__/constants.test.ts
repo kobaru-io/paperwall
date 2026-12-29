@@ -7,6 +7,7 @@ import {
   isTestnet,
   getNetworkPriority,
   DEFAULT_NETWORK,
+  NETWORK_FAMILIES,
 } from '../src/shared/constants.js';
 
 describe('constants (extension)', () => {
@@ -83,6 +84,22 @@ describe('constants (extension)', () => {
       expect(networks.has('eip155:84532')).toBe(true);
       expect(networks.has('eip155:1187947933')).toBe(true);
       expect(networks.has('eip155:8453')).toBe(true);
+    });
+  });
+
+  describe('family', () => {
+    it.each([
+      ['eip155:324705682', 'skale'],
+      ['eip155:84532', 'base'],
+      ['eip155:1187947933', 'skale'],
+      ['eip155:8453', 'base'],
+    ])('puts %s in the family %s', (network, family) => {
+      expect(getNetwork(network).family).toBe(family);
+    });
+
+    it('lists every family that has a network', () => {
+      const used = new Set([...getAllNetworks().values()].map((config) => config.family));
+      expect(new Set(NETWORK_FAMILIES)).toEqual(used);
     });
   });
 
