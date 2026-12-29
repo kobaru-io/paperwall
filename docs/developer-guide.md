@@ -587,11 +587,12 @@ All packages use **Vitest**. Tests are co-located with source files (agent) or i
 **SDK tests** (`packages/sdk/__tests__/`):
 - `index.test.ts` -- Paperwall.init() and autoInit() behavior
 - `config.test.ts` -- Config parsing and validation
+- `config-publisher-key.test.ts` -- The publisher key in `parseConfig()`: without a wallet, under its old name `siteKey`, and secret keys
 - `messaging.test.ts` -- postMessage handling and timeouts
 - `signal.test.ts` -- Meta tag emission and removal
 - `badge.test.ts` -- Badge DOM insertion and removal
 
-**Extension tests** -- 817 tests across 44 files:
+**Extension tests** -- 833 tests across 44 files:
 
 Background tests (`packages/extension/__tests__/`):
 - `message-router.test.ts` -- All message types, auth checks, error paths
@@ -607,7 +608,7 @@ Background tests (`packages/extension/__tests__/`):
 - `repeat-payment.test.ts` -- Never charging a page twice: repeated announcements, unclear answers, storage failures, changed prices and shared budgets
 - `publisher-key-wallets.test.ts` -- Pages with only a publisher key: the wallet read from `/supported` for each payment, networks without a wallet, a wallet changed between two payments, and the network shown in the popup
 - `publisher-key-refusals.test.ts` -- The neutral message for each facilitator refusal, and the cases that keep their own text (insufficient balance, unknown outcome). Both files share `helpers/publisher-key-setup.ts`
-- `content-page-lifecycle.test.ts` -- Page ID, leaving and restoring a page, and dropping results that belong to another page
+- `content-page-lifecycle.test.ts` -- Page ID, the publisher key, leaving and restoring a page, and dropping results that belong to another page
 - `history-writes.test.ts` -- Payment history write queue (18 tests). Covers concurrent writes, `clearHistory` racing pending writes, status updates on cleared records, and the history recording setting
 - `x402-compliance.test.ts` -- x402 protocol compliance
 
@@ -683,6 +684,7 @@ This pattern is necessary for any module that holds singleton state. Without `vi
 - `facilitator.test.ts` -- Facilitator client
 - `signer.test.ts` -- EIP-712 signing
 - `meta-tag.test.ts` -- HTML meta tag parsing
+- `meta-tag-publisher-key.test.ts` -- The publisher key and its old name `siteKey` in the meta tag, the script tag and the init call
 - `publisher-client.test.ts` -- Server-mode submission
 - `crypto.test.ts` -- Encryption/decryption
 - `storage.test.ts` -- File storage
