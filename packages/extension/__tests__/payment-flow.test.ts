@@ -584,8 +584,7 @@ describe('payment-flow', () => {
       });
 
       expect(response.success).toBe(false);
-      expect(response.error).toContain('eip155:324705682');
-      expect(response.error).toContain('not supported by facilitator');
+      expect(response.error).toBe('The payment could not be completed. You were not charged.');
       expect(vi.mocked(createSignedPayload)).not.toHaveBeenCalled();
       expect(vi.mocked(settle)).not.toHaveBeenCalled();
     });
@@ -713,7 +712,7 @@ describe('payment-flow', () => {
       });
 
       expect(response.success).toBe(false);
-      expect(response.error).toContain('Settlement failed');
+      expect(response.error).toBe('The payment could not be completed. You were not charged.');
 
       // In the non-optimistic failure path, addPayment is only called after a
       // successful settle. Since settle threw, addPayment must NOT have been called.
@@ -929,7 +928,7 @@ describe('payment-flow', () => {
       const response = await sendMessage({ type: 'SIGN_AND_PAY', tabId: 1 });
 
       expect(response.success).toBe(false);
-      expect(response.error).toContain('verification failed');
+      expect(response.error).toBe('The payment could not be completed. You were not charged.');
       expect(vi.mocked(settle)).not.toHaveBeenCalled();
     });
   });
@@ -1274,7 +1273,7 @@ describe('payment-flow', () => {
 
       expect(sendMessageToTabMock).toHaveBeenCalledWith(1, expect.objectContaining({
         type: 'PAYMENT_SETTLE_FAILED',
-        error: expect.stringContaining('RPC timeout'),
+        error: 'The payment could not be completed. You were not charged.',
       }));
     });
 

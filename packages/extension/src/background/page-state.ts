@@ -57,7 +57,8 @@ export interface ActivePageState extends PageIdentity {
       readonly network: string;
       readonly amount: string;
       readonly asset: string;
-      readonly payTo: string;
+      /** Missing when the page only publishes a site key. */
+      readonly payTo?: string;
       readonly maxTimeoutSeconds?: number;
       readonly extra?: Record<string, unknown>;
     }>;
