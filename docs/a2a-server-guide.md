@@ -60,7 +60,7 @@ The [A2A protocol](https://a2a-protocol.org/) defines a standard way for AI agen
 
 4. **Response** -- The server returns the fetched content (or a decline reason) along with the structured receipt.
 
-Payments settle on the network the publisher accepts and your wallet has funds on. The facilitator pays the network fee, so the reader pays exactly the listed price and the publisher receives all of it.
+On pages with a Paperwall tag, the payment settles on a network that the publisher accepts and your wallet has funds on. For HTTP 402 responses, it settles on the first supported option the publisher lists. The facilitator pays the network fee, so the reader pays exactly the listed price and the publisher receives all of it.
 
 ---
 

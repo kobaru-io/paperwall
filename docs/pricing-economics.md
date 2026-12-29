@@ -50,7 +50,7 @@ A $0.01 payment would lose **97% to fees** on credit cards.
 | Network | Transaction Fee | Viable Minimum |
 |---------|-----------------|----------------|
 | Ethereum mainnet | $1-50 (gas) | Not viable |
-| **Networks Paperwall supports** | **A fraction of a cent** | **~$0.01** |
+| **Networks Paperwall supports** | **A fraction of a cent** | **Under $0.01** |
 
 The facilitator pays this fee, so the reader pays exactly the listed price and the publisher receives all of it.
 

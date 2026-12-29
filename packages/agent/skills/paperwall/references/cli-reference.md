@@ -112,21 +112,26 @@ paperwall wallet import --key 0x<private-key-hex>
 
 ### wallet balance
 
-Check USDC balance on the supported networks.
+Check USDC balance on all supported networks. Add `--network <caip2>` to check only one.
 
 ```bash
-paperwall wallet balance
+paperwall wallet balance --json
 ```
 
-Response:
+Response, with one entry per network:
 ```json
 {
   "ok": true,
   "address": "0x1234...abcd",
-  "balance": "1500000",
-  "balanceFormatted": "1.50",
-  "asset": "USDC",
-  "network": "eip155:324705682"
+  "networks": [
+    {
+      "networkId": "eip155:8453",
+      "name": "Base Mainnet",
+      "balanceFormatted": "1.50",
+      "balance": "1500000",
+      "testnet": false
+    }
+  ]
 }
 ```
 

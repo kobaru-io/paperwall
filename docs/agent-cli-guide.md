@@ -233,24 +233,37 @@ paperwall wallet balance [--network <caip2>] [--json]
 Queries the blockchain for your current USDC balance.
 
 **Options:**
-- `--network <caip2>` -- Query a specific network (default: network from wallet creation)
+- `--network <caip2>` -- Query a specific network (default: all supported networks)
 - `--json` -- Machine-readable JSON output (default is human-friendly text)
 
 **Default output (human-friendly):**
 ```
-1.00 USDC
-0xAbCd...1234
-SKALE Base Sepolia (eip155:324705682)
+  Wallet: 0xAbCd...1234
+
+  Network              Balance
+  ──────────────────────────────────────
+  SKALE Testnet        $1.00  [TEST]
+  Base Sepolia         $0.00  [TEST]
+  SKALE Mainnet        $0.00
+  Base Mainnet         $2.50
+  ──────────────────────────────────────
+  Total                $3.50
 ```
 
-**JSON output (`--json` flag):**
+**JSON output (`--json` flag), with one entry per network:**
 ```json
 {
   "ok": true,
   "address": "0xAbCd...1234",
-  "balanceFormatted": "1.00",
-  "asset": "USDC",
-  "network": "SKALE Base Sepolia (eip155:324705682)"
+  "networks": [
+    {
+      "networkId": "eip155:8453",
+      "name": "Base Mainnet",
+      "balanceFormatted": "2.50",
+      "balance": "2500000",
+      "testnet": false
+    }
+  ]
 }
 ```
 
@@ -680,7 +693,7 @@ paperwall wallet import --key 0x... --force
 ### Network or facilitator errors
 
 - Check your internet connection
-- Run `paperwall wallet balance` to see which networks are responding
+- Check one network at a time with `paperwall wallet balance --network eip155:8453`: it reports an error if the network doesn't respond. Without `--network`, a network that is down shows as `$0.00`
 - If the facilitator is down, payments will fail but free content still works
 
 > For A2A server troubleshooting (port conflicts, authentication errors, receipt issues), see the [A2A server guide](a2a-server-guide.md#troubleshooting).

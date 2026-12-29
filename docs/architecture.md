@@ -822,8 +822,10 @@ Response (x402 `SettleResponse`):
 
 | Network | CAIP-2 | Chain ID | RPC URL | USDC Contract |
 |---------|--------|----------|---------|---------------|
-| SKALE Testnet | `eip155:324705682` | 324705682 | `https://testnet.skalenodes.com/v1/lanky-ill-funny-testnet` | `0x2e08028E3C4c2356572E096d8EF835cD5C6030bD` |
-| SKALE Mainnet | `eip155:1187947933` | 1187947933 | `https://mainnet.skalenodes.com/v1/wan-red-ain` | `0x85889c8c714505E0c94b30fcfcF64fE3Ac8FCb20` |
+| SKALE Testnet | `eip155:324705682` | 324705682 | `https://base-sepolia-testnet.skalenodes.com/v1/jubilant-horrible-ancha` | `0x2e08028E3C4c2356572E096d8EF835cD5C6030bD` |
+| Base Sepolia | `eip155:84532` | 84532 | `https://sepolia.base.org` | `0x036CbD53842c5426634e7929541eC2318f3dCF7e` |
+| SKALE Mainnet | `eip155:1187947933` | 1187947933 | `https://skale-base.skalenodes.com/v1/base` | `0x85889c8c714505E0c94b30fcfcF64fE3Ac8FCb20` |
+| Base Mainnet | `eip155:8453` | 8453 | `https://mainnet.base.org` | `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913` |
 
 ---
 

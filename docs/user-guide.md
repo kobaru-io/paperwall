@@ -123,7 +123,7 @@ To get testnet USDC for your wallet:
 1. **Copy your wallet address.** Click the Paperwall icon, then click the **"Copy"** button next to your address. You will see "Copied!" confirming it worked.
 
 2. **Get testnet funds.** A faucet is a site that gives away test money. Paste your wallet address and request test USDC:
-   - **Base Sepolia:** use the Coinbase or Alchemy Base Sepolia faucet.
+   - **Base Sepolia:** use the [Circle faucet](https://faucet.circle.com), choosing USDC and Base Sepolia.
    - **SKALE Testnet:** use the [SKALE Testnet Faucet](https://www.sfuelstation.com/) and select the Paperwall testnet chain. If it is unavailable, check the [SKALE documentation](https://docs.skale.network/).
 
 3. **Wait a moment.** After requesting funds, it may take a few seconds for them to appear. Click the **"Refresh"** button on your Paperwall dashboard to check.

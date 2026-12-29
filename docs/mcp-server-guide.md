@@ -56,7 +56,7 @@ The MCP server runs as a subprocess of your AI assistant, communicating over std
 
 4. **Resources** -- The assistant can read wallet balance, budget status, and payment history at any time as live context, without requiring a tool call.
 
-Payments settle on the network the publisher accepts and your wallet has funds on. The facilitator pays the network fee, so the reader pays exactly the listed price and the publisher receives all of it.
+On pages with a Paperwall tag, the payment settles on a network that the publisher accepts and your wallet has funds on. For HTTP 402 responses, it settles on the first supported option the publisher lists. The facilitator pays the network fee, so the reader pays exactly the listed price and the publisher receives all of it.
 
 ---
 
@@ -113,7 +113,7 @@ This generates a fresh keypair. The CLI prompts you to choose how the private ke
 
 The key is stored at `~/.paperwall/wallet.json` (encrypted file modes) or in the OS credential store (keychain mode).
 
-Fund the wallet by sending USDC to its address on a [supported network](agent-cli-guide.md#supported-networks):
+Fund the wallet by sending USDC to its address on a [supported network](agent-cli-guide.md#supported-networks). The wallet balance resource shows only the wallet's configured network (by default, SKALE Testnet); `wallet balance` shows all of them:
 
 ```bash
 node packages/agent/dist/cli.js wallet address   # get your address

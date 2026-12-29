@@ -21,7 +21,7 @@ Built by Kobaru. Licensed under GPL-3.0.
 
 The system uses the x402 protocol, which brings native payments to HTTP.
 Payments are processed on low-fee blockchain networks (currently SKALE and Base),
-which makes one-cent payments economically viable.
+which makes sub-cent payments economically viable.
 
 Payment flow: Reader signs an EIP-712 typed data message. A facilitator
 service submits the transaction on-chain using EIP-3009
