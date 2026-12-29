@@ -149,6 +149,7 @@ describe('A2A Server Integration', () => {
     expect(await receipts('?stage=settled')).not.toContain(url);
     expect(await receipts('?from=2020-01-01&to=2099-12-31')).toContain(url);
     expect(await receipts('?from=2020-01-01&to=2020-12-31')).not.toContain(url);
+    expect(await receipts('?from=2099-01-01')).not.toContain(url);
   });
 
   it('receipts endpoint requires authentication', async () => {

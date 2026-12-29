@@ -13,6 +13,9 @@ Comprehensive integration tests that verify all 5 components work together corre
 ## Test Structure
 
 ```
+vitest.config.mts               # Temporary home for `npx vitest run <file>` from the repo root
+test/temp-home.ts               # Gives each test file a temporary home
+test/temp-home-root.ts          # Makes the folder of those homes and removes it after the run
 test/integration/
 ├── setup.ts                    # Shared test environment setup
 ├── 01-sdk-extension.test.ts    # SDK ↔ Extension communication
@@ -20,6 +23,7 @@ test/integration/
 ├── 03-a2a-server.test.ts       # A2A Server functionality
 ├── 04-extension-payment-flow.test.ts  # Extension payment lifecycle
 ├── 05-end-to-end.test.ts       # All 5 components together
+├── home-isolation.test.ts      # Fails if the tests would use your real home
 ├── vitest.config.ts            # Test configuration
 └── README.md                   # This file
 ```
@@ -106,7 +110,7 @@ Before running integration tests:
 - ✅ Receipt tracking and viewing
 - ✅ Date/stage filtering
 - ✅ Security headers
-- ✅ Timing-safe key comparison
+- ✅ Rejection of a missing or wrong key
 
 ### 04: Extension Payment Flow
 

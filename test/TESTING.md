@@ -22,7 +22,10 @@ Comprehensive testing across all 5 components to ensure system reliability.
 ## Test Structure
 
 ```
+vitest.config.mts                     # Temporary home for `npx vitest run <file>` from the repo root
 test/
+├── temp-home.ts                      # Gives each test file a temporary home
+├── temp-home-root.ts                 # Makes the folder of those homes and removes it after the run
 ├── integration/                      # Integration tests (NEW)
 │   ├── setup.ts                      # Shared test environment
 │   ├── 01-sdk-extension.test.ts      # SDK ↔ Extension
@@ -31,6 +34,7 @@ test/
 │   ├── 04-extension-payment-flow.test.ts  # Extension flow
 │   ├── 05-end-to-end.test.ts         # All 5 components
 │   ├── 06-realistic-user-flow.test.ts     # User scenarios
+│   ├── home-isolation.test.ts        # Fails if the tests would use your real home
 │   ├── package.json                  # Integration test config
 │   ├── vitest.config.ts              # Vitest settings
 │   └── README.md                     # Integration test docs
@@ -254,7 +258,7 @@ Tests A2A protocol server endpoints and authentication.
 - JSON-RPC 2.0 message/send
 - Receipt tracking and filtering
 - Security headers (X-Frame-Options, CSP)
-- Timing-safe key comparison
+- Rejection of a missing or wrong key
 
 ### 04: Extension Payment Flow
 Tests complete extension payment lifecycle with mocked Chrome APIs.

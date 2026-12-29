@@ -11,7 +11,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { exec } from 'child_process';
 import { promisify } from 'util';
-import { rm, mkdir, writeFile } from 'fs/promises';
+import { rm, mkdir } from 'fs/promises';
 import { join } from 'path';
 import { tmpdir } from 'os';
 import { randomBytes } from 'crypto';
@@ -23,7 +23,7 @@ describe('Agent CLI ↔ Demo Website Integration', () => {
   let testDir: string;
   let agentCli: string;
   let demo: Awaited<ReturnType<typeof startDemoServer>>;
-  let createdAddress: string;
+  let created: { ok: boolean; address: string };
 
   beforeAll(async () => {
     // Create temporary test directory
@@ -35,6 +35,12 @@ describe('Agent CLI ↔ Demo Website Integration', () => {
     agentCli = join(rootDir, 'packages/agent/dist/cli.js');
 
     demo = await startDemoServer();
+
+    const { stdout } = await execAsync(
+      `HOME=${testDir} node ${agentCli} wallet create --force`,
+      { encoding: 'utf-8' }
+    );
+    created = JSON.parse(stdout);
   });
 
   afterAll(async () => {
@@ -42,16 +48,9 @@ describe('Agent CLI ↔ Demo Website Integration', () => {
     await rm(testDir, { recursive: true, force: true });
   });
 
-  it('creates a wallet', async () => {
-    const { stdout } = await execAsync(
-      `HOME=${testDir} node ${agentCli} wallet create --force`,
-      { encoding: 'utf-8' }
-    );
-
-    const result = JSON.parse(stdout);
-    expect(result.ok).toBe(true);
-    expect(result.address).toMatch(/^0x[a-fA-F0-9]{40}$/);
-    createdAddress = result.address;
+  it('creates a wallet', () => {
+    expect(created.ok).toBe(true);
+    expect(created.address).toMatch(/^0x[a-fA-F0-9]{40}$/);
   });
 
   it('shows wallet address', async () => {
@@ -63,7 +62,7 @@ describe('Agent CLI ↔ Demo Website Integration', () => {
 
     const result = JSON.parse(stdout);
     expect(result.ok).toBe(true);
-    expect(result.address).toBe(createdAddress);
+    expect(result.address).toBe(created.address);
   });
 
   it('sets budget limits', async () => {

@@ -17,7 +17,6 @@ import {
   waitFor,
   httpRequest,
   hasE2ECredentials,
-  testEnv,
   TestEnvironment,
 } from './setup';
 import { exec } from 'child_process';
@@ -63,9 +62,10 @@ describe.skipIf(!hasE2ECredentials())(
 
     // ── Agent CLI ──────────────────────────────────────────────────
 
+    // The CLI inherits PAPERWALL_PRIVATE_KEY: on the command line, a failure would print it
     it('Agent CLI creates wallet from PAPERWALL_PRIVATE_KEY', async () => {
       const { stdout } = await execAsync(
-        `HOME=${env.testWalletDir} PAPERWALL_PRIVATE_KEY=${env.privateKey} node ${agentCli} wallet address`,
+        `HOME=${env.testWalletDir} node ${agentCli} wallet address`,
         { encoding: 'utf-8' },
       );
 
@@ -95,7 +95,7 @@ describe.skipIf(!hasE2ECredentials())(
       const maxPriceUsdc = (Number(env.price) / 1_000_000).toFixed(6);
 
       const { stdout } = await execAsync(
-        `HOME=${env.testWalletDir} PAPERWALL_PRIVATE_KEY=${env.privateKey} node ${agentCli} fetch ${env.demoUrl}/index.html --max-price ${maxPriceUsdc}`,
+        `HOME=${env.testWalletDir} node ${agentCli} fetch ${env.demoUrl}/index.html --max-price ${maxPriceUsdc}`,
         { encoding: 'utf-8' },
       );
 

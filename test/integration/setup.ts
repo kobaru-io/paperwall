@@ -11,9 +11,9 @@
  * See .env.test.example for required variables.
  */
 
-import { spawn, ChildProcess } from 'child_process';
+import { spawn } from 'child_process';
 import { readFileSync } from 'fs';
-import { writeFile, mkdir, rm } from 'fs/promises';
+import { mkdir, rm } from 'fs/promises';
 import { join } from 'path';
 import { tmpdir } from 'os';
 import { randomBytes } from 'crypto';
@@ -137,8 +137,8 @@ async function findAvailablePort(startPort: number): Promise<number> {
 /**
  * Starts a simple HTTP server for the demo site
  */
-export async function startDemoServer(port?: number): Promise<{ url: string; stop: () => Promise<void> }> {
-  const actualPort = port ? await findAvailablePort(port) : await findAvailablePort(8080);
+export async function startDemoServer(): Promise<{ url: string; stop: () => Promise<void> }> {
+  const actualPort = await findAvailablePort(8080);
   return new Promise((resolve, reject) => {
     const rootDir = join(process.cwd(), '../..');
     const server = spawn('node', ['server.js', actualPort.toString()], {
@@ -286,6 +286,10 @@ export async function setupTestEnvironment(): Promise<TestEnvironment> {
     privateKey: privateKey || undefined,
     accessKey,
     network,
+  }).catch(async (error: unknown) => {
+    await demo.stop();
+    await rm(testWalletDir, { recursive: true, force: true });
+    throw error;
   });
 
   return {
