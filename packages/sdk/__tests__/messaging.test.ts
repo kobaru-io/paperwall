@@ -59,6 +59,47 @@ describe('initMessaging', () => {
     expect(message.network).toBe(VALID_CONFIG.network);
   });
 
+  it('leaves payTo out of the message when only a site key is set', () => {
+    const postSpy = vi.spyOn(window, 'postMessage');
+    const { payTo: _payTo, ...withoutWallet } = VALID_CONFIG;
+    initMessaging({ ...withoutWallet, siteKey: 'kbr_pub_0123456789ABCDEFGHIJabcdefghij01' });
+
+    const message = postSpy.mock.calls[0][0] as Record<string, unknown>;
+    expect(message).not.toHaveProperty('payTo');
+    expect(message.siteKey).toBe('kbr_pub_0123456789ABCDEFGHIJabcdefghij01');
+  });
+
+  it('sends both the wallet and the site key when both are set', () => {
+    const postSpy = vi.spyOn(window, 'postMessage');
+    initMessaging({ ...VALID_CONFIG, siteKey: 'kbr_pub_0123456789ABCDEFGHIJabcdefghij01' });
+
+    const message = postSpy.mock.calls[0][0] as Record<string, unknown>;
+    expect(message.payTo).toBe(VALID_CONFIG.payTo);
+    expect(message.siteKey).toBe('kbr_pub_0123456789ABCDEFGHIJabcdefghij01');
+  });
+
+  it('reports the wallet the extension paid when only a site key is set', async () => {
+    const onPaymentSuccess = vi.fn();
+    const { payTo: _payTo, ...withoutWallet } = VALID_CONFIG;
+    initMessaging({ ...withoutWallet, siteKey: 'kbr_pub_0123456789ABCDEFGHIJabcdefghij01', onPaymentSuccess });
+
+    const to = '0x3333333333333333333333333333333333333333';
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        data: {
+          type: 'PAPERWALL_PAYMENT_RESULT',
+          requestId: '550e8400-e29b-41d4-a716-446655440000',
+          success: true,
+          receipt: { txHash: '0xabc', to },
+        },
+        origin: window.location.origin,
+      }),
+    );
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(onPaymentSuccess).toHaveBeenCalledWith(expect.objectContaining({ to, payTo: to }));
+  });
+
   it('receiving PAPERWALL_PAYMENT_RESULT with matching requestId resolves payment promise', async () => {
     const onSuccess = vi.fn();
     const config: PaperwallConfig = {

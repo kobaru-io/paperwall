@@ -4,7 +4,7 @@ import { useState, useCallback } from 'react';
 import { useTranslations } from 'next-intl';
 import { motion } from 'motion/react';
 
-const FAQ_KEYS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const;
+const FAQ_KEYS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] as const;
 
 export default function FAQ() {
   const t = useTranslations('faq');

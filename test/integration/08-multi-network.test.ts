@@ -745,7 +745,7 @@ describe('Multi-Network: End-to-End Signal Flow', () => {
       extensionAccepts,
       balances,
       config.price,
-      config.payTo,
+      DEFAULT_PAY_TO,
     );
 
     expect(agentSelected).not.toBeNull();

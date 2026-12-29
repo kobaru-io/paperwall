@@ -118,7 +118,9 @@
     "q9": "Which browsers are supported?",
     "a9": "Currently Chrome and Chromium-based browsers (Edge, Brave, Arc). Firefox and Safari support is on our roadmap.",
     "q10": "How do I add Paperwall to my website?",
-    "a10": "Add a single script tag to your HTML. It takes less than 60 seconds. Check the 'For Publishers' section above for details."
+    "a10": "Add a single script tag to your HTML. It takes less than 60 seconds. Check the 'For Publishers' section above for details.",
+    "q11": "Can I use a facilitator other than Kobaru?",
+    "a11": "Yes. Paperwall is an open project built on the x402 standard, so it works with any facilitator that meets its requirements, listed in our publisher guide on GitHub. The facilitator is the service that processes the payments. Kobaru maintains Paperwall, and we recommend its facilitator: it's the default and works without an account. Each facilitator may have its own limits and fees."
   },
   "demo": {
     "title": "Try Paperwall",
