@@ -22,6 +22,7 @@ describe('Agent CLI ↔ Demo Website Integration', () => {
   let testDir: string;
   let agentCli: string;
   let demoServerUrl: string;
+  let createdAddress: string;
 
   beforeAll(async () => {
     // Create temporary test directory
@@ -42,29 +43,31 @@ describe('Agent CLI ↔ Demo Website Integration', () => {
 
   it('creates a wallet', async () => {
     const { stdout } = await execAsync(
-      `PAPERWALL_DATA_DIR=${testDir} node ${agentCli} wallet create --force`,
+      `HOME=${testDir} node ${agentCli} wallet create --force`,
       { encoding: 'utf-8' }
     );
 
     const result = JSON.parse(stdout);
     expect(result.ok).toBe(true);
     expect(result.address).toMatch(/^0x[a-fA-F0-9]{40}$/);
+    createdAddress = result.address;
   });
 
   it('shows wallet address', async () => {
+    // An exported private key would take precedence over the created wallet
     const { stdout } = await execAsync(
-      `PAPERWALL_DATA_DIR=${testDir} node ${agentCli} wallet address`,
+      `HOME=${testDir} PAPERWALL_PRIVATE_KEY= node ${agentCli} wallet address`,
       { encoding: 'utf-8' }
     );
 
     const result = JSON.parse(stdout);
     expect(result.ok).toBe(true);
-    expect(result.address).toMatch(/^0x[a-fA-F0-9]{40}$/);
+    expect(result.address).toBe(createdAddress);
   });
 
   it('sets budget limits', async () => {
     const { stdout } = await execAsync(
-      `PAPERWALL_DATA_DIR=${testDir} node ${agentCli} budget set --per-request 0.10 --daily 5.00 --total 50.00`,
+      `HOME=${testDir} node ${agentCli} budget set --per-request 0.10 --daily 5.00 --total 50.00`,
       { encoding: 'utf-8' }
     );
 
@@ -79,7 +82,7 @@ describe('Agent CLI ↔ Demo Website Integration', () => {
 
   it('shows budget status', async () => {
     const { stdout } = await execAsync(
-      `PAPERWALL_DATA_DIR=${testDir} node ${agentCli} budget status`,
+      `HOME=${testDir} node ${agentCli} budget status`,
       { encoding: 'utf-8' }
     );
 
@@ -111,7 +114,7 @@ describe('Agent CLI ↔ Demo Website Integration', () => {
 
     try {
       const { stdout } = await execAsync(
-        `PAPERWALL_DATA_DIR=${testDir} node ${agentCli} fetch ${testUrl} --max-price 0.05`,
+        `HOME=${testDir} node ${agentCli} fetch ${testUrl} --max-price 0.05`,
         { encoding: 'utf-8' }
       );
 
@@ -135,7 +138,7 @@ describe('Agent CLI ↔ Demo Website Integration', () => {
 
   it('shows payment history', async () => {
     const { stdout } = await execAsync(
-      `PAPERWALL_DATA_DIR=${testDir} node ${agentCli} history`,
+      `HOME=${testDir} node ${agentCli} history`,
       { encoding: 'utf-8' }
     );
 
@@ -147,7 +150,7 @@ describe('Agent CLI ↔ Demo Website Integration', () => {
   it('validates budget limit configuration', async () => {
     // Set very low budget
     const { stdout } = await execAsync(
-      `PAPERWALL_DATA_DIR=${testDir} node ${agentCli} budget set --per-request 0.001 --daily 0.01 --total 0.1`,
+      `HOME=${testDir} node ${agentCli} budget set --per-request 0.001 --daily 0.01 --total 0.1`,
       { encoding: 'utf-8' }
     );
 

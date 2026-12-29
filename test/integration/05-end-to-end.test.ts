@@ -65,7 +65,7 @@ describe.skipIf(!hasE2ECredentials())(
 
     it('Agent CLI creates wallet from PAPERWALL_PRIVATE_KEY', async () => {
       const { stdout } = await execAsync(
-        `PAPERWALL_DATA_DIR=${env.testWalletDir} PAPERWALL_PRIVATE_KEY=${env.privateKey} node ${agentCli} wallet address`,
+        `HOME=${env.testWalletDir} PAPERWALL_PRIVATE_KEY=${env.privateKey} node ${agentCli} wallet address`,
         { encoding: 'utf-8' },
       );
 
@@ -76,12 +76,12 @@ describe.skipIf(!hasE2ECredentials())(
 
     it('Agent CLI sets and reads budget', async () => {
       await execAsync(
-        `PAPERWALL_DATA_DIR=${env.testWalletDir} node ${agentCli} budget set --per-request 1.00 --daily 10.00 --total 100.00`,
+        `HOME=${env.testWalletDir} node ${agentCli} budget set --per-request 1.00 --daily 10.00 --total 100.00`,
         { encoding: 'utf-8' },
       );
 
       const { stdout } = await execAsync(
-        `PAPERWALL_DATA_DIR=${env.testWalletDir} node ${agentCli} budget status`,
+        `HOME=${env.testWalletDir} node ${agentCli} budget status`,
         { encoding: 'utf-8' },
       );
 
@@ -95,7 +95,7 @@ describe.skipIf(!hasE2ECredentials())(
       const maxPriceUsdc = (Number(env.price) / 1_000_000).toFixed(6);
 
       const { stdout } = await execAsync(
-        `PAPERWALL_DATA_DIR=${env.testWalletDir} PAPERWALL_PRIVATE_KEY=${env.privateKey} node ${agentCli} fetch ${env.demoUrl}/index.html --max-price ${maxPriceUsdc}`,
+        `HOME=${env.testWalletDir} PAPERWALL_PRIVATE_KEY=${env.privateKey} node ${agentCli} fetch ${env.demoUrl}/index.html --max-price ${maxPriceUsdc}`,
         { encoding: 'utf-8' },
       );
 

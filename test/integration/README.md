@@ -138,7 +138,6 @@ Before running integration tests:
 | Variable | Description | Default |
 |----------|-------------|---------|
 | `TEST_FACILITATOR_URL` | Facilitator service URL | `https://gateway.kobaru.io` |
-| `PAPERWALL_DATA_DIR` | Test wallet directory | Auto-generated temp dir |
 | `PAPERWALL_ACCESS_KEYS` | A2A server test keys | `test-key-123` |
 
 ## Mocking

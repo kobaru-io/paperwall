@@ -327,7 +327,7 @@ npm run build
 
 #### For Unit & Mocked Integration Tests (always run)
 
-No env vars needed — tests use mocks.
+No env vars needed — tests use mocks. Agent and integration tests run with a temporary home folder (`test/temp-home.ts`), so they never touch your `~/.paperwall/`.
 
 #### For E2E Tests (Integration Test 05, optional)
 

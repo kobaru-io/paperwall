@@ -203,7 +203,8 @@ export async function startAgentServer(
     const rootDir = join(process.cwd(), '../..');
     const env: Record<string, string | undefined> = {
       ...process.env,
-      PAPERWALL_DATA_DIR: walletDir,
+      HOME: walletDir,
+      USERPROFILE: walletDir,
       PAPERWALL_PORT: actualPort.toString(),
       PAPERWALL_ACCESS_KEYS: options?.accessKey ?? 'test-key-123',
     };

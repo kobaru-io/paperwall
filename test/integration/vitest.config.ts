@@ -5,6 +5,7 @@ export default defineConfig({
     name: 'integration',
     globals: true,
     environment: 'node',
+    setupFiles: ['../temp-home.ts'],
     testTimeout: 60000, // 60 seconds for integration tests (CLI operations can be slow)
     hookTimeout: 30000,
     teardownTimeout: 10000,
