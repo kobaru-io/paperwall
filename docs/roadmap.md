@@ -85,7 +85,7 @@ This document outlines development priorities for Paperwall, organized by timeli
 
 ### 2. Kobaru Console Integration
 
-- **Site keys** - Publishers register their wallets on Kobaru Console and get a public site key for their script
+- **Publisher keys** - Publishers register their wallets on Kobaru Console and get a public key for their script
 - **Improved dashboard** - Better integration with existing real-time dashboard
 
 ---

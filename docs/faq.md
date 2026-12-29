@@ -74,29 +74,29 @@ iOS Safari and Android Chrome are not yet supported.
 
 Payments cannot be processed while the facilitator is unavailable. The reader's funds remain in their wallet. No money is lost.
 
-You can switch to another facilitator by changing `data-facilitator-url`. If your script has a [site key](#what-is-a-site-key), replace it with a key from the new facilitator or with `data-pay-to`. See the next question.
+You can switch to another facilitator by changing `data-facilitator-url`. If your script has a [publisher key](#what-is-a-publisher-key), replace it with a key from the new facilitator or with `data-pay-to`. See the next question.
 
 ### Can I use a facilitator other than Kobaru's?
 
 **Yes.** Paperwall is maintained by [Kobaru](https://www.kobaru.io), and we recommend its facilitator: it is the default and works without an account. But Paperwall is built on the open x402 standard, so any facilitator that meets the [requirements](publisher-guide.md#choosing-a-facilitator) works.
 
-### What is a site key?
+### What is a publisher key?
 
-A public key that identifies your account with a facilitator. The script carries it in `data-site-key` instead of your wallet address, and the reader's client asks the facilitator which wallet to pay on each network. It is optional and works in client mode only: a script with just `data-pay-to` needs no account.
+A public key that identifies your account with a facilitator. The script carries it in `data-publisher-key` instead of your wallet address, and the reader's client asks the facilitator which wallet to pay on each network. It is optional and works in client mode only: a script with just `data-pay-to` needs no account. With Kobaru, each account has one publisher key, and it works on all of your sites.
 
-A site key only works with the facilitator that issued it. Any facilitator can support site keys: see the [requirements](publisher-guide.md#choosing-a-facilitator) and [Using a site key](publisher-guide.md#using-a-site-key).
+A publisher key only works with the facilitator that issued it. Any facilitator can support publisher keys: see the [requirements](publisher-guide.md#choosing-a-facilitator) and [Using a publisher key](publisher-guide.md#using-a-publisher-key).
 
-### Is it safe to publish my site key?
+### Is it safe to publish my publisher key?
 
 **Yes.** It only lets a client find your wallets and pay them. It can't change your wallets or move your money. A secret API key is different: never put one in a page. The SDK refuses Kobaru's secret keys, but that doesn't hide them. If you pasted one, revoke it and create another: it is already in the page's source.
 
 ### Do I need to edit my site to change my wallet?
 
-**Not if the script has only a site key.** Change the wallet in your facilitator account and leave the script as it is. If the script also has `data-pay-to`, or a `payTo` inside `data-accepts`, update or remove it too, or the payments are refused.
+**Not if the script has only a publisher key.** Change the wallet in your facilitator account and leave the script as it is. If the script also has `data-pay-to`, or a `payTo` inside `data-accepts`, update or remove it too, or the payments are refused.
 
 If you replace the key itself, update the script on every page. With Kobaru, the old key stops working within about a minute.
 
-Without a site key, the wallet is in the script, so you need to edit it there.
+Without a publisher key, the wallet is in the script, so you need to edit it there.
 
 ### What if I reach my facilitator's monthly limit?
 
@@ -341,7 +341,7 @@ See [Developer Guide](developer-guide.md) for full details.
 
 ### Can I self-host a facilitator?
 
-**Yes.** Set `data-facilitator-url` to its address. It must meet the [facilitator requirements](publisher-guide.md#choosing-a-facilitator). A site key from another facilitator doesn't work there: use one from yours, or `data-pay-to`. If you don't want to run one, we recommend Kobaru's, the default.
+**Yes.** Set `data-facilitator-url` to its address. It must meet the [facilitator requirements](publisher-guide.md#choosing-a-facilitator). A publisher key from another facilitator doesn't work there: use one from yours, or `data-pay-to`. If you don't want to run one, we recommend Kobaru's, the default.
 
 ### Does Paperwall work with other x402 tools?
 

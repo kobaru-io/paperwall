@@ -156,7 +156,7 @@
     "accountLabel": "Kobaru account",
     "accountNone": "Without an account",
     "accountFree": "Free account",
-    "accountFreeBenefit": "The script carries a public site key instead of your wallet address, so you can change the wallet without touching your site.",
+    "accountFreeBenefit": "The script carries a publisher key instead of your wallet address, so you can change the wallet without touching your site.",
     "accountFreeReady": "Sign up at Kobaru and your script will be ready there.",
     "accountFreeCta": "Create a free account",
     "walletLabel": "Your wallet address",

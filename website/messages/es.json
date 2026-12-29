@@ -156,7 +156,7 @@
     "accountLabel": "Cuenta de Kobaru",
     "accountNone": "Sin cuenta",
     "accountFree": "Cuenta gratuita",
-    "accountFreeBenefit": "El script lleva una clave de sitio pública en lugar de la dirección de tu billetera, así que puedes cambiar de billetera sin tocar tu sitio.",
+    "accountFreeBenefit": "El script lleva una clave de editor (publisher key) en lugar de la dirección de tu billetera, así que puedes cambiar de billetera sin tocar tu sitio.",
     "accountFreeReady": "Regístrate en Kobaru y el script estará listo allí.",
     "accountFreeCta": "Crear una cuenta gratuita",
     "walletLabel": "Tu dirección de billetera",
