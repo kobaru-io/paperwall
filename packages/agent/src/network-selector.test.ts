@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { selectNetwork } from './network-selector.js';
+import { rankOffers, selectNetwork } from './network-selector.js';
+import type { AcceptEntry } from './network-selector.js';
 
 const PAY_TO = '0x1111111111111111111111111111111111111111';
 
@@ -151,5 +152,25 @@ describe('selectNetwork (agent)', () => {
     expect(result).not.toBeNull();
     // Should skip eip155:8453 (bad asset) and select eip155:324705682
     expect(result?.network).toBe('eip155:324705682');
+  });
+});
+
+describe('rankOffers', () => {
+  const rank = (terms: Record<string, unknown>): string[] =>
+    rankOffers([{ network: 'eip155:8453', payTo: PAY_TO, ...terms } as unknown as AcceptEntry]).map((offer) => offer.amount);
+
+  it.each(['0', '10000', '9'.repeat(78)])('keeps an offer with the amount %j', (amount) => {
+    expect(rank({ amount })).toEqual([amount]);
+  });
+
+  it.each([undefined, null, 10_000, '', '0x2710', ' 10000', '10000\n', '-1', '+1', '1.5', '1e4', 'abc', '9'.repeat(79)])(
+    'drops an offer with the amount %j',
+    (amount) => {
+      expect(rank({ amount })).toEqual([]);
+    },
+  );
+
+  it.each([null, 5, {}])('drops an offer with the asset %j', (asset) => {
+    expect(rank({ amount: '10000', asset })).toEqual([]);
   });
 });

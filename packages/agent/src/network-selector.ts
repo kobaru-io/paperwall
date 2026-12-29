@@ -19,16 +19,21 @@ export interface ResolvedPaymentOption {
   readonly payTo: string;
 }
 
+/** 78 digits hold any uint256. The site writes the amount, so its type is not trusted. */
+const ATOMIC_AMOUNT = /^\d{1,78}$/;
+
 /**
- * Resolve the offers the agent can pay: known network and the network's own
- * USDC. Sorted by network priority, best first; the order of the page breaks
- * ties. Pure function with no side effects.
+ * Resolve the offers the agent can pay: known network, the network's own USDC
+ * and a valid amount. Sorted by network priority, best first; the order of the
+ * page breaks ties. Pure function with no side effects.
  */
 export function rankOffers(accepts: ReadonlyArray<AcceptEntry>): ResolvedPaymentOption[] {
   return accepts
     .flatMap((entry) => {
       const asset = getExpectedAsset(entry.network);
       if (!asset) return []; // unknown network
+      if (typeof entry.amount !== 'string' || !ATOMIC_AMOUNT.test(entry.amount)) return [];
+      if (entry.asset !== undefined && typeof entry.asset !== 'string') return [];
       if (entry.asset && entry.asset.toLowerCase() !== asset.toLowerCase()) return []; // not USDC
       return [{ network: entry.network, amount: entry.amount, asset, payTo: entry.payTo }];
     })

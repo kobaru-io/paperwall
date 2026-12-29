@@ -352,7 +352,7 @@ async function resolvePaymentNetwork(
     const accept = rankOffers(onNetwork)[0];
     return accept
       ? { ok: true, accept }
-      : refuse('asset_mismatch', `Publisher does not accept USDC on network ${options.network}`);
+      : refuse('asset_mismatch', `Publisher has no valid USDC offer on network ${options.network}`);
   }
 
   const ranked = rankOffers(accepts);

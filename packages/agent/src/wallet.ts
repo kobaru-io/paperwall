@@ -24,6 +24,7 @@ import { KeyCache } from './key-cache.js';
 
 const DEFAULT_NETWORK = 'eip155:324705682';
 const WALLET_FILENAME = 'wallet.json';
+const BALANCE_TIMEOUT_MS = 5000;
 
 // -- Types ---
 
@@ -482,6 +483,7 @@ export async function getBalance(network?: string): Promise<BalanceInfo> {
         'latest',
       ],
     }),
+    signal: AbortSignal.timeout(BALANCE_TIMEOUT_MS),
   });
 
   const json = (await response.json()) as { result?: string; error?: { message: string } };

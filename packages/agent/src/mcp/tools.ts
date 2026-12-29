@@ -60,6 +60,7 @@ Common failures:
 - budget_exceeded: Spending limit reached. User needs to increase budget.
 - max_price_exceeded: Price is above maxPrice. Do not retry with the same maxPrice.
 - no_wallet: No wallet configured. User needs to run "paperwall wallet create".
+- no_balance: Not enough USDC on any network the site accepts. Nothing was charged. User needs to add funds.
 - no_budget: No budget set and no maxPrice given. Provide maxPrice or ask user to set budget.
 - payment_not_accepted: The payment service refused the payment and reported that nothing was
   charged. Do not retry automatically; only a temporary refusal may pass later.

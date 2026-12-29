@@ -48,8 +48,8 @@ interface SignedPayment {
 
 /** What the fake site, facilitator and RPC do. Reset before each test. */
 export interface PaidSite {
-  /** Offers of the page: network and price in atomic units. */
-  offers: ReadonlyArray<{ readonly network: string; readonly amount: string }>;
+  /** Offers of the page: network and price in atomic units. Any value, so that a test can break them. */
+  offers: ReadonlyArray<{ readonly network: string; readonly amount?: unknown; readonly asset?: unknown }>;
   /** Balance on each network. A network left out makes its RPC fail. */
   balances: Record<string, number>;
   /** Runs before a payment is answered. Throw to fail the payment. */
@@ -133,12 +133,12 @@ async function answer(site: PaidSite, checks: Array<Promise<string | undefined>>
   }
 
   const accepts = site.offers.map((offer) => ({
-    ...offer,
     scheme: 'exact',
     asset: getNetwork(offer.network).usdcAddress,
     payTo: PUBLISHER,
     maxTimeoutSeconds: 60,
     extra: { name: 'USDC', version: '2' },
+    ...offer,
   }));
 
   switch (new URL(request.url).pathname) {
@@ -157,7 +157,7 @@ async function answer(site: PaidSite, checks: Array<Promise<string | undefined>>
       return new Response(`<meta name="x402-payment-required" content="${encode(signal)}">`, { headers: { 'Content-Type': 'text/html' } });
     }
     case '/supported':
-      return Response.json({ kinds: accepts.map(({ network, asset }) => ({ scheme: 'exact', network, extra: { name: 'USDC', version: '2', asset } })) });
+      return Response.json({ kinds: accepts.map(({ network }) => ({ scheme: 'exact', network, extra: { name: 'USDC', version: '2', asset: getNetwork(network).usdcAddress } })) });
     case '/settle':
     case '/pay': {
       const body = (await request.json()) as { paymentPayload: SignedPayment };
