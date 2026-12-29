@@ -219,12 +219,12 @@ export async function fetchWithPayment(
     };
   }
 
-  // Step 5a: With a site key, the page may leave out the wallets: the facilitator has them
+  // Step 5a: With a publisher key, the page may leave out the wallets: the facilitator has them
   let accepts = metaTag.accepts;
   let supported: SupportedResponse | undefined;
-  if (metaTag.mode === 'client' && metaTag.siteKey && accepts.some((a) => a.payTo === undefined)) {
+  if (metaTag.mode === 'client' && metaTag.publisherKey && accepts.some((a) => a.payTo === undefined)) {
     try {
-      supported = await fetchSupported(metaTag.facilitatorUrl, metaTag.siteKey);
+      supported = await fetchSupported(metaTag.facilitatorUrl, metaTag.publisherKey);
       accepts = fillPayTo(accepts, supported);
     } catch (error: unknown) {
       return buildPaymentError(url, error);
@@ -274,7 +274,7 @@ export async function fetchWithPayment(
       return await handleServerMode(
         url,
         response.status,
-        { facilitatorUrl: metaTag.facilitatorUrl, siteKey: metaTag.siteKey, paymentUrl: metaTag.paymentUrl },
+        { facilitatorUrl: metaTag.facilitatorUrl, publisherKey: metaTag.publisherKey, paymentUrl: metaTag.paymentUrl },
         accept,
       );
     }
@@ -800,7 +800,7 @@ async function handleClientMode(
   statusCode: number,
   contentType: string,
   content: string,
-  metaTag: { facilitatorUrl: string; siteKey?: string; optimistic: boolean },
+  metaTag: { facilitatorUrl: string; publisherKey?: string; optimistic: boolean },
   accept: { network: string; amount: string; asset: string; payTo: string },
   options: FetchOptions,
   supported?: SupportedResponse,
@@ -828,7 +828,7 @@ async function handleClientMode(
     // Step 4b: Get /supported, unless it was already fetched for this payment
     const domainInfo = await getSupported(
       metaTag.facilitatorUrl,
-      metaTag.siteKey ?? '',
+      metaTag.publisherKey ?? '',
       accept.network,
       supported,
     );
@@ -863,7 +863,7 @@ async function handleClientMode(
 
     if (optimistic) {
       // Return content immediately with pending status, settle in background
-      const settlementPromise = settle(metaTag.facilitatorUrl, metaTag.siteKey ?? '', paymentPayload, paymentRequirements)
+      const settlementPromise = settle(metaTag.facilitatorUrl, metaTag.publisherKey ?? '', paymentPayload, paymentRequirements)
         .then((settleResult) => {
           log(`Payment settled, txHash: ${settleResult.txHash}`);
           appendPayment({
@@ -918,7 +918,7 @@ async function handleClientMode(
     // Step 4e: POST /settle (non-optimistic: wait for settlement)
     const settleResult = await settle(
       metaTag.facilitatorUrl,
-      metaTag.siteKey ?? '',
+      metaTag.publisherKey ?? '',
       paymentPayload,
       paymentRequirements,
     );
@@ -1019,7 +1019,7 @@ function buildPaymentError(url: string, error: unknown): FetchError {
 async function handleServerMode(
   url: string,
   statusCode: number,
-  metaTag: { facilitatorUrl: string; siteKey?: string; paymentUrl: string },
+  metaTag: { facilitatorUrl: string; publisherKey?: string; paymentUrl: string },
   accept: { network: string; amount: string; asset: string; payTo: string },
 ): Promise<FetchResult> {
   try {
@@ -1045,7 +1045,7 @@ async function handleServerMode(
     // Step 1: Get /supported from facilitator (need domain info for signing)
     const domainInfo = await getSupported(
       metaTag.facilitatorUrl,
-      metaTag.siteKey ?? '',
+      metaTag.publisherKey ?? '',
       accept.network,
     );
 

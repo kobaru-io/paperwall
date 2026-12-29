@@ -6,7 +6,7 @@
  * describing the payment terms.
  */
 
-import { findInitConfigs, findScripts } from './page-scripts.js';
+import { findInitConfigs, findScripts, UNREADABLE } from './page-scripts.js';
 
 export interface AcceptedPayment {
   readonly scheme: string;
@@ -20,7 +20,7 @@ export interface MetaTagPayload {
   readonly x402Version: 2;
   readonly mode: 'client' | 'server';
   readonly facilitatorUrl: string;
-  readonly siteKey?: string;
+  readonly publisherKey?: string;
   readonly paymentUrl?: string;
   /** Empty when the page asks for a payment that must not be made. */
   readonly accepts: readonly AcceptedPayment[];
@@ -100,12 +100,12 @@ export function parseMetaTag(html: string): MetaTagPayload | null {
     return null;
   }
 
-  if (!isOptionalString(parsed['siteKey'])) {
-    return null;
-  }
-  const siteKey = readSiteKey(parsed['siteKey']);
-  if (siteKey && isSecretApiKey(siteKey)) {
+  const publisherKey = readPublisherKey(parsed);
+  if (publisherKey === null) {
     return REFUSED;
+  }
+  if (!isOptionalString(parsed['publisherKey']) || !isOptionalString(parsed['siteKey'])) {
+    return null;
   }
 
   // Validate accepts array
@@ -179,7 +179,7 @@ export function parseMetaTag(html: string): MetaTagPayload | null {
     x402Version: 2,
     mode,
     facilitatorUrl,
-    ...(siteKey ? { siteKey } : {}),
+    ...(publisherKey ? { publisherKey } : {}),
     ...(typeof paymentUrl === 'string' ? { paymentUrl } : {}),
     accepts: validatedAccepts,
     optimistic,
@@ -208,6 +208,7 @@ export function parseScriptTag(html: string): MetaTagPayload | null {
       mode: data('mode'),
       asset: data('asset'),
       paymentUrl: data('payment-url'),
+      publisherKey: data('publisher-key'),
       siteKey: data('site-key'),
       optimistic: data('optimistic'),
     });
@@ -255,21 +256,21 @@ export function parseInitCall(html: string): MetaTagPayload | null {
 /** Build the payload from a config whose values may be missing or unreadable. */
 function buildFromConfig(config: Readonly<Record<string, unknown>>): MetaTagPayload | null {
   const { facilitatorUrl, price, payTo, network, asset, accepts } = config;
-  const siteKey = readSiteKey(config['siteKey']);
-  if (siteKey && isSecretApiKey(siteKey)) return REFUSED;
+  const publisherKey = readPublisherKey(config);
+  if (publisherKey === null) return REFUSED;
   if (typeof facilitatorUrl !== 'string') return null;
 
   const shared = {
     facilitatorUrl,
     mode: readString(config['mode']),
     paymentUrl: readString(config['paymentUrl']),
-    siteKey,
+    publisherKey,
     optimistic: String(config['optimistic']),
   };
 
-  // With a site key, the facilitator knows the wallet of each network. Only in
+  // With a publisher key, the facilitator knows the wallet of each network. Only in
   // client mode, and a mode that cannot be read is not assumed to be one.
-  const payToOptional = Boolean(siteKey) && (config['mode'] === undefined || config['mode'] === 'client');
+  const payToOptional = Boolean(publisherKey) && (config['mode'] === undefined || config['mode'] === 'client');
 
   // Mode A: single-network with individual properties
   if (network !== undefined) {
@@ -301,7 +302,7 @@ interface RawPaymentConfig {
   readonly mode?: string;
   readonly asset?: string;
   readonly paymentUrl?: string;
-  readonly siteKey?: string;
+  readonly publisherKey?: string;
   readonly optimistic?: string;
 }
 
@@ -325,7 +326,7 @@ interface RawMultiNetworkConfig {
   readonly accepts: readonly RawAcceptEntry[];
   readonly mode?: string;
   readonly paymentUrl?: string;
-  readonly siteKey?: string;
+  readonly publisherKey?: string;
   readonly optimistic?: string;
 }
 
@@ -360,9 +361,19 @@ function readString(value: unknown): string | undefined {
   return typeof value === 'string' ? value : undefined;
 }
 
-/** Read a site key like the publisher SDK does: trimmed, and absent when blank. */
-function readSiteKey(value: unknown): string | undefined {
-  return readString(value)?.trim() || undefined;
+/**
+ * Read the publisher key of a page like the publisher SDK does: trimmed, and
+ * absent when blank. `siteKey` is its deprecated name, used by pages with SDK
+ * 0.2.0 and 0.3.0: the first non-blank of the two wins, `publisherKey` first.
+ *
+ * Returns null, to refuse the page, when either name holds a secret API key.
+ */
+function readPublisherKey(page: Readonly<Record<string, unknown>>): string | undefined | null {
+  const keys = [page['publisherKey'], page['siteKey']].map((value) => readString(value)?.trim());
+  if (keys.some((key) => key !== undefined && isSecretApiKey(key))) return null;
+  // Set but unreadable, such as a variable: siteKey may name another account
+  if (keys[0] === undefined && page['publisherKey'] === UNREADABLE) return undefined;
+  return keys.find((key) => key);
 }
 
 /** Detects a Kobaru secret API key, even with invisible characters in it. Same rule as the SDK. */
@@ -413,7 +424,7 @@ function buildPayload(config: RawPaymentConfig): MetaTagPayload | null {
     x402Version: 2,
     mode,
     facilitatorUrl: config.facilitatorUrl,
-    ...(config.siteKey ? { siteKey: config.siteKey } : {}),
+    ...(config.publisherKey ? { publisherKey: config.publisherKey } : {}),
     ...(config.paymentUrl ? { paymentUrl: config.paymentUrl } : {}),
     accepts: [
       {
@@ -486,7 +497,7 @@ function buildMultiNetworkPayload(config: RawMultiNetworkConfig): MetaTagPayload
     x402Version: 2,
     mode,
     facilitatorUrl: config.facilitatorUrl,
-    ...(config.siteKey ? { siteKey: config.siteKey } : {}),
+    ...(config.publisherKey ? { publisherKey: config.publisherKey } : {}),
     ...(config.paymentUrl ? { paymentUrl: config.paymentUrl } : {}),
     accepts: validatedAccepts,
     optimistic: config.optimistic !== 'false',

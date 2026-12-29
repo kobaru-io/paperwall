@@ -60,6 +60,28 @@ describe('bridge', () => {
       expect(sentMessage.network).toBe('eip155:324705682');
     });
 
+    it.each([
+      ['only the new name', { publisherKey: 'kbr_pub_new' }, 'kbr_pub_new'],
+      ['only the deprecated name', { siteKey: 'kbr_pub_old' }, 'kbr_pub_old'],
+      ['both names', { publisherKey: 'kbr_pub_new', siteKey: 'kbr_pub_old' }, 'kbr_pub_new'],
+      ['a blank new name', { publisherKey: '  ', siteKey: ' kbr_pub_old ' }, 'kbr_pub_old'],
+      ['a new name that is not a string', { publisherKey: { trim: 1 }, siteKey: 'kbr_pub_old' }, 'kbr_pub_old'],
+      ['no usable value', { publisherKey: 42, siteKey: null }, undefined],
+      ['a secret in the new name', { publisherKey: 'kbr_live_abc', siteKey: 'kbr_pub_old' }, 'kbr_live_abc'],
+      ['a secret in the old name', { publisherKey: 'kbr_pub_new', siteKey: 'kbr_test_abc' }, 'kbr_test_abc'],
+    ])('relays the publisher key of a page with %s', (_case, keys, expected) => {
+      initBridge();
+
+      window.dispatchEvent(new MessageEvent('message', {
+        data: { type: 'PAPERWALL_PAYMENT_REQUIRED', ...keys },
+        origin: window.location.origin,
+      }));
+
+      const sentMessage = sendMessageMock.mock.calls[0]![0];
+      expect(sentMessage.publisherKey).toBe(expected);
+      expect(sentMessage).not.toHaveProperty('siteKey');
+    });
+
     it('messages from wrong origin are ignored', async () => {
       initBridge();
 
