@@ -1,11 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import { flushPendingSettlements } from './payment-engine.js';
-import { useSiteKeyBackend, json, PAGE_URL, SKALE, WALLET_A } from './__tests__/helpers/site-key-backend.js';
+import { usePublisherKeyBackend, json, PAGE_URL, SKALE, WALLET_A } from './__tests__/helpers/publisher-key-backend.js';
 
 const NEUTRAL_MESSAGE = 'The payment could not be completed. You were not charged.';
 
-describe('fetchWithPayment with a site key: refusals', () => {
-  const { backend, requests, signed, stderr, pay, history } = useSiteKeyBackend();
+describe('fetchWithPayment with a publisher key: refusals', () => {
+  const { backend, requests, signed, stderr, pay, history } = usePublisherKeyBackend();
 
   const REFUSED = [400, 401, 402, 403, 404, 422, 429, 503];
 
@@ -59,7 +59,7 @@ describe('fetchWithPayment with a site key: refusals', () => {
   });
 
   it('refuses a page with a secret key, and never sends or logs the key', async () => {
-    backend.siteKey = ' kbr_live_abc123';
+    backend.publisherKey = ' kbr_live_abc123';
     backend.offers = [{ network: SKALE, payTo: WALLET_A }];
 
     const result = await pay();
@@ -69,7 +69,7 @@ describe('fetchWithPayment with a site key: refusals', () => {
   });
 
   it('keeps the facilitator error for /supported without a key', async () => {
-    backend.siteKey = undefined;
+    backend.publisherKey = undefined;
     backend.offers = [{ network: SKALE, payTo: WALLET_A }];
     backend.supported = () => json({}, 429);
     expect(await pay()).toMatchObject({ error: 'facilitator_error' });
@@ -90,12 +90,12 @@ describe('fetchWithPayment with a site key: refusals', () => {
   });
 
   it('records an optimistic refusal as failed', async () => {
-    backend.settle = () => json({ error: 'site_key_recipient_mismatch' }, 403);
+    backend.settle = () => json({ error: 'publisher_key_recipient_mismatch' }, 403);
 
     expect(await pay({ optimistic: true })).toMatchObject({ ok: true, payment: { status: 'pending' } });
     await flushPendingSettlements();
 
     expect(history()).toMatchObject([{ status: 'failed', txHash: '', error: NEUTRAL_MESSAGE }]);
-    expect(stderr()).toContain('HTTP 403: site_key_recipient_mismatch');
+    expect(stderr()).toContain('HTTP 403: publisher_key_recipient_mismatch');
   });
 });

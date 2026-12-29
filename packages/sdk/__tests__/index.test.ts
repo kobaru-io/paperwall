@@ -252,32 +252,34 @@ describe('Script tag auto-init', () => {
     script.remove();
   });
 
-  it('autoInit with only a site key initializes the SDK without a wallet', () => {
+  it('autoInit with only a publisher key initializes the SDK without a wallet', () => {
     const script = document.createElement('script');
     script.setAttribute('data-facilitator-url', 'https://gateway.kobaru.io');
-    script.setAttribute('data-site-key', 'kbr_pub_0123456789ABCDEFGHIJabcdefghij01');
+    script.setAttribute('data-publisher-key', 'kbr_pub_0123456789ABCDEFGHIJabcdefghij01');
     script.setAttribute('data-price', '10000');
     script.setAttribute('data-network', 'eip155:324705682');
 
     const instance = Paperwall.autoInit(script);
     const meta = document.querySelector<HTMLMetaElement>('meta[name="x402-payment-required"]');
+    expect(meta!.getAttribute('data-publisher-key')).toBe('kbr_pub_0123456789ABCDEFGHIJabcdefghij01');
     expect(meta!.getAttribute('data-site-key')).toBe('kbr_pub_0123456789ABCDEFGHIJabcdefghij01');
     expect(atob(meta!.content)).not.toContain('payTo');
     instance!.destroy();
   });
 
-  it('autoInit with only a site key and data-accepts leaves the missing wallets out', () => {
+  it('autoInit with only a publisher key and data-accepts leaves the missing wallets out', () => {
     const postSpy = vi.spyOn(window, 'postMessage');
     const payTo = '0x3333333333333333333333333333333333333333';
     const accepts = [{ network: 'eip155:8453' }, { network: 'eip155:1', payTo }];
     const script = document.createElement('script');
     script.setAttribute('data-facilitator-url', 'https://gateway.kobaru.io');
-    script.setAttribute('data-site-key', 'kbr_pub_0123456789ABCDEFGHIJabcdefghij01');
+    script.setAttribute('data-publisher-key', 'kbr_pub_0123456789ABCDEFGHIJabcdefghij01');
     script.setAttribute('data-price', '10000');
     script.setAttribute('data-accepts', JSON.stringify(accepts));
 
     const instance = Paperwall.autoInit(script);
     const meta = document.querySelector<HTMLMetaElement>('meta[name="x402-payment-required"]');
+    expect(meta!.getAttribute('data-publisher-key')).toBe('kbr_pub_0123456789ABCDEFGHIJabcdefghij01');
     expect(meta!.getAttribute('data-site-key')).toBe('kbr_pub_0123456789ABCDEFGHIJabcdefghij01');
     expect(JSON.parse(atob(meta!.content)).accepts).toEqual([
       { scheme: 'exact', network: 'eip155:8453', amount: '10000' },
@@ -285,7 +287,32 @@ describe('Script tag auto-init', () => {
     ]);
     const message = postSpy.mock.calls[0][0] as Record<string, unknown>;
     expect(message).not.toHaveProperty('payTo');
+    expect(message.publisherKey).toBe('kbr_pub_0123456789ABCDEFGHIJabcdefghij01');
     expect(message.siteKey).toBe('kbr_pub_0123456789ABCDEFGHIJabcdefghij01');
+    instance!.destroy();
+  });
+
+  it.each(['init', 'autoInit'] as const)('%s with the old key name emits both names', (entryPoint) => {
+    const postSpy = vi.spyOn(window, 'postMessage');
+    const key = 'kbr_pub_0123456789ABCDEFGHIJabcdefghij01';
+    const config = {
+      facilitatorUrl: 'https://gateway.kobaru.io',
+      price: '10000',
+      network: 'eip155:324705682',
+    };
+    const script = document.createElement('script');
+    script.setAttribute('data-facilitator-url', config.facilitatorUrl);
+    script.setAttribute('data-price', config.price);
+    script.setAttribute('data-network', config.network);
+    script.setAttribute('data-site-key', key);
+
+    const instance =
+      entryPoint === 'init' ? Paperwall.init({ ...config, siteKey: key }) : Paperwall.autoInit(script);
+
+    const meta = document.querySelector<HTMLMetaElement>('meta[name="x402-payment-required"]');
+    expect(meta!.getAttribute('data-publisher-key')).toBe(key);
+    expect(meta!.getAttribute('data-site-key')).toBe(key);
+    expect(postSpy.mock.calls[0][0]).toMatchObject({ publisherKey: key, siteKey: key });
     instance!.destroy();
   });
 
@@ -295,7 +322,7 @@ describe('Script tag auto-init', () => {
       const postSpy = vi.spyOn(window, 'postMessage');
       const script = document.createElement('script');
       script.setAttribute('data-facilitator-url', 'https://gateway.kobaru.io');
-      script.setAttribute('data-site-key', secretKey);
+      script.setAttribute('data-publisher-key', secretKey);
       script.setAttribute('data-price', '10000');
       script.setAttribute('data-network', 'eip155:324705682');
 

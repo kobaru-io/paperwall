@@ -12,7 +12,7 @@ const CLIENT_META_PAYLOAD = {
   x402Version: 2,
   mode: 'client',
   facilitatorUrl: 'https://gateway.kobaru.io',
-  siteKey: 'kbr_pub_abc123',
+  publisherKey: 'kbr_pub_abc123',
   accepts: [
     {
       scheme: 'exact',

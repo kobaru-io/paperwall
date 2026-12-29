@@ -3,6 +3,7 @@
 import { useState, useCallback } from 'react';
 import { useTranslations } from 'next-intl';
 import { Link } from '@/i18n/navigation';
+import AccountChoice, { type AccountOption } from './account-choice';
 
 // -- Types ---
 
@@ -164,6 +165,7 @@ export default function SetupForm() {
     paymentUrl: '',
   });
 
+  const [account, setAccount] = useState<AccountOption>('none');
   const [copied, setCopied] = useState(false);
   const [customPrice, setCustomPrice] = useState(false);
 
@@ -200,7 +202,9 @@ export default function SetupForm() {
       </div>
 
       <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6 sm:py-12">
-        <div className="grid grid-cols-1 gap-0 md:grid-cols-2">
+        <AccountChoice value={account} onChange={setAccount} />
+
+        <div className="grid grid-cols-1 gap-0 md:grid-cols-2" hidden={account === 'free'}>
 
           {/* Left — form */}
           <div className="border-2 border-[var(--border)] bg-[var(--card)] p-4 shadow-[6px_6px_0_var(--border)] sm:p-8 md:border-r-0">
@@ -227,6 +231,8 @@ export default function SetupForm() {
                 placeholder={t('walletPlaceholder')}
                 value={config.walletAddress}
                 onChange={(e) => set({ walletAddress: e.target.value })}
+                // Stops the browser from restoring an address that the script does not have.
+                autoComplete="off"
                 className={[
                   'w-full border-2 bg-[var(--background)] px-4 py-3 font-mono text-sm',
                   'focus:outline-none focus:ring-2 focus:ring-[var(--ring)]',

@@ -67,16 +67,18 @@ describe('emitSignal', () => {
     expect(meta.getAttribute('data-mode')).toBe('client');
   });
 
-  it('sets data-site-key and keeps payTo when both are present', () => {
-    emitSignal({ ...VALID_CONFIG, siteKey: 'kbr_pub_0123456789ABCDEFGHIJabcdefghij01' });
+  it('sets both key attributes and keeps payTo when both are present', () => {
+    emitSignal({ ...VALID_CONFIG, publisherKey: 'kbr_pub_0123456789ABCDEFGHIJabcdefghij01' });
     const meta = getMetaTag()!;
+    expect(meta.getAttribute('data-publisher-key')).toBe('kbr_pub_0123456789ABCDEFGHIJabcdefghij01');
     expect(meta.getAttribute('data-site-key')).toBe('kbr_pub_0123456789ABCDEFGHIJabcdefghij01');
     expect(decodeMetaContent(meta).accepts[0].payTo).toBe(VALID_CONFIG.payTo);
   });
 
-  it('does not set data-site-key attribute when siteKey is absent', () => {
+  it('does not set the key attributes when publisherKey is absent', () => {
     emitSignal(VALID_CONFIG);
     const meta = getMetaTag()!;
+    expect(meta.hasAttribute('data-publisher-key')).toBe(false);
     expect(meta.hasAttribute('data-site-key')).toBe(false);
   });
 
@@ -217,11 +219,11 @@ describe('emitSignal', () => {
 });
 
 describe('emitSignal without payTo', () => {
-  const SITE_KEY_CONFIG: PaperwallConfig = {
+  const PUBLISHER_KEY_CONFIG: PaperwallConfig = {
     facilitatorUrl: 'https://gateway.kobaru.io',
     price: '10000',
     mode: 'client',
-    siteKey: 'kbr_pub_0123456789ABCDEFGHIJabcdefghij01',
+    publisherKey: 'kbr_pub_0123456789ABCDEFGHIJabcdefghij01',
   };
 
   afterEach(() => {
@@ -229,19 +231,19 @@ describe('emitSignal without payTo', () => {
   });
 
   it('leaves payTo out of a single-network signal', () => {
-    emitSignal({ ...SITE_KEY_CONFIG, network: 'eip155:8453' });
+    emitSignal({ ...PUBLISHER_KEY_CONFIG, network: 'eip155:8453' });
     const meta = getMetaTag()!;
     expect(atob(meta.content)).not.toContain('payTo');
     expect(decodeMetaContent(meta).accepts).toEqual([
       { scheme: 'exact', network: 'eip155:8453', amount: '10000' },
     ]);
-    expect(meta.getAttribute('data-site-key')).toBe(SITE_KEY_CONFIG.siteKey);
+    expect(meta.getAttribute('data-publisher-key')).toBe(PUBLISHER_KEY_CONFIG.publisherKey);
   });
 
   it('keeps the payTo of an entry without lending it to the others', () => {
     const payTo = '0x3333333333333333333333333333333333333333';
     emitSignal({
-      ...SITE_KEY_CONFIG,
+      ...PUBLISHER_KEY_CONFIG,
       accepts: [{ network: 'eip155:1', payTo }, { network: 'eip155:8453' }],
     });
     expect(decodeMetaContent(getMetaTag()!).accepts).toEqual([

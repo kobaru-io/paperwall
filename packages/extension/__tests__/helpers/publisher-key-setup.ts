@@ -1,7 +1,7 @@
 import { beforeEach, afterEach, vi } from 'vitest';
 import { createStorageMock } from './storage-mock.js';
 
-// Pages that publish a site key, with the real facilitator client: only the
+// Pages that publish a publisher key, with the real facilitator client: only the
 // network calls, the balances and the signature are replaced.
 
 const local = createStorageMock();
@@ -39,7 +39,7 @@ export const SKALE = 'eip155:324705682';
 export const BASE = 'eip155:84532';
 export const SKALE_MAINNET = 'eip155:1187947933';
 export const BASE_MAINNET = 'eip155:8453';
-export const SITE_KEY = 'kbr_pub_0123456789abcdefghijABCDEFGHIJ01';
+export const PUBLISHER_KEY = 'kbr_pub_0123456789abcdefghijABCDEFGHIJ01';
 export const WALLET_A = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8';
 export const WALLET_B = '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC';
 export const REFUSED = 'The payment could not be completed. You were not charged.';
@@ -84,7 +84,7 @@ export function announce(
     network: accepts[0]!['network'],
     mode: 'client',
     optimistic: 'false',
-    siteKey: SITE_KEY,
+    publisherKey: PUBLISHER_KEY,
     signal: { x402Version: 2, resource: { url: PAGE }, accepts },
     ...overrides,
   });
@@ -113,7 +113,7 @@ export function setBalances(raw: Record<string, string>): void {
 }
 
 /** Resets the extension before each test, with an unlocked wallet that can pay. */
-export function setUpSiteKeyTests(): void {
+export function setUpPublisherKeyTests(): void {
   beforeEach(async () => {
     local._reset();
     session._reset();

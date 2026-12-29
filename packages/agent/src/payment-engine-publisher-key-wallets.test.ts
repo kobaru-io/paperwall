@@ -1,10 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import {
-  useSiteKeyBackend, json, BASE, FACILITATOR, SITE_KEY, SKALE, USDC, WALLET_A, WALLET_B,
-} from './__tests__/helpers/site-key-backend.js';
+  usePublisherKeyBackend, json, BASE, FACILITATOR, PUBLISHER_KEY, SKALE, USDC, WALLET_A, WALLET_B,
+} from './__tests__/helpers/publisher-key-backend.js';
 
-describe('fetchWithPayment with a site key: wallets', () => {
-  const { backend, requests, signed, pay, paid } = useSiteKeyBackend();
+describe('fetchWithPayment with a publisher key: wallets', () => {
+  const { backend, requests, signed, pay, paid } = usePublisherKeyBackend();
 
   it('pays the registered wallet when the page has only the key', async () => {
     const result = await pay();
@@ -113,17 +113,17 @@ describe('fetchWithPayment with a site key: wallets', () => {
   });
 
   it.each([
-    ['server mode', 'server', SITE_KEY],
+    ['server mode', 'server', PUBLISHER_KEY],
     ['a page without a key', 'client', undefined],
-  ] as const)('still requires a wallet in %s', async (_name, mode, siteKey) => {
+  ] as const)('still requires a wallet in %s', async (_name, mode, publisherKey) => {
     backend.mode = mode;
-    backend.siteKey = siteKey;
+    backend.publisherKey = publisherKey;
     expect(await pay()).toMatchObject({ ok: false, error: 'invalid_meta_tag' });
     expect(requests).toEqual([]);
   });
 
   it('drops an offer without a wallet on a page without a key', async () => {
-    backend.siteKey = undefined;
+    backend.publisherKey = undefined;
     backend.offers = [{ network: SKALE }, { network: BASE, payTo: WALLET_B }];
     backend.wallets = { [SKALE]: null, [BASE]: null };
     await pay();

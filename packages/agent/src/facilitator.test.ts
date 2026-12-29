@@ -148,7 +148,7 @@ describe('facilitator client', () => {
       ).rejects.toThrow('No supported kind found for network eip155:324705682');
     });
 
-    it('should throw when the site key is refused', async () => {
+    it('should throw when the publisher key is refused', async () => {
       globalThis.fetch = vi.fn().mockResolvedValue(
         new Response('Unauthorized', { status: 401 }),
       );

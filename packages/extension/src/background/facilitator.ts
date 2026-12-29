@@ -32,31 +32,31 @@ export function clearSupportedCache(): void {
 
 /**
  * Fetches supported payment kinds from the facilitator.
- * Without a site key, results are cached in-memory for 1 hour per facilitatorUrl.
+ * Without a publisher key, results are cached in-memory for 1 hour per facilitatorUrl.
  * With one, the answer holds the publisher's current wallets, so it is always
  * fetched again: a cached one could send a payment to a wallet they replaced.
  */
 export async function getSupported(
   facilitatorUrl: string,
-  siteKey?: string,
+  publisherKey?: string,
   timeoutMs?: number,
 ): Promise<SupportedResponse> {
   requireAllowedUrl(facilitatorUrl);
 
-  const cached = siteKey ? undefined : supportedCache.get(facilitatorUrl);
+  const cached = publisherKey ? undefined : supportedCache.get(facilitatorUrl);
   if (cached && Date.now() - cached.timestamp < SUPPORTED_CACHE_TTL) {
     return cached.data;
   }
 
   const url = `${facilitatorUrl.replace(/\/$/, '')}/supported`;
-  const headers = buildHeaders(siteKey);
+  const headers = buildHeaders(publisherKey);
   const data = await fetchWithTimeout(
     url,
-    { method: 'GET', headers, ...(siteKey ? { cache: 'no-store' as const } : {}) },
+    { method: 'GET', headers, ...(publisherKey ? { cache: 'no-store' as const } : {}) },
     readSupported,
     timeoutMs,
   );
-  if (!siteKey) supportedCache.set(facilitatorUrl, { data, timestamp: Date.now() });
+  if (!publisherKey) supportedCache.set(facilitatorUrl, { data, timestamp: Date.now() });
   return data;
 }
 
@@ -65,14 +65,14 @@ export async function getSupported(
  */
 export async function verify(
   facilitatorUrl: string,
-  siteKey: string | undefined,
+  publisherKey: string | undefined,
   payload: PaymentPayload,
   requirements: PaymentRequirements,
 ): Promise<VerifyResponse> {
   requireAllowedUrl(facilitatorUrl);
 
   const url = `${facilitatorUrl.replace(/\/$/, '')}/verify`;
-  const headers = buildHeaders(siteKey);
+  const headers = buildHeaders(publisherKey);
 
   return fetchWithTimeout(url, {
     method: 'POST',
@@ -99,14 +99,14 @@ const REFUSED_STATUSES: ReadonlySet<number> = new Set([400, 401, 402, 403, 404, 
  */
 export async function settle(
   facilitatorUrl: string,
-  siteKey: string | undefined,
+  publisherKey: string | undefined,
   payload: PaymentPayload,
   requirements: PaymentRequirements,
 ): Promise<SettleResponse> {
   requireAllowedUrl(facilitatorUrl);
 
   const url = `${facilitatorUrl.replace(/\/$/, '')}/settle`;
-  const headers = buildHeaders(siteKey);
+  const headers = buildHeaders(publisherKey);
 
   let status: number;
   let result: Partial<SettleResponse> & { readonly error?: unknown };
@@ -181,11 +181,11 @@ function isAllowedFacilitatorUrl(url: string): boolean {
 // ── Internal Helpers ─────────────────────────────────────────────
 
 function buildHeaders(
-  siteKey?: string,
+  publisherKey?: string,
 ): Record<string, string> {
   const headers: Record<string, string> = {};
-  if (siteKey) {
-    headers['Authorization'] = `Bearer ${siteKey}`;
+  if (publisherKey) {
+    headers['Authorization'] = `Bearer ${publisherKey}`;
   }
   return headers;
 }
@@ -242,7 +242,7 @@ async function assertOk(response: Response): Promise<void> {
 
   if (response.status === 401) {
     throw new FacilitatorError(
-      'Unauthorized: invalid or missing site key',
+      'Unauthorized: invalid or missing publisher key',
       'UNAUTHORIZED',
       refused,
     );

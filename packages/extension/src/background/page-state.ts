@@ -48,7 +48,7 @@ export interface ActivePageState extends PageIdentity {
   readonly price: string;
   readonly network: string;
   readonly mode: string;
-  readonly siteKey?: string;
+  readonly publisherKey?: string;
   readonly signal: {
     readonly x402Version: number;
     readonly resource: { readonly url: string; readonly mimeType?: string };
@@ -57,7 +57,7 @@ export interface ActivePageState extends PageIdentity {
       readonly network: string;
       readonly amount: string;
       readonly asset: string;
-      /** Missing when the page only publishes a site key. */
+      /** Missing when the page only names a publisher key. */
       readonly payTo?: string;
       readonly maxTimeoutSeconds?: number;
       readonly extra?: Record<string, unknown>;

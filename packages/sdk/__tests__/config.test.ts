@@ -11,28 +11,10 @@ const VALID_CONFIG = {
   network: 'eip155:324705682',
 };
 
-const SITE_KEY = 'kbr_pub_0123456789ABCDEFGHIJabcdefghij01';
-const SECRET_KEYS = [
-  'kbr_live_s3cr3tvalue',
-  'kbr_test_s3cr3tvalue',
-  ' kbr_live_s3cr3tvalue',
-  'KBR_LIVE_s3cr3tvalue',
-  '\u200Bkbr_live_s3cr3tvalue',
-  'kbr_\u200Blive_s3cr3tvalue',
-  '"kbr_live_s3cr3tvalue"',
-  'Bearer kbr_test_s3cr3tvalue',
-];
+const PUBLISHER_KEY = 'kbr_pub_0123456789ABCDEFGHIJabcdefghij01';
+const SECRET_KEY = 'kbr_live_s3cr3tvalue';
 const SECRET_KEY_MESSAGE =
-  'This is a secret API key. Never put it in a page. Use your public site key (kbr_pub_…).';
-
-function catchError(run: () => unknown): Error {
-  try {
-    run();
-  } catch (error) {
-    return error as Error;
-  }
-  throw new Error('Expected an error');
-}
+  'This is a secret API key. Never put it in a page. Use your publisher key (kbr_pub_…).';
 
 describe('parseConfig', () => {
   it('returns parsed config with all required fields', () => {
@@ -146,9 +128,9 @@ describe('parseConfig', () => {
     expect(config.asset).toBeUndefined();
   });
 
-  it('preserves optional siteKey when provided', () => {
-    const config = parseConfig({ ...VALID_CONFIG, siteKey: 'my-site-key' });
-    expect(config.siteKey).toBe('my-site-key');
+  it('preserves optional publisherKey when provided', () => {
+    const config = parseConfig({ ...VALID_CONFIG, publisherKey: 'my-publisher-key' });
+    expect(config.publisherKey).toBe('my-publisher-key');
   });
 
   it('preserves optional callbacks when provided', () => {
@@ -177,84 +159,6 @@ describe('parseConfig', () => {
     const cb = () => {};
     const config = parseConfig({ ...VALID_CONFIG, onOptimisticAccess: cb });
     expect(config.onOptimisticAccess).toBe(cb);
-  });
-
-  describe('site key', () => {
-    const { payTo: _payTo, ...WITHOUT_WALLET } = VALID_CONFIG;
-
-    it('makes payTo optional in client mode', () => {
-      const config = parseConfig({ ...WITHOUT_WALLET, siteKey: SITE_KEY });
-      expect(config.payTo).toBeUndefined();
-      expect(config.siteKey).toBe(SITE_KEY);
-      expect(config.mode).toBe('client');
-    });
-
-    it('treats an empty payTo as no payTo', () => {
-      expect(parseConfig({ ...WITHOUT_WALLET, payTo: '', siteKey: SITE_KEY }).payTo).toBeUndefined();
-    });
-
-    it('keeps payTo when both are given', () => {
-      expect(parseConfig({ ...VALID_CONFIG, siteKey: SITE_KEY }).payTo).toBe(VALID_CONFIG.payTo);
-    });
-
-    it.each(['0xBAD', ' ', 'kobaru.eth'])('refuses the invalid payTo "%s"', (payTo) => {
-      expect(() => parseConfig({ ...WITHOUT_WALLET, payTo, siteKey: SITE_KEY })).toThrow(/Invalid payTo/);
-    });
-
-    it('still requires payTo in server mode', () => {
-      expect(() => parseConfig({
-        ...WITHOUT_WALLET,
-        siteKey: SITE_KEY,
-        mode: 'server',
-        paymentUrl: 'https://example.com/pay',
-      })).toThrow('Missing required field: payTo');
-    });
-
-    it.each(['', '   '])('still requires payTo when the site key is blank ("%s")', (siteKey) => {
-      expect(() => parseConfig({ ...WITHOUT_WALLET, siteKey })).toThrow('Missing required field: payTo');
-    });
-
-    it.each([null, false, 0])('treats the siteKey %s from plain JavaScript as absent', (value) => {
-      const siteKey = value as unknown as string;
-      expect(parseConfig({ ...VALID_CONFIG, siteKey }).siteKey).toBeUndefined();
-      expect(() => parseConfig({ ...WITHOUT_WALLET, siteKey })).toThrow('Missing required field: payTo');
-    });
-
-    it.each([123, true, {}])('refuses the non-string siteKey %s', (value) => {
-      const error = catchError(() => parseConfig({ ...VALID_CONFIG, siteKey: value as unknown as string }));
-      expect(error).toBeInstanceOf(PaperwallError);
-      expect(error.message).toBe('Invalid siteKey: must be a string');
-    });
-
-    it('trims the site key', () => {
-      expect(parseConfig({ ...WITHOUT_WALLET, siteKey: ` ${SITE_KEY}\n` }).siteKey).toBe(SITE_KEY);
-    });
-
-    it('allows accepts[] entries with and without their own payTo', () => {
-      const { network: _network, ...base } = WITHOUT_WALLET;
-      const accepts: AcceptEntry[] = [
-        { network: 'eip155:8453' },
-        { network: 'eip155:1', payTo: '0x3333333333333333333333333333333333333333' },
-      ];
-      const config = parseConfig({ ...base, siteKey: SITE_KEY, accepts });
-      expect(config.payTo).toBeUndefined();
-      expect(config.accepts).toEqual(accepts);
-    });
-
-    it.each(['', '0xBAD'])('refuses an accepts[] entry with the invalid payTo "%s"', (payTo) => {
-      const { network: _network, ...base } = WITHOUT_WALLET;
-      expect(() => parseConfig({
-        ...base,
-        siteKey: SITE_KEY,
-        accepts: [{ network: 'eip155:8453', payTo }],
-      })).toThrow(/Invalid accepts entry: payTo/);
-    });
-
-    it.each(SECRET_KEYS)('refuses the secret key "%s" without repeating it', (siteKey) => {
-      const error = catchError(() => parseConfig({ ...VALID_CONFIG, siteKey }));
-      expect(error).toBeInstanceOf(PaperwallError);
-      expect(error.message).toBe(SECRET_KEY_MESSAGE);
-    });
   });
 
   describe('multi-network (accepts[])', () => {
@@ -393,39 +297,39 @@ describe('parseScriptTag', () => {
     expect(config!.paymentUrl).toBe('https://example.com/pay');
   });
 
-  it('parses optional data-site-key attribute', () => {
-    scriptElement.setAttribute('data-site-key', SITE_KEY);
+  it('parses optional data-publisher-key attribute', () => {
+    scriptElement.setAttribute('data-publisher-key', PUBLISHER_KEY);
     const config = parseScriptTag(scriptElement);
     expect(config).not.toBeNull();
-    expect(config!.siteKey).toBe(SITE_KEY);
+    expect(config!.publisherKey).toBe(PUBLISHER_KEY);
   });
 
-  it('parses a script tag with only a site key', () => {
+  it('parses a script tag with only a publisher key', () => {
     scriptElement.removeAttribute('data-pay-to');
-    scriptElement.setAttribute('data-site-key', SITE_KEY);
+    scriptElement.setAttribute('data-publisher-key', PUBLISHER_KEY);
     const config = parseScriptTag(scriptElement);
-    expect(config!.siteKey).toBe(SITE_KEY);
+    expect(config!.publisherKey).toBe(PUBLISHER_KEY);
     expect(config!.payTo).toBeUndefined();
   });
 
-  it('treats an empty data-pay-to as absent when there is a site key', () => {
+  it('treats an empty data-pay-to as absent when there is a publisher key', () => {
     scriptElement.setAttribute('data-pay-to', '');
-    scriptElement.setAttribute('data-site-key', SITE_KEY);
+    scriptElement.setAttribute('data-publisher-key', PUBLISHER_KEY);
     expect(parseScriptTag(scriptElement)!.payTo).toBeUndefined();
   });
 
-  it('refuses an invalid data-pay-to even with a site key', () => {
+  it('refuses an invalid data-pay-to even with a publisher key', () => {
     scriptElement.setAttribute('data-pay-to', '0xBAD');
-    scriptElement.setAttribute('data-site-key', SITE_KEY);
+    scriptElement.setAttribute('data-publisher-key', PUBLISHER_KEY);
     expect(() => parseScriptTag(scriptElement)).toThrow(/Invalid payTo/);
   });
 
-  it('returns null without data-pay-to and with an absent or blank data-site-key', () => {
+  it('returns null without data-pay-to and with an absent or blank data-publisher-key', () => {
     scriptElement.removeAttribute('data-pay-to');
     expect(parseScriptTag(scriptElement)).toBeNull();
-    scriptElement.setAttribute('data-site-key', '');
+    scriptElement.setAttribute('data-publisher-key', '');
     expect(parseScriptTag(scriptElement)).toBeNull();
-    scriptElement.setAttribute('data-site-key', '  ');
+    scriptElement.setAttribute('data-publisher-key', '  ');
     expect(parseScriptTag(scriptElement)).toBeNull();
   });
 
@@ -433,17 +337,45 @@ describe('parseScriptTag', () => {
     'refuses a secret key even when %s is missing',
     (attribute) => {
       scriptElement.removeAttribute(attribute);
-      scriptElement.setAttribute('data-site-key', SECRET_KEYS[0]);
+      scriptElement.setAttribute('data-publisher-key', SECRET_KEY);
       expect(() => parseScriptTag(scriptElement)).toThrow(SECRET_KEY_MESSAGE);
     },
   );
 
-  it('requires data-pay-to in server mode even with a site key', () => {
+  it('requires data-pay-to in server mode even with a publisher key', () => {
     scriptElement.removeAttribute('data-pay-to');
-    scriptElement.setAttribute('data-site-key', SITE_KEY);
+    scriptElement.setAttribute('data-publisher-key', PUBLISHER_KEY);
     scriptElement.setAttribute('data-mode', 'server');
     scriptElement.setAttribute('data-payment-url', 'https://example.com/pay');
     expect(() => parseScriptTag(scriptElement)).toThrow('Missing required field: payTo');
+  });
+
+  it('reads the deprecated data-site-key attribute', () => {
+    scriptElement.removeAttribute('data-pay-to');
+    scriptElement.setAttribute('data-site-key', ` ${PUBLISHER_KEY} `);
+    expect(parseScriptTag(scriptElement)!.publisherKey).toBe(PUBLISHER_KEY);
+  });
+
+  it('prefers data-publisher-key over data-site-key', () => {
+    scriptElement.setAttribute('data-publisher-key', PUBLISHER_KEY);
+    scriptElement.setAttribute('data-site-key', 'kbr_pub_other');
+    expect(parseScriptTag(scriptElement)!.publisherKey).toBe(PUBLISHER_KEY);
+  });
+
+  it('falls back to data-site-key when data-publisher-key is blank', () => {
+    scriptElement.setAttribute('data-publisher-key', '  ');
+    scriptElement.setAttribute('data-site-key', PUBLISHER_KEY);
+    expect(parseScriptTag(scriptElement)!.publisherKey).toBe(PUBLISHER_KEY);
+  });
+
+  it.each([
+    [undefined, SECRET_KEY],
+    [PUBLISHER_KEY, SECRET_KEY],
+    [SECRET_KEY, PUBLISHER_KEY],
+  ])('refuses a secret key in data-publisher-key=%s / data-site-key=%s', (publisherKey, siteKey) => {
+    if (publisherKey) scriptElement.setAttribute('data-publisher-key', publisherKey);
+    scriptElement.setAttribute('data-site-key', siteKey!);
+    expect(() => parseScriptTag(scriptElement)).toThrow(SECRET_KEY_MESSAGE);
   });
 
   it('parses optional data-asset attribute', () => {

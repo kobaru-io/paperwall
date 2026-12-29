@@ -49,6 +49,7 @@ import { pageUrl } from '../shared/page-url.js';
 import { getAddress } from 'viem';
 import { formatUsdcFromString } from '../shared/format.js';
 import { getExpectedAsset, getAllNetworks, isTestnet } from '../shared/constants.js';
+import { isSecretApiKey } from '../shared/publisher-key.js';
 import {
   getRules as getAutoPayRules,
   trustSite,
@@ -379,16 +380,16 @@ async function handlePageHasPaperwall(
     return { success: false, error: 'No payment option matches the announced price' };
   }
 
-  const siteKey =
-    typeof message['siteKey'] === 'string' ? message['siteKey'].trim() || undefined : undefined;
-  if (siteKey && isSecretApiKey(siteKey)) {
-    return { success: false, error: 'This page publishes a secret API key instead of a site key' };
+  const publisherKey =
+    typeof message['publisherKey'] === 'string' ? message['publisherKey'].trim() || undefined : undefined;
+  if (publisherKey && isSecretApiKey(publisherKey)) {
+    return { success: false, error: 'This page publishes a secret API key instead of a publisher key' };
   }
 
   // S7: Validate payTo addresses with EIP-55 checksum. Only a client mode page
-  // with a site key may leave one out: the facilitator then names the wallet.
+  // with a publisher key may leave one out: the facilitator then names the wallet.
   const mode = (message['mode'] as string | null | undefined) ?? 'client';
-  const mayOmitWallet = siteKey !== undefined && mode === 'client';
+  const mayOmitWallet = publisherKey !== undefined && mode === 'client';
   let accepts: ActivePageState['signal']['accepts'];
   try {
     accepts = samePrice.map((accept) =>
@@ -409,7 +410,7 @@ async function handlePageHasPaperwall(
     price,
     network,
     mode,
-    siteKey,
+    publisherKey,
     signal: { ...signal, accepts },
     optimistic: (message['optimistic'] as string) !== 'false',
   };
@@ -671,7 +672,7 @@ async function handleSignAndPay(tabId: number, options: PayOptions): Promise<Mes
     }
 
     // 4. Try each viable network in priority order
-    const supported = announced ?? await getSupported(pageState.facilitatorUrl, pageState.siteKey);
+    const supported = announced ?? await getSupported(pageState.facilitatorUrl, pageState.publisherKey);
     const requestId = crypto.randomUUID();
     let lastReason = '';
     const withoutFunds: string[] = [];
@@ -808,7 +809,7 @@ type PayableOffer = PageOffer & { readonly payTo: string };
 const POPUP_READ_TIMEOUT_MS = 5_000;
 
 /**
- * The offers that have a wallet. A page that only publishes a site key gets its
+ * The offers that have a wallet. A page that only names a publisher key gets its
  * wallets from the facilitator: `supported` is the answer, when it was asked.
  */
 async function findPayableOffers(
@@ -817,7 +818,7 @@ async function findPayableOffers(
   timeoutMs?: number,
 ): Promise<{ offers: PayableOffer[]; supported?: SupportedResponse }> {
   const supported = offers.some((offer) => offer.payTo === undefined)
-    ? await getSupported(page.facilitatorUrl, page.siteKey, timeoutMs)
+    ? await getSupported(page.facilitatorUrl, page.publisherKey, timeoutMs)
     : undefined;
   return { offers: resolveRecipients(offers, supported), supported };
 }
@@ -972,7 +973,7 @@ async function attemptPaymentOnNetwork(
     try {
       verifyResult = await verify(
         pageState.facilitatorUrl,
-        pageState.siteKey,
+        pageState.publisherKey,
         paymentPayload,
         paymentRequirements,
       );
@@ -1088,7 +1089,7 @@ async function sendPayment(
   requirements: PaymentRequirements,
 ): Promise<SettleResponse> {
   try {
-    return await settle(page.facilitatorUrl, page.siteKey, payload, requirements);
+    return await settle(page.facilitatorUrl, page.publisherKey, payload, requirements);
   } finally {
     clearBalanceCache();
   }
@@ -1287,14 +1288,6 @@ async function bestEffort(what: string, task: () => Promise<unknown>): Promise<v
   } catch (err) {
     console.error(`[paperwall ${ts()}] Could not save ${what}:`, err);
   }
-}
-
-/**
- * Same check as the SDK. Also matches keys pasted with a prefix, quotes,
- * whitespace or invisible characters.
- */
-function isSecretApiKey(value: string): boolean {
-  return /kbr_(live|test)_/i.test(value.replace(/[\s\p{Cf}]/gu, ''));
 }
 
 /** False when a known network is offered with a token other than its USDC. */

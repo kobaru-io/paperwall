@@ -22,7 +22,7 @@ export interface PaymentOption {
   readonly amount: string;
   /** Token contract address (optional -- client resolves from registry if omitted). */
   readonly asset?: string;
-  /** Ethereum address to receive payment. Absent when the facilitator resolves it from the site key. */
+  /** Ethereum address to receive payment. Absent when the facilitator resolves it from the publisher key. */
   readonly payTo?: string;
   /** Maximum timeout in seconds for the payment (optional). */
   readonly maxTimeoutSeconds?: number;
@@ -40,7 +40,7 @@ export interface AcceptEntry {
   readonly asset?: string;
   /**
    * Ethereum address to receive payment (optional -- inherits from top-level payTo if omitted;
-   * with neither, the facilitator resolves it from the site key).
+   * with neither, the facilitator resolves it from the publisher key).
    */
   readonly payTo?: string;
 }
@@ -74,7 +74,7 @@ export interface PaperwallConfig {
   /** URL of the facilitator service. */
   facilitatorUrl: string;
   /**
-   * Ethereum address to receive payment. Optional in client mode when siteKey is set:
+   * Ethereum address to receive payment. Optional in client mode when publisherKey is set:
    * the wallet registered with the facilitator for the network is paid.
    */
   payTo?: string;
@@ -90,7 +90,9 @@ export interface PaperwallConfig {
   paymentUrl?: string;
   /** Token contract address (optional — client resolves USDC address from registry if omitted). */
   asset?: string;
-  /** Public site key (kbr_pub_...). Never a secret API key: it is visible in the page. */
+  /** Public key of the publisher (kbr_pub_...). Never a secret API key: it is visible in the page. */
+  publisherKey?: string;
+  /** @deprecated Use publisherKey. Accepted as input only: parsed configs hold publisherKey. */
   siteKey?: string;
   /** Callback fired on successful payment. */
   onPaymentSuccess?: (receipt: PaymentReceipt) => void;
