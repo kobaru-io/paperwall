@@ -4,6 +4,7 @@ import {
   announce, answers, callsTo, flush, history, json, kind, offer, popup, send, session, setBalances, setUpPublisherKeyTests, signed, toPage,
 } from './helpers/publisher-key-setup.js';
 import { clearBalanceCache } from '../src/background/balance.js';
+import { createSignedPayload } from '../src/background/payment-client.js';
 
 // An approval for a real network covers only the network that the prompt showed.
 
@@ -12,6 +13,7 @@ const REAL = { [SKALE_MAINNET]: '1000000', [BASE_MAINNET]: '1000000' };
 const RICH = { ...REAL, [SKALE]: '1000000', [BASE]: '1000000' };
 const SKALE_ONLY = { order: ['skale'], fallback: false };
 const PAGE_CHANGED = 'This page changed. Open Paperwall again to see what you are paying for.';
+const WARNING = 'An earlier payment for this page may still go through for up to 10 minutes. Check your balance before paying again.';
 
 const announceOn = (networks: string[], overrides: Record<string, unknown> = {}) =>
   announce(networks.map((network) => offer(network, WALLET_A)), overrides);
@@ -20,7 +22,7 @@ const announceReal = (overrides?: Record<string, unknown>) => announceOn([SKALE_
 const announceWithoutWallets = () => announce([offer(SKALE_MAINNET), offer(BASE_MAINNET)]);
 const approve = (shown: Record<string, unknown>) => send({ ...shown, type: 'SIGN_AND_PAY', tabId: 1 });
 /** The prompt that the popup draws after `approvalNeeded`. */
-const nextPrompt = () => popup({ checkSupport: true });
+const nextPrompt = () => popup({ failedNetwork: SKALE_MAINNET });
 const signedOn = () => signed().map((requirements) => requirements.network);
 const prefer = (preference: unknown) => send({ type: 'SET_NETWORK_PREFERENCE', preference });
 const trust = () => send({ type: 'AUTO_PAY_TRUST_SITE', origin: 'https://example.com', maxAmountRaw: '10000' });
@@ -45,7 +47,7 @@ const settledInBackground = () =>
   vi.waitFor(() => expect(toPage().at(-1)).toMatchObject({ type: 'PAYMENT_SETTLE_FAILED' })).then(flush);
 
 /** Rejects the writes to the session storage that `matches` picks. */
-function failWrites(matches: (page: { autoPayStopped?: boolean; refusedNetworks?: string[] }) => boolean): void {
+function failWrites(matches: (page: { realPaymentSigned?: boolean; refusedNetworks?: string[] }) => boolean): void {
   const save = session.set.getMockImplementation()!;
   session.set.mockImplementation(async (items) => {
     if (Object.values(items).some((item) => item !== null && typeof item === 'object' && matches(item))) {
@@ -88,6 +90,7 @@ describe('approval of a real network', () => {
 
       expect(await approve(shown)).toEqual({ success: false, error: REFUSED_REAL, approvalNeeded: true });
       expect(signedOn()).toEqual([SKALE_MAINNET]);
+      expect(callsTo('/supported')).toHaveLength(1);
       expect(toPage()).toEqual([expect.objectContaining({ type: 'PAYMENT_COMPLETE', success: false, error: REFUSED_REAL })]);
     });
 
@@ -132,6 +135,7 @@ describe('approval of a real network', () => {
       ['the facilitator announces no wallet for it', () => {
         answers['/supported'] = () => json({ kinds: [kind(SKALE_MAINNET), kind(BASE_MAINNET, { payTo: WALLET_B })] });
       }],
+      ['signing fails', () => vi.mocked(createSignedPayload).mockRejectedValueOnce(new Error('Signing failed'))],
     ])('asks for the other one when %s, and signs nothing', async (_case, change) => {
       await announceWithoutWallets();
       const shown = await popup();
@@ -140,14 +144,14 @@ describe('approval of a real network', () => {
 
       expect(await approve(shown)).toMatchObject({ success: false, approvalNeeded: true });
       await flush();
-      expect(signed()).toEqual([]);
+      expect(callsTo('/verify')).toEqual([]);
       // The prompt is still open, so nothing failed for the page
       expect(toPage()).toEqual([]);
 
       const next = await nextPrompt();
-      expect(next).toMatchObject({ network: BASE_MAINNET, canAfford: true, refusedNetworks: [] });
+      expect(next).toMatchObject({ network: BASE_MAINNET, canAfford: true, refusedNetworks: [], realPaymentSigned: false });
       expect(await approve(next)).toMatchObject({ success: true, network: BASE_MAINNET });
-      expect(signedOn()).toEqual([BASE_MAINNET]);
+      expect(callsTo('/verify')).toHaveLength(1);
     });
 
     it('asks for the other one when the page names the wallets and the facilitator does not support it', async () => {
@@ -171,6 +175,7 @@ describe('approval of a real network', () => {
       expect(answer['error']).toBe('Insufficient balance: have $0.00 USDC, need $0.01 USDC');
       expect(answer).not.toHaveProperty('approvalNeeded');
       expect(Object.keys(answer['networkBalances'] as object)).toEqual([SKALE_MAINNET]);
+      expect(callsTo('/supported')).toEqual([]);
     });
 
     it('does not ask for a network that the facilitator does not support', async () => {
@@ -203,7 +208,7 @@ describe('approval of a real network', () => {
       expect(await approve(next)).toEqual({ success: false, error: REFUSED_REAL });
       expect(signedOn()).toEqual([SKALE_MAINNET, BASE_MAINNET]);
       const again = await popup();
-      expect(again).toMatchObject({ network: SKALE_MAINNET, refusedNetworks: [] });
+      expect(again).toMatchObject({ network: SKALE_MAINNET, refusedNetworks: [], realPaymentSigned: true });
 
       acceptAgain();
       expect(await approve(again)).toMatchObject({ success: true, network: SKALE_MAINNET });
@@ -229,11 +234,12 @@ describe('approval of a real network', () => {
     it('stay when a test network is refused later', async () => {
       await refuseSkaleMainnet(NETWORKS);
       setBalances(RICH);
-      const shown = await popup();
-      expect(shown).toMatchObject({ network: SKALE });
-
-      expect(await approve(shown)).not.toHaveProperty('approvalNeeded');
-      expect(signedOn()).toEqual([SKALE_MAINNET, SKALE, BASE]);
+      acceptAgain();
+      refuseAt('/settle');
+      await announceOn(NETWORKS, { optimistic: 'true' });
+      expect(await approve(await popup())).toMatchObject({ success: true, network: SKALE });
+      await settledInBackground();
+      expect(toPage().at(-1)).toMatchObject({ error: REFUSED_REAL });
       setBalances(REAL);
       expect(await popup()).toMatchObject({ network: BASE_MAINNET, refusedNetworks: [SKALE_MAINNET] });
     });
@@ -241,7 +247,7 @@ describe('approval of a real network', () => {
     describe('are offered again when no other real network is left', () => {
       const paysOnSkaleMainnet = async () => {
         const again = await nextPrompt();
-        expect(again).toMatchObject({ network: SKALE_MAINNET, canAfford: true, refusedNetworks: [SKALE_MAINNET] });
+        expect(again).toMatchObject({ network: SKALE_MAINNET, refusedNetworks: [SKALE_MAINNET], realPaymentSigned: true });
         acceptAgain();
         expect(await approve(again)).toMatchObject({ success: true, network: SKALE_MAINNET });
         expect(signedOn()).toEqual([SKALE_MAINNET, SKALE_MAINNET]);
@@ -310,13 +316,13 @@ describe('approval of a real network', () => {
       answers['/verify'] = () => json({}, 500);
       await announceReal();
       const shown = await popup();
-      expect(await approve(shown)).toEqual({ success: false, error: REFUSED_REAL });
+      expect(await approve(shown)).toEqual({ success: false, error: REFUSED_REAL, approvalNeeded: true });
       acceptAgain();
       change();
 
       expect(await approve(shown)).toMatchObject({ success: false, approvalNeeded: true });
       expect(signedOn()).toEqual([SKALE_MAINNET]);
-      expect(await nextPrompt()).toMatchObject({ network: BASE_MAINNET, refusedNetworks: [] });
+      expect(await nextPrompt()).toMatchObject({ network: BASE_MAINNET, refusedNetworks: [SKALE_MAINNET] });
     });
 
     it('only signs for the refused network that it shows', async () => {
@@ -359,7 +365,14 @@ describe('approval of a real network', () => {
 
     expect(await approve(await popup())).toEqual({ success: false, error: REFUSED_REAL });
     expect(signedOn()).toEqual([SKALE_MAINNET]);
-    expect(await popup()).toMatchObject({ network: SKALE_MAINNET, refusedNetworks: [] });
+    expect(await popup()).toMatchObject({ network: SKALE_MAINNET, refusedNetworks: [], realPaymentSigned: true });
+  });
+
+  it('keeps the warning when the preference rules the network out during /verify', async () => {
+    answers['/verify'] = () => prefer({ order: ['base'], fallback: false }).then(works.verify);
+    await announceOn([SKALE_MAINNET]);
+    expect(await approve(await popup())).toEqual({ success: false, error: `${PAGE_CHANGED} ${WARNING}` });
+    expect(await popup()).toMatchObject({ networkProblem: 'not_accepted', realPaymentSigned: true });
   });
 
   it.each(['false', 'true'])('stops at an unknown outcome, which is no refusal (optimistic=%s)', async (optimistic) => {
@@ -433,7 +446,7 @@ describe('approval of a real network', () => {
       await announceReal();
       await approve(await popup());
 
-      expect(await approve(await nextPrompt())).toEqual({ success: false, error: 'Insufficient balance: need $0.01 USDC' });
+      expect(await approve(await nextPrompt())).toEqual({ success: false, error: `Insufficient balance: need $0.01 USDC. ${WARNING}` });
       expect(signedOn()).toEqual([SKALE_MAINNET, BASE_MAINNET]);
     });
   });
@@ -506,23 +519,35 @@ describe('approval of a real network', () => {
       expect(await announceOn([BASE_MAINNET])).toEqual({ success: true });
       expect(signedOn()).toEqual([SKALE_MAINNET]);
       expect(await spentToday()).toBe('0');
-      expect(await popup()).toMatchObject({ network: BASE_MAINNET });
+      expect(await popup()).toMatchObject({ network: BASE_MAINNET, refusedNetworks: [], realPaymentSigned: true });
     });
 
-    it('still pays on test networks after that', async () => {
+    it('keeps the budget and stops after an unknown outcome', async () => {
+      answers['/settle'] = () => json({}, 500);
+      expect(await announceReal()).toEqual({ success: true, autoPaid: false });
+      expect(signedOn()).toEqual([SKALE_MAINNET]);
+      expect(await popup()).toMatchObject({ payment: 'unknown', refusedNetworks: [] });
+      expect(await spentToday()).toBe('10000');
+    });
+
+    it.each([
+      ['test networks', NETWORKS, {}, SKALE],
+      ['another article of the document', [SKALE_MAINNET], { url: 'https://example.com/other' }, SKALE_MAINNET],
+    ])('still pays on %s after that', async (_case, networks, overrides, expected) => {
       refuseAt('/verify');
       await announceOn([SKALE_MAINNET]);
       acceptAgain();
       setBalances(RICH);
 
-      expect(await announceOn(NETWORKS)).toMatchObject({ autoPaid: true });
-      expect(signedOn()).toEqual([SKALE_MAINNET, SKALE]);
+      expect(await announceOn(networks, overrides)).toMatchObject({ autoPaid: true });
+      expect(signedOn()).toEqual([SKALE_MAINNET, expected]);
     });
 
     it('refunds an optimistic payment and stops', async () => {
-      refuseAt('/settle');
+      refuseAt('/settle', 'insufficient_funds');
       await announceReal({ optimistic: 'true' });
       await settledInBackground();
+      expect((await history())[0]).toMatchObject({ error: `Insufficient balance: need $0.01 USDC. ${WARNING}` });
 
       expect(await spentToday()).toBe('0');
       expect(await popup()).toMatchObject({ network: BASE_MAINNET, refusedNetworks: [SKALE_MAINNET] });
@@ -530,7 +555,7 @@ describe('approval of a real network', () => {
     });
 
     it('sends nothing when the page state cannot be saved', async () => {
-      failWrites((page) => page.autoPayStopped === true);
+      failWrites((page) => page.realPaymentSigned === true);
       await announceReal();
 
       expect(signed()).toEqual([]);

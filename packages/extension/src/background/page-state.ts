@@ -70,7 +70,7 @@ export interface ActivePageState extends PageIdentity {
    * Set before a payment is signed for a real network. From then on only the reader
    * may use real money, and that payment may go through even after a refusal.
    */
-  readonly autoPayStopped?: boolean;
+  readonly realPaymentSigned?: boolean;
 }
 
 type PagePayments = Readonly<Record<string, PagePayment>>;
@@ -107,7 +107,7 @@ export function setActivePage(tabId: number, page: ActivePageState): Promise<boo
     if (!wallet) return false;
     const stored = await getActivePage(tabId);
     const known = stored && isSamePage(stored, page)
-      ? { refusedNetworks: stored.refusedNetworks, autoPayStopped: stored.autoPayStopped }
+      ? { refusedNetworks: stored.refusedNetworks, realPaymentSigned: stored.realPaymentSigned }
       : {};
     await chrome.storage.session.set({ [PAGE_PREFIX + tabId]: { ...page, ...known } });
     return true;

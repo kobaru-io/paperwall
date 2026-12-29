@@ -6,6 +6,7 @@ import { formatUsdcFromString } from '../../shared/format.js';
 import { getNetwork, isTestnet } from '../../shared/constants.js';
 import {
   PAGE_CHANGED_MESSAGE,
+  REAL_PAYMENT_WARNING,
   describeNetworkProblem,
   type NetworkPreference,
   type NetworkProblem,
@@ -31,6 +32,8 @@ export interface PageState {
   networkProblem?: NetworkProblem;
   /** Real networks that refused a payment for this page. */
   refusedNetworks?: readonly string[];
+  /** A payment for this page was signed for a real network, so it may still go through. */
+  realPaymentSigned?: boolean;
   /** False when the balance is too low, missing when it is not known. */
   canAfford?: boolean;
   /** The network just approved, which could not be paid. Set when that approval drew this prompt. */
@@ -43,8 +46,8 @@ export function renderPaymentPrompt(
   onComplete: () => void,
   onChangeLimits: () => void,
   onOpenSettings: () => void,
-  /** Draws the prompt for another network. Returns false, and draws nothing, when the page changed. */
-  onApprovalNeeded: () => Promise<boolean>,
+  /** Draws the prompt for another network. `same`: there is none to show. `changed`: the page is another one. */
+  onApprovalNeeded: () => Promise<'drawn' | 'same' | 'changed'>,
 ): void {
   container.innerHTML = '';
   container.style.padding = '16px';
@@ -65,12 +68,13 @@ export function renderPaymentPrompt(
   const isPriceIncreased = !networkProblem && reason.includes('max amount');
 
   const alternative = networkProblem ? '' : describeAlternative(pageState);
+  const signedPayment = pageState.realPaymentSigned ? describeFailedNetworks(pageState) : '';
   const alertParts = networkProblem
-    ? [describeNetworkProblem(networkProblem, pageState.networkPreference ?? undefined)]
+    ? [describeNetworkProblem(networkProblem, pageState.networkPreference ?? undefined), signedPayment].filter(Boolean)
     : [describeFailedNetworks(pageState), alternative, describePause()].filter(Boolean);
 
   function describePause(): string {
-    if (pageState.paymentUnknown) {
+    if (pageState.paymentUnknown && signedPayment !== REAL_PAYMENT_WARNING) {
       return 'An earlier payment for this page may still go through. Check your balance before paying again.';
     }
     if (isBudgetExceeded) return 'Auto-pay paused: spending limit reached for this period.';
@@ -223,9 +227,9 @@ export function renderPaymentPrompt(
   }
 
   /** Keeps the click or key that approved the last payment from approving another. */
-  function holdPayments(focusTarget: HTMLElement): void {
+  function holdPayments(focusTarget: HTMLElement, forGood = networkProblem !== undefined): void {
     disablePayments(true);
-    setTimeout(() => disablePayments(networkProblem !== undefined), APPROVAL_DELAY_MS);
+    setTimeout(() => disablePayments(forGood), APPROVAL_DELAY_MS);
     focusTarget.tabIndex = -1;
     focusTarget.focus();
   }
@@ -298,16 +302,12 @@ export function renderPaymentPrompt(
         );
 
         setTimeout(() => onComplete(), 2000);
-      } else if (response.approvalNeeded) {
-        if (await onApprovalNeeded()) return;
-        withdrawAlternative();
-        showStatus(PAGE_CHANGED_MESSAGE, true);
-        setLoading(false);
-        disablePayments(true);
       } else {
         const errorMsg = (response.error as string) || 'Payment failed.';
+        const next = response.approvalNeeded ? await onApprovalNeeded() : 'same';
+        if (next === 'drawn') return;
         withdrawAlternative();
-        showStatus(errorMsg, true);
+        showStatus(next === 'changed' ? `${errorMsg} ${PAGE_CHANGED_MESSAGE}` : errorMsg, true);
 
         if (response.networkBalances && response.needed) {
           const balances = response.networkBalances as Record<string, { network: string; formatted: string }>;
@@ -317,7 +317,7 @@ export function renderPaymentPrompt(
 
         paymentInProgress = false;
         setLoading(false);
-        holdPayments(statusDisplay);
+        holdPayments(statusDisplay, next === 'changed');
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Unknown error';
@@ -427,20 +427,21 @@ function formatNetworkName(caip2: string): string {
   }
 }
 
-/** Why a real network is not offered: it refused a signed payment, or it was only skipped. */
-function describeFailedNetworks({ refusedNetworks = [], approvedNetwork, network }: PageState): string {
+/** Which signed payment may still go through or, when there is none, which network was skipped. */
+function describeFailedNetworks({ refusedNetworks = [], realPaymentSigned, approvedNetwork, network }: PageState): string {
   if (refusedNetworks.length > 0) {
     const names = refusedNetworks.map(formatNetworkName).join(' and ');
-    return `The payment on ${names} was refused, but it may still go through for up to 10 minutes.`;
+    return `The payment on ${names} could not be completed, but it may still go through for up to 10 minutes.`;
   }
+  if (realPaymentSigned) return REAL_PAYMENT_WARNING;
   return approvedNetwork !== undefined && approvedNetwork !== network
     ? `${formatNetworkName(approvedNetwork)} can't be used now.`
     : '';
 }
 
-function describeAlternative(page: PageState): string {
-  const isAlternative = describeFailedNetworks(page) !== '' && !page.refusedNetworks?.includes(page.network);
-  return isAlternative && page.canAfford ? `You can pay on ${formatNetworkName(page.network)} instead.` : '';
+function describeAlternative({ refusedNetworks = [], approvedNetwork = refusedNetworks[0], network, canAfford }: PageState): string {
+  const isAlternative = approvedNetwork !== undefined && ![approvedNetwork, ...refusedNetworks].includes(network);
+  return isAlternative && canAfford ? `You can pay on ${formatNetworkName(network)} instead.` : '';
 }
 
 function showBalanceBreakdown(

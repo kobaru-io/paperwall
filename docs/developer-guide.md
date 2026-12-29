@@ -594,7 +594,7 @@ All packages use **Vitest**. Tests are co-located with source files (agent) or i
 - `signal.test.ts` -- Meta tag emission and removal
 - `badge.test.ts` -- Badge DOM insertion and removal
 
-**Extension tests** -- 1042 tests across 49 files:
+**Extension tests** -- 1054 tests across 49 files:
 
 Background tests (`packages/extension/__tests__/`):
 - `message-router.test.ts` -- All message types, auth checks, error paths
@@ -981,8 +981,8 @@ The payment prompt uses the preference too:
 
 An approval for a real network covers only that one (see [Architecture](architecture.md#browser-extension)):
 
-- **`SIGN_AND_PAY`** returns `approvalNeeded: true`, with `success: false`, when the approved real network can't be paid and another one can. Send `GET_PAGE_STATE` with `checkSupport: true`, which leaves out networks the facilitator doesn't support, and show the prompt for the network it returns.
-- **`GET_PAGE_STATE`** returns `refusedNetworks` (`string[]`), the real networks that refused a signed payment for this page. `network` is one of them only when no other real network can be paid.
+- **`SIGN_AND_PAY`** returns `approvalNeeded: true`, with `success: false`, when the approved real network can't be paid and another one can. Send `GET_PAGE_STATE` with `failedNetwork`, the network just approved, and show the prompt for the network it returns. If it is the same one, show the `error` instead.
+- **`GET_PAGE_STATE`** returns `refusedNetworks` (`string[]`), the real networks that refused a signed payment for this page. `network` is one of them only when no other real network can be paid. `realPaymentSigned` (`boolean`) stays true after the list is cleared: the prompt must then warn that an earlier payment may still go through.
 
 ### Popup tab shell architecture
 

@@ -93,7 +93,7 @@ async function showMainOrPayment(
 }
 
 /** The page of the active tab, when it can still be paid. */
-async function readPageToPay(options: { readonly checkSupport?: true } = {}): Promise<PageState | undefined> {
+async function readPageToPay(options: { readonly failedNetwork?: string } = {}): Promise<PageState | undefined> {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   const page = await chrome.runtime.sendMessage({ type: 'GET_PAGE_STATE', tabId: tab?.id ?? 0, ...options });
   if (!page.success || !page.detected || (page.payment && page.payment !== 'unknown')) return undefined;
@@ -102,11 +102,12 @@ async function readPageToPay(options: { readonly checkSupport?: true } = {}): Pr
 
 function showPaymentPrompt(app: HTMLElement, address: string, page: PageState): void {
   /** Shows the prompt for another network, unless the page is no longer the one approved. */
-  async function showNextPrompt(): Promise<boolean> {
-    const next = await readPageToPay({ checkSupport: true }).catch(() => undefined);
-    if (!next || next.pageId !== page.pageId || next.url !== page.url || next.price !== page.price) return false;
+  async function showNextPrompt(): Promise<'drawn' | 'same' | 'changed'> {
+    const next = await readPageToPay({ failedNetwork: page.network }).catch(() => undefined);
+    if (!next || next.pageId !== page.pageId || next.url !== page.url || next.price !== page.price) return 'changed';
+    if (next.network === page.network) return 'same';
     showPaymentPrompt(app, address, { ...next, approvedNetwork: page.network });
-    return true;
+    return 'drawn';
   }
 
   renderPaymentPrompt(

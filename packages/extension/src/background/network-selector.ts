@@ -141,11 +141,11 @@ export interface PaymentPlan<T> {
 export function planPayment<T extends AcceptEntry>(
   accepts: ReadonlyArray<T>,
   stored: StoredNetworkPreference,
-  { autoPay, approved, autoPayStopped = false }: {
+  { autoPay, approved, realPaymentSigned = false }: {
     readonly autoPay: boolean;
     readonly approved: { readonly network: string; readonly networkPreference?: unknown };
     /** A payment of this page was already signed for a real network. */
-    readonly autoPayStopped?: boolean;
+    readonly realPaymentSigned?: boolean;
   },
 ): PaymentPlan<T> {
   const { offers, preference, problem } = applyPreference(accepts, stored);
@@ -165,7 +165,7 @@ export function planPayment<T extends AcceptEntry>(
   // Auto-pay shows nothing, so on a page that takes both it only uses testnets and
   // leaves real money to the popup, even when the preference rules those out.
   const testnetOnly = accepts.some(({ network }) => isTestnet(network));
-  if (!testnetOnly && autoPayStopped) return refuse('An earlier payment for this page was signed on a real network');
+  if (!testnetOnly && realPaymentSigned) return refuse('An earlier payment for this page was signed on a real network');
   const allowed = testnetOnly ? testOffers : offers;
   return allowed.length > 0
     ? { offers: allowed, preference }

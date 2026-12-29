@@ -75,6 +75,10 @@ export function isSamePreference(value: unknown, current: NetworkPreference | un
 export const PAGE_CHANGED_MESSAGE =
   'This page changed. Open Paperwall again to see what you are paying for.';
 
+/** For a page with a payment signed for a real network, which stays valid for some minutes. */
+export const REAL_PAYMENT_WARNING =
+  'An earlier payment for this page may still go through for up to 10 minutes. Check your balance before paying again.';
+
 /** What the reader is told when the preference leaves nothing to pay with. */
 export function describeNetworkProblem(problem: NetworkProblem, preference?: NetworkPreference): string {
   if (problem === 'invalid_preference' || !preference) {

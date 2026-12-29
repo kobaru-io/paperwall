@@ -228,9 +228,6 @@ describe('preferred network', () => {
     it('refuses an approved network of another family', async () => {
       await prefer(BASE_ONLY);
       await announce(withWallets(SKALE, BASE));
-      await chrome.storage.session.set({
-        'activePage:1': { ...(await chrome.storage.session.get('activePage:1'))['activePage:1'], network: SKALE },
-      });
 
       const url = 'https://example.com/article';
       expect(await approve({ pageId: 'doc-1', url, price: '10000', network: SKALE, networkPreference: BASE_ONLY }))

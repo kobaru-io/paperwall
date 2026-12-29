@@ -154,7 +154,7 @@ You have three options:
 
 - **"Pay & Auto-approve"** (primary button) -- Pay now and trust this site for future payments. The next time you visit this site, payments within your budget limits will be approved automatically without a prompt.
 - **"Pay once"** (secondary button) -- Pay this one time only. You will be prompted again on your next visit.
-- **"Reject"** -- Don't pay. You won't be charged. If you also click **"Block this site"**, Paperwall will never ask you about this site again (you can unblock it later in the Budget tab).
+- **"Reject"** -- Nothing more is paid. If you also click **"Block this site"**, Paperwall will never ask you about this site again (you can unblock it later in the Budget tab).
 
 If auto-pay is paused for a site you previously trusted (for example, because your daily budget ran out or the price increased), you will see an alert banner at the top of the payment prompt explaining why. When a spending limit was reached, the prompt offers **"Pay once"** and **"Change limits"**, which opens the Budget tab.
 
@@ -318,13 +318,13 @@ You chose a preferred network that this site doesn't accept, and the other netwo
 
 **What to do:** In **Settings**, turn on **"Use the other network when this one can't pay"** or choose **Automatic**. Then open Paperwall on the page again.
 
-### "The payment on SKALE Mainnet was refused, but it may still go through for up to 10 minutes. You can pay on Base Mainnet instead."
+### "The payment on SKALE Mainnet could not be completed, but it may still go through for up to 10 minutes. You can pay on Base Mainnet instead."
 
-The payment service refused your payment on the first network, and you have enough USDC on another one that the site accepts. Your approval covered only the network you saw, so Paperwall asks you again. The pay buttons work after 1 second.
+The payment service refused your payment on the first network, or answered with an error, and you have enough USDC on another one that the site accepts. Your approval covered only the network you saw, so Paperwall asks you again. The pay buttons work after 1 second.
 
 **What to do:** To be sure that you don't pay twice, wait and check your balance first. Then click a pay button to pay on the network shown, or **"Reject"** to stop.
 
-If the message says **"SKALE Mainnet can't be used now"**, nothing was paid there. You can approve the network shown right away.
+If the message says **"SKALE Mainnet can't be used now"**, no payment was sent for this page. You can approve the network shown right away.
 
 ### The Paperwall icon doesn't show a purple $ on a website
 

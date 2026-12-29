@@ -243,8 +243,8 @@ describe('planPayment', () => {
     stored: StoredNetworkPreference,
     approved: { network: string; networkPreference?: unknown },
     autoPay = false,
-    autoPayStopped = false,
-  ) => planPayment(offers(...accepts), stored, { autoPay, approved, autoPayStopped });
+    realPaymentSigned = false,
+  ) => planPayment(offers(...accepts), stored, { autoPay, approved, realPaymentSigned });
   const networks = (result: ReturnType<typeof plan>) => result.offers.map((offer) => offer.network);
 
   const AUTOMATIC: StoredNetworkPreference = { status: 'absent' };

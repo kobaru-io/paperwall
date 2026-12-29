@@ -107,13 +107,14 @@ describe('renderPaymentPrompt', () => {
   describe('when another real network needs its own approval', () => {
     const SKALE_MAINNET = 'eip155:1187947933';
     const BASE_MAINNET = 'eip155:8453';
-    const REFUSAL = 'The payment on SKALE Mainnet was refused, but it may still go through for up to 10 minutes.';
+    const REFUSAL = 'The payment on SKALE Mainnet could not be completed, but it may still go through for up to 10 minutes.';
     const INSTEAD = 'You can pay on Base Mainnet instead.';
+    const SIGNED = 'An earlier payment for this page may still go through for up to 10 minutes. Check your balance before paying again.';
     const EARLIER = 'An earlier payment for this page may still go through. Check your balance before paying again.';
     const next = { network: BASE_MAINNET, refusedNetworks: [SKALE_MAINNET], canAfford: true };
     const alertText = () => container.querySelector('.payment-alert')?.textContent;
     const status = () => container.querySelector('.payment-status')?.textContent;
-    const render = (overrides: Record<string, unknown> = {}, onApprovalNeeded = vi.fn().mockResolvedValue(true)) =>
+    const render = (overrides: Record<string, unknown> = {}, onApprovalNeeded = vi.fn().mockResolvedValue('drawn')) =>
       renderPaymentPrompt(
         container, makePageState({ ...next, ...overrides }), onComplete, onChangeLimits, onOpenSettings, onApprovalNeeded,
       );
@@ -130,9 +131,17 @@ describe('renderPaymentPrompt', () => {
       expect(document.activeElement).toBe(findButton('Pay $0.01 & Auto-approve'));
     });
 
-    it('speaks of no refusal when nothing was signed', () => {
-      render({ refusedNetworks: [], approvedNetwork: SKALE_MAINNET });
-      expect(alertText()).toBe(`SKALE Mainnet can't be used now. ${INSTEAD}`);
+    it.each([
+      ['nothing was signed', { approvedNetwork: SKALE_MAINNET }, `SKALE Mainnet can't be used now. ${INSTEAD}`],
+      ['an earlier one was signed', { approvedNetwork: SKALE_MAINNET, realPaymentSigned: true }, `${SIGNED} ${INSTEAD}`],
+      ['the only network was tried', { realPaymentSigned: true }, SIGNED],
+      ['the outcome is unknown', { realPaymentSigned: true, paymentUnknown: true }, SIGNED],
+      ['a limit was reached', { realPaymentSigned: true, autoPayReason: 'Exceeds daily budget' }, `${SIGNED} Auto-pay paused: spending limit reached for this period.`],
+      ['the preference allows no network', { realPaymentSigned: true, networkProblem: 'invalid_preference' }, `Your preferred network could not be read. Choose it again in Settings. ${SIGNED}`],
+      ['the list names it', { realPaymentSigned: true, refusedNetworks: [SKALE_MAINNET] }, `${REFUSAL} ${INSTEAD}`],
+    ])('warns of a signed payment when %s', (_name, overrides, expected) => {
+      render({ refusedNetworks: [], ...overrides });
+      expect(alertText()).toBe(expected);
     });
 
     it.each([
@@ -158,7 +167,7 @@ describe('renderPaymentPrompt', () => {
 
     it('asks again without trusting the site or showing a failure', async () => {
       answer({ success: false, error: 'x', approvalNeeded: true });
-      const onApprovalNeeded = vi.fn().mockResolvedValue(true);
+      const onApprovalNeeded = vi.fn().mockResolvedValue('drawn');
       render({}, onApprovalNeeded);
       findButton('Pay $0.01 & Auto-approve').click();
 
@@ -169,11 +178,11 @@ describe('renderPaymentPrompt', () => {
     });
 
     it('blocks the payment when the page changed instead', async () => {
-      answer({ success: false, error: 'x', approvalNeeded: true });
-      render({}, vi.fn().mockResolvedValue(false));
+      answer({ success: false, error: SIGNED, approvalNeeded: true });
+      render({}, vi.fn().mockResolvedValue('changed'));
       findButton('Pay $0.01 once').click();
 
-      await vi.waitFor(() => expect(status()).toBe('This page changed. Open Paperwall again to see what you are paying for.'));
+      await vi.waitFor(() => expect(status()).toBe(`${SIGNED} This page changed. Open Paperwall again to see what you are paying for.`));
       expect(findButton('Pay $0.01 once').disabled).toBe(true);
       expect(findButton('Pay $0.01 & Auto-approve').disabled).toBe(true);
       expect(findButton('Reject').disabled).toBe(false);

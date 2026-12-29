@@ -283,7 +283,7 @@ In fact, **that's the point** — pay a penny to remove ads instead of seeing th
 
 ### What if a site charges too much?
 
-Click "Reject" instead of "Approve". You won't be charged.
+Click "Reject" instead of "Approve". Nothing more is paid.
 
 Both the extension and the agent CLI support budget controls. In the extension, open the **Budget tab** to set per-site limits, daily caps, and monthly caps. See the [Auto-Pay FAQ](#for-readers-auto-pay) for details.
 

@@ -1363,7 +1363,7 @@ describe('payment-flow', () => {
       );
     });
 
-    it('service worker calls selectNetwork and stores selected network in page state', async () => {
+    it('shows the network that has enough balance', async () => {
       await setupUnlockedWallet();
 
       // SKALE testnet has insufficient balance, Base Sepolia has sufficient

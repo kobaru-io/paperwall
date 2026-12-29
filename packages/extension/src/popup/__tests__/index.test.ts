@@ -125,7 +125,7 @@ describe('a prompt for another network', () => {
     const paidOn = await openAndPay(second);
     await vi.waitFor(() => expect(document.querySelector('.network-via')?.textContent).toBe('via Base Mainnet'));
 
-    expect(sendMessage).toHaveBeenCalledWith({ type: 'GET_PAGE_STATE', tabId: 1, checkSupport: true });
+    expect(sendMessage).toHaveBeenCalledWith({ type: 'GET_PAGE_STATE', tabId: 1, failedNetwork: SKALE_MAINNET });
     expect(document.querySelector('.payment-alert')?.textContent).toContain('You can pay on Base Mainnet instead.');
     expect(document.activeElement).toBe(document.querySelector('.payment-alert'));
     findButton('Pay $0.01 once')!.click();
@@ -143,15 +143,21 @@ describe('a prompt for another network', () => {
       .toBe("SKALE Mainnet can't be used now. You can pay on Base Mainnet instead."));
   });
 
+  it('shows the error instead when it would show the same network', async () => {
+    await openAndPay({ refusedNetworks: [SKALE_MAINNET] });
+    await vi.waitFor(() => expect(document.querySelector('.payment-status')?.textContent).toBe('Refused'));
+  });
+
   it.each([
     ['the price changed', { price: '20000' }],
     ['another page is open', { pageId: 'doc-2' }],
+    ['another article is open', { url: 'https://example.com/b' }],
     ['the page is gone', { detected: false }],
   ])('is not drawn when %s', async (_case, change) => {
     const paidOn = await openAndPay({ ...second, ...change });
 
     await vi.waitFor(() => expect(document.querySelector('.payment-status')?.textContent)
-      .toBe('This page changed. Open Paperwall again to see what you are paying for.'));
+      .toBe('Refused This page changed. Open Paperwall again to see what you are paying for.'));
     expect(document.querySelector('.network-via')?.textContent).toBe('via SKALE Mainnet');
     expect(findButton('Pay $0.01 once')!.disabled).toBe(true);
     expect(findButton('Reject')!.disabled).toBe(false);
