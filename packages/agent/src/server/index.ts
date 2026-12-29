@@ -22,6 +22,8 @@ export interface CreateServerOptions {
   readonly port: number;
   readonly host?: string;
   readonly networks: string[];
+  /** The only network to pay on. Undefined means automatic. */
+  readonly network?: string;
   readonly accessKeys?: string[];
   readonly authTtl?: number;
   readonly executor?: PaperwallExecutor;
@@ -69,7 +71,7 @@ export async function createServer(
   }
 
   const authTtl = options.authTtl ?? 300;
-  const executor = options.executor ?? new PaperwallExecutor({ authTtl });
+  const executor = options.executor ?? new PaperwallExecutor({ authTtl, network: options.network });
   const taskStore = new InMemoryTaskStore();
   const handler = new DefaultRequestHandler(agentCard, taskStore, executor);
 

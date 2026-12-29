@@ -7,7 +7,7 @@ import type { BudgetConfig, BudgetLimitKey } from './budget.js';
 import { getRecent, getSpendingTotals } from './history.js';
 import { readJsonFile } from './storage.js';
 import { outputJson, outputError } from './output.js';
-import { getNetwork, getAllNetworks, isTestnet } from './networks.js';
+import { getNetwork, getAllNetworks, isTestnet, resolveRequiredNetwork } from './networks.js';
 import { fetchWithPayment, flushPendingSettlements } from './payment-engine.js';
 import { VERSION } from './version.js';
 
@@ -466,7 +466,7 @@ export function buildProgram(): Command {
     .description('Fetch URL with automatic x402 payment handling')
     .argument('<url>', 'URL to fetch (http:// or https://)')
     .option('-m, --max-price <amount>', 'Maximum USDC to pay per request')
-    .option('-n, --network <caip2>', 'Force specific network (CAIP-2)')
+    .option('-n, --network <caip2>', 'Pay only on this network (CAIP-2)')
     .option('-t, --timeout <ms>', 'Request timeout in milliseconds', '30000')
     .option('--no-optimistic', 'Wait for settlement before returning content (overrides PAPERWALL_OPTIMISTIC)')
     .action(async (url: string, options: { maxPrice?: string; network?: string; timeout: string; optimistic: boolean }, command: Command) => {
@@ -514,7 +514,7 @@ export function buildProgram(): Command {
     .description('Start A2A server for agent-to-agent communication')
     .option('-p, --port <number>', 'listening port')
     .option('-H, --host <string>', 'listening interface')
-    .option('-n, --network <caip2>', 'blockchain network')
+    .option('-n, --network <caip2>', 'pay only on this network (CAIP-2)')
     .option('-t, --auth-ttl <seconds>', 'authorization TTL in seconds')
     .action(
       async (options: {
@@ -538,7 +538,8 @@ export function buildProgram(): Command {
           const { url, httpServer } = await createServer({
             port: config.port,
             host: config.host,
-            networks: [config.network],
+            networks: config.network ? [config.network] : [...getAllNetworks().keys()],
+            network: config.network,
             accessKeys: config.accessKeys,
             authTtl: config.authTtl,
           });
@@ -550,7 +551,7 @@ export function buildProgram(): Command {
           );
           console.error(`[paperwall]   Receipts: ${url}/receipts`);
           console.error(`[paperwall]   Wallet: ${address}`);
-          console.error(`[paperwall]   Network: ${config.network}`);
+          console.error(`[paperwall]   Network: ${config.network ?? 'automatic'}`);
           console.error(`[paperwall]   Auth TTL: ${config.authTtl}s`);
           console.error(
             `[paperwall]   Access control: ${config.accessKeys.length > 0 ? `${config.accessKeys.length} key(s)` : 'open'}`,
@@ -578,17 +579,17 @@ export function buildProgram(): Command {
   program
     .command('mcp')
     .description('Start MCP server for AI assistant integration (stdio transport)')
-    .option('-n, --network <caip2>', 'Blockchain network (CAIP-2)')
+    .option('-n, --network <caip2>', 'Pay only on this network (CAIP-2)')
     .action(
       async (options: { network?: string }) => {
         try {
           const { resolvePrivateKey } = await import('./wallet.js');
           await resolvePrivateKey();
 
-          if (options.network) {
-            const { getNetwork } = await import('./networks.js');
-            getNetwork(options.network); // validates; throws if unsupported
-            process.env['PAPERWALL_NETWORK'] = options.network;
+          // Throws if the flag or PAPERWALL_NETWORK is unsupported
+          const network = resolveRequiredNetwork(options.network);
+          if (network) {
+            process.env['PAPERWALL_NETWORK'] = network;
           }
 
           const { startMcpServer } = await import('./mcp/index.js');

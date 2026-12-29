@@ -1,5 +1,6 @@
 import { readJsonFile } from '../storage.js';
 import { parseAccessKeys } from './access-gate.js';
+import { resolveRequiredNetwork } from '../networks.js';
 import type { ServerConfig } from './types.js';
 
 interface CliOptions {
@@ -26,11 +27,10 @@ export function resolveServerConfig(cli: CliOptions): ServerConfig {
     process.env['PAPERWALL_HOST'] ??
     file?.host ??
     '0.0.0.0';
+  // Undefined means the network is chosen automatically for each payment
   const network =
-    cli.network ??
-    process.env['PAPERWALL_NETWORK'] ??
-    file?.network ??
-    'eip155:324705682';
+    resolveRequiredNetwork(cli.network) ??
+    (file?.network ? resolveRequiredNetwork(file.network) : undefined);
 
   const rawAuthTtl = parseInt(
     cli.authTtl ??
