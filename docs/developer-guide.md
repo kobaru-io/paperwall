@@ -587,11 +587,12 @@ All packages use **Vitest**. Tests are co-located with source files (agent) or i
 **SDK tests** (`packages/sdk/__tests__/`):
 - `index.test.ts` -- Paperwall.init() and autoInit() behavior
 - `config.test.ts` -- Config parsing and validation
+- `config-publisher-key.test.ts` -- The publisher key in `parseConfig()`: without a wallet, under its old name `siteKey`, and secret keys
 - `messaging.test.ts` -- postMessage handling and timeouts
 - `signal.test.ts` -- Meta tag emission and removal
 - `badge.test.ts` -- Badge DOM insertion and removal
 
-**Extension tests** -- 683 tests across 39 files:
+**Extension tests** -- 833 tests across 44 files:
 
 Background tests (`packages/extension/__tests__/`):
 - `message-router.test.ts` -- All message types, auth checks, error paths
@@ -605,7 +606,9 @@ Background tests (`packages/extension/__tests__/`):
 - `history.test.ts` -- Payment history storage (10 tests). Covers adding, paging, status updates and the 1000-record cap
 - `page-state.test.ts` -- Page state and payment records in session storage
 - `repeat-payment.test.ts` -- Never charging a page twice: repeated announcements, unclear answers, storage failures, changed prices and shared budgets
-- `content-page-lifecycle.test.ts` -- Page ID, leaving and restoring a page, and dropping results that belong to another page
+- `publisher-key-wallets.test.ts` -- Pages with only a publisher key: the wallet read from `/supported` for each payment, networks without a wallet, a wallet changed between two payments, and the network shown in the popup
+- `publisher-key-refusals.test.ts` -- The neutral message for each facilitator refusal, and the cases that keep their own text (insufficient balance, unknown outcome). Both files share `helpers/publisher-key-setup.ts`
+- `content-page-lifecycle.test.ts` -- Page ID, the publisher key, leaving and restoring a page, and dropping results that belong to another page
 - `history-writes.test.ts` -- Payment history write queue (18 tests). Covers concurrent writes, `clearHistory` racing pending writes, status updates on cleared records, and the history recording setting
 - `x402-compliance.test.ts` -- x402 protocol compliance
 
@@ -626,6 +629,7 @@ Popup tests (`packages/extension/src/popup/__tests__/`):
 - `stats-aggregations.test.ts` -- Pure function tests for stats helpers (11 tests). Covers filterByDays, sumAmountFormatted, topSites, groupByMonth, groupByDay (bucket count, accumulation, window exclusion)
 - `history-full.test.ts` -- Full history screen rendering
 - `tab-bar.test.ts` -- Tab bar component behavior
+- `index.test.ts` -- Popup start without a wallet: the data consent comes first, and the password fields only after "I agree"
 
 ### Extension testing patterns
 
@@ -673,11 +677,14 @@ This pattern is necessary for any module that holds singleton state. Without `vi
 **Agent tests** (`packages/agent/src/*.test.ts`):
 - `cli.test.ts` -- CLI command parsing and output
 - `payment-engine.test.ts` -- Full payment flow (402, client, server modes)
+- `payment-engine-publisher-key-wallets.test.ts` -- Pages with only a publisher key: the wallet read from `/supported` for each payment, networks without a wallet, pages where only some offers have one, `--network`, and a wallet changed between two payments
+- `payment-engine-publisher-key-refusals.test.ts` -- The neutral message for each facilitator refusal, the cases that keep their own text (other errors, unknown outcome), and secret keys. Both files share `__tests__/helpers/publisher-key-backend.ts`
 - `wallet.test.ts` -- Wallet creation, key resolution
 - `budget.test.ts` -- Budget checking and enforcement
 - `facilitator.test.ts` -- Facilitator client
 - `signer.test.ts` -- EIP-712 signing
 - `meta-tag.test.ts` -- HTML meta tag parsing
+- `meta-tag-publisher-key.test.ts` -- The publisher key and its old name `siteKey` in the meta tag, the script tag and the init call
 - `publisher-client.test.ts` -- Server-mode submission
 - `crypto.test.ts` -- Encryption/decryption
 - `storage.test.ts` -- File storage
@@ -725,6 +732,7 @@ Log entries are prefixed with `[paperwall <ISO timestamp>]` and include:
 - **Background settlement started** — request ID
 - **Settlement confirmed** — request ID and transaction hash
 - **Settlement/Payment failed** — request ID and error message
+- **Payment refused** — why the payment was refused; the reader and the page only get a neutral message, except that an insufficient balance is still explained to the reader
 
 The regular browser console (F12 on a page) shows SDK-level messages from the content script, but all wallet and payment logic runs in the service worker.
 
