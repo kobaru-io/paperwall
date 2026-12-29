@@ -214,7 +214,7 @@ Routes all extension message types to their handlers:
 | `SET_NETWORK_PREFERENCE` | Popup | `setNetworkPreference` | Yes |
 | `PAGE_HAS_PAPERWALL` | Content script | `handlePageHasPaperwall` | No |
 | `PAGE_LEFT` | Content script | `handlePageLeft` | No |
-| `GET_PAGE_STATE` | Popup | `handleGetPageState` | No |
+| `GET_PAGE_STATE` | Popup | `handleGetPageState` | Yes |
 | `SIGN_AND_PAY` | Popup | `handleSignAndPay` | Yes |
 | `GET_AUTO_PAY_RULES` | Popup | `handleGetAutoPayRules` | Yes |
 | `AUTO_PAY_TRUST_SITE` | Popup | `handleAutoPayTrustSite` | Yes |
@@ -235,13 +235,13 @@ When the facilitator gives no clear answer (a timeout, a dropped connection, a 4
 
 Only offers with the announced price can be paid, one per network. Offers on networks Paperwall does not know are ignored. The popup shows the network that would be charged and sends back the page, price and network the reader approved. The approved network is tried first. The other networks follow in priority order if its balance is too low or cannot be read, or if the facilitator does not support it or refuses it before the page unlocks. The `SIGN_AND_PAY` response has the `network` the payment was signed for, and the popup names it. Auto-pay shows no network, so it always uses the priority order. A payment approved on a testnet never falls back to a mainnet. On a page that takes both, auto-pay only uses testnets and leaves real money to the popup. If the page changed in the meantime, the payment is refused. Results carry the `pageId` and URL, and the content script drops the ones that belong to another page.
 
-**Preferred network.** `shared/network-preference.ts` reads and writes the reader's choice, and `network-selector.ts` applies it to the badge, the popup and every payment. It moves the preferred family (SKALE or Base) to the front of the test networks and of the real ones, so test networks still come first. With `fallback` off, networks of the other family are never used, even if that leaves only a real network on a page that also takes a test one. Auto-pay checks everything the page accepts, so it still doesn't use real money there.
+**Preferred network.** `shared/network-preference.ts` reads and writes the reader's choice, and `network-selector.ts` applies it to the badge, the popup and every payment. It moves the preferred family (SKALE or Base) to the front of the test networks and of the real ones, so test networks still come first. With `fallback` off, networks of the other family are never used, even if that leaves only a real network on a page that also takes a test one. Auto-pay checks everything the page accepts, so it still doesn't use real money there. The preference is checked again before each signature and before settling: if it no longer allows the network, the payment stops.
 
 `GET_PAGE_STATE` returns the `networkPreference` it used (`null` when automatic) and the popup sends it back in `SIGN_AND_PAY`. If the preference changed in between, the payment is refused and the reader opens Paperwall again. When the preference leaves nothing to pay with, `GET_PAGE_STATE` also returns `networkProblem`: `not_accepted` (the page doesn't take the preferred family) or `invalid_preference` (the stored value can't be read, which blocks payments until the reader chooses again).
 
 When `optimistic` is `true` (default for Tier 1 & 2), the `SIGN_AND_PAY` handler returns an optimistic response immediately after signing and dispatching settlement to the background. The page receives content access before on-chain confirmation. Background settlement then sends `PAYMENT_CONFIRMED` or `PAYMENT_SETTLE_FAILED` via the content script bridge.
 
-Sensitive operations verify that the sender URL starts with `chrome-extension://{extensionId}/`. Content scripts and web pages cannot invoke wallet creation, unlock, payment, balance, history, history-settings, or network-preference operations.
+Sensitive operations verify that the sender URL starts with `chrome-extension://{extensionId}/`. Content scripts and web pages cannot invoke wallet creation, unlock, page-state, payment, balance, history, history-settings, or network-preference operations.
 
 **Key manager** (`key-manager.ts`):
 - `generateKeyPair()` -- generates 32 random bytes via `crypto.getRandomValues` and derives the Ethereum address via viem.

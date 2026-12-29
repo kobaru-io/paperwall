@@ -227,7 +227,7 @@ Choose **SKALE** or **Base** to use that network first. Test networks still come
 
 > **Warning:** With the switch off, you may be asked for **real USDC** on a site that also accepts test money. For example, this happens if you prefer Base and the site accepts SKALE Testnet and Base Mainnet. Check the network on the payment screen before you pay.
 
-Auto-pay never uses real money on a page that also accepts a test network, whatever you choose here.
+Auto-pay never uses real money on a page that also accepts a test network at the same price, whatever you choose here.
 
 Your choice is stored only on your device. It stays the same when you create or import a wallet.
 

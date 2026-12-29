@@ -211,7 +211,7 @@ You can hold USDC on any or all of these networks. By default, the extension and
 
 When a publisher accepts multiple networks, the extension checks your balance on each supported network and selects the best one automatically. The priority order (used as a tiebreaker when you have funds on multiple networks) is: SKALE Testnet → Base Sepolia → SKALE Mainnet → Base Mainnet.
 
-If you have a zero balance on all networks, the extension will show you which networks the publisher accepts so you know where to add funds.
+If you have a zero balance on all networks, the extension will show you which networks the publisher accepts so you know where to add funds. With the other network turned off, only your preferred one is listed.
 
 To put one network first, see [Can I choose which network to pay with?](#can-i-choose-which-network-to-pay-with).
 
@@ -226,7 +226,7 @@ With the switch off, Paperwall only pays on your preferred network:
 - If a site doesn't accept it, you see "This site doesn't accept Base, your preferred network." and can't pay there.
 - You may be asked for **real USDC** on a site that also accepts test money. For example, this happens if you prefer Base and the site accepts SKALE Testnet and Base Mainnet.
 
-Auto-pay never uses real money on a page that also accepts a test network, whatever you prefer.
+Auto-pay never uses real money on a page that also accepts a test network at the same price, whatever you prefer.
 
 If you change this setting while a payment prompt is open, the prompt can no longer be approved. Open Paperwall again to see the current one.
 
