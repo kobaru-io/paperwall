@@ -45,10 +45,30 @@ function isPositiveInteger(value: string): boolean {
 }
 
 /**
+ * Detects Kobaru secret API keys, which must never be published in a page.
+ */
+function isSecretApiKey(value: string): boolean {
+  return /^kbr_(live|test)_/i.test(value);
+}
+
+/**
  * Parses and validates a partial config into a full PaperwallConfig.
  * Throws PaperwallError for missing or invalid fields.
+ *
+ * payTo may be left out in client mode when there is a siteKey: the facilitator
+ * then returns the wallet registered for each network.
  */
 export function parseConfig(input: Partial<PaperwallConfig>): PaperwallConfig {
+  const mode = input.mode ?? 'client';
+  const siteKey = input.siteKey?.trim() || undefined;
+  const payTo = input.payTo || undefined;
+
+  if (siteKey && isSecretApiKey(siteKey)) {
+    throw new PaperwallError(
+      'This is a secret API key. Never put it in a page. Use your public site key (kbr_pub_…).'
+    );
+  }
+
   if (!input.facilitatorUrl) {
     throw new PaperwallError('Missing required field: facilitatorUrl');
   }
@@ -56,10 +76,10 @@ export function parseConfig(input: Partial<PaperwallConfig>): PaperwallConfig {
     throw new PaperwallError('Invalid facilitatorUrl: must be a valid HTTP(S) URL');
   }
 
-  if (!input.payTo) {
+  if (!payTo && !(siteKey && mode === 'client')) {
     throw new PaperwallError('Missing required field: payTo');
   }
-  if (!isValidEthAddress(input.payTo)) {
+  if (payTo && !isValidEthAddress(payTo)) {
     throw new PaperwallError('Invalid payTo: must be a valid Ethereum address (0x + 40 hex chars)');
   }
 
@@ -105,8 +125,6 @@ export function parseConfig(input: Partial<PaperwallConfig>): PaperwallConfig {
     throw new PaperwallError('Invalid asset: must be a valid Ethereum address (0x + 40 hex chars)');
   }
 
-  const mode = input.mode ?? 'client';
-
   if (mode === 'server' && !input.paymentUrl) {
     throw new PaperwallError('Missing paymentUrl: required when mode is "server"');
   }
@@ -117,14 +135,14 @@ export function parseConfig(input: Partial<PaperwallConfig>): PaperwallConfig {
 
   return {
     facilitatorUrl: input.facilitatorUrl,
-    payTo: input.payTo,
+    payTo,
     price: input.price,
     network: input.network,
     accepts: input.accepts,
     asset: input.asset,
     mode,
     paymentUrl: input.paymentUrl,
-    siteKey: input.siteKey,
+    siteKey,
     onPaymentSuccess: input.onPaymentSuccess,
     onPaymentError: input.onPaymentError,
     optimistic: input.optimistic,
@@ -138,11 +156,12 @@ export function parseConfig(input: Partial<PaperwallConfig>): PaperwallConfig {
  */
 export function parseScriptTag(scriptElement: HTMLScriptElement): PaperwallConfig | null {
   const facilitatorUrl = scriptElement.getAttribute('data-facilitator-url');
-  const payTo = scriptElement.getAttribute('data-pay-to');
+  const payTo = scriptElement.getAttribute('data-pay-to') ?? undefined;
+  const siteKey = scriptElement.getAttribute('data-site-key') ?? undefined;
   const price = scriptElement.getAttribute('data-price');
   const network = scriptElement.getAttribute('data-network');
 
-  if (!facilitatorUrl || !payTo || !price) {
+  if (!facilitatorUrl || (!payTo && !siteKey) || !price) {
     return null;
   }
 
@@ -169,7 +188,6 @@ export function parseScriptTag(scriptElement: HTMLScriptElement): PaperwallConfi
 
   const asset = scriptElement.getAttribute('data-asset') ?? undefined;
   const paymentUrl = scriptElement.getAttribute('data-payment-url') ?? undefined;
-  const siteKey = scriptElement.getAttribute('data-site-key') ?? undefined;
   const rawOptimistic = scriptElement.getAttribute('data-optimistic');
   const optimistic = rawOptimistic === 'false' ? false : undefined;
 

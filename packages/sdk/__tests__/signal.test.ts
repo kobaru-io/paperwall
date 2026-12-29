@@ -68,9 +68,9 @@ describe('emitSignal', () => {
   });
 
   it('sets data-site-key attribute when siteKey is present', () => {
-    emitSignal({ ...VALID_CONFIG, siteKey: 'my-key' });
+    emitSignal({ ...VALID_CONFIG, siteKey: 'kbr_pub_0123456789ABCDEFGHIJabcdefghij01' });
     const meta = getMetaTag()!;
-    expect(meta.getAttribute('data-site-key')).toBe('my-key');
+    expect(meta.getAttribute('data-site-key')).toBe('kbr_pub_0123456789ABCDEFGHIJabcdefghij01');
   });
 
   it('does not set data-site-key attribute when siteKey is absent', () => {
@@ -212,6 +212,41 @@ describe('emitSignal', () => {
         expect(entry.scheme).toBe('exact');
       }
     });
+  });
+});
+
+describe('emitSignal without payTo', () => {
+  const SITE_KEY_CONFIG: PaperwallConfig = {
+    facilitatorUrl: 'https://gateway.kobaru.io',
+    price: '10000',
+    mode: 'client',
+    siteKey: 'kbr_pub_0123456789ABCDEFGHIJabcdefghij01',
+  };
+
+  afterEach(() => {
+    removeSignal();
+  });
+
+  it('leaves payTo out of a single-network signal', () => {
+    emitSignal({ ...SITE_KEY_CONFIG, network: 'eip155:8453' });
+    const meta = getMetaTag()!;
+    expect(atob(meta.content)).not.toContain('payTo');
+    expect(decodeMetaContent(meta).accepts).toEqual([
+      { scheme: 'exact', network: 'eip155:8453', amount: '10000' },
+    ]);
+    expect(meta.getAttribute('data-site-key')).toBe(SITE_KEY_CONFIG.siteKey);
+  });
+
+  it('keeps the payTo of an entry without lending it to the others', () => {
+    const payTo = '0x3333333333333333333333333333333333333333';
+    emitSignal({
+      ...SITE_KEY_CONFIG,
+      accepts: [{ network: 'eip155:1', payTo }, { network: 'eip155:8453' }],
+    });
+    expect(decodeMetaContent(getMetaTag()!).accepts).toEqual([
+      { scheme: 'exact', network: 'eip155:1', amount: '10000', payTo },
+      { scheme: 'exact', network: 'eip155:8453', amount: '10000' },
+    ]);
   });
 });
 

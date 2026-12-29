@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import packageJson from '../package.json';
 import { Paperwall, VERSION } from '../src/index';
 import type { PaperwallConfig, PaymentReceipt, PaymentError } from '../src/types';
 
@@ -11,8 +12,8 @@ const VALID_CONFIG: Partial<PaperwallConfig> = {
 };
 
 describe('SDK exports', () => {
-  it('exports VERSION', () => {
-    expect(VERSION).toBe('0.1.0');
+  it('exports the package version', () => {
+    expect(VERSION).toBe(packageJson.version);
   });
 });
 
@@ -250,6 +251,37 @@ describe('Script tag auto-init', () => {
     instance!.destroy();
     script.remove();
   });
+
+  it('autoInit with only a site key initializes the SDK without a wallet', () => {
+    const script = document.createElement('script');
+    script.setAttribute('data-facilitator-url', 'https://gateway.kobaru.io');
+    script.setAttribute('data-site-key', 'kbr_pub_0123456789ABCDEFGHIJabcdefghij01');
+    script.setAttribute('data-price', '10000');
+    script.setAttribute('data-network', 'eip155:324705682');
+
+    const instance = Paperwall.autoInit(script);
+    const meta = document.querySelector<HTMLMetaElement>('meta[name="x402-payment-required"]');
+    expect(meta!.getAttribute('data-site-key')).toBe('kbr_pub_0123456789ABCDEFGHIJabcdefghij01');
+    expect(atob(meta!.content)).not.toContain('payTo');
+    instance!.destroy();
+  });
+
+  it.each(['kbr_live_s3cr3tvalue', 'kbr_test_s3cr3tvalue'])(
+    'autoInit with the secret key %s emits nothing',
+    (secretKey) => {
+      const postSpy = vi.spyOn(window, 'postMessage');
+      const script = document.createElement('script');
+      script.setAttribute('data-facilitator-url', 'https://gateway.kobaru.io');
+      script.setAttribute('data-site-key', secretKey);
+      script.setAttribute('data-price', '10000');
+      script.setAttribute('data-network', 'eip155:324705682');
+
+      expect(() => Paperwall.autoInit(script)).toThrow(/^This is a secret API key\./);
+      expect(document.querySelector('meta[name="x402-payment-required"]')).toBeNull();
+      expect(document.getElementById('paperwall-badge')).toBeNull();
+      expect(postSpy).not.toHaveBeenCalled();
+    },
+  );
 
   it('autoInit with a script lacking data attributes returns null', () => {
     const script = document.createElement('script');
