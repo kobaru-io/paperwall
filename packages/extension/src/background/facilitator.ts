@@ -32,7 +32,9 @@ export function clearSupportedCache(): void {
 
 /**
  * Fetches supported payment kinds from the facilitator.
- * Results are cached in-memory for 1 hour per facilitatorUrl+siteKey combo.
+ * Without a site key, results are cached in-memory for 1 hour per facilitatorUrl.
+ * With one, the answer holds the publisher's current wallets, so it is always
+ * fetched again: a cached one could send a payment to a wallet they replaced.
  */
 export async function getSupported(
   facilitatorUrl: string,
@@ -46,8 +48,7 @@ export async function getSupported(
     );
   }
 
-  const cacheKey = `${facilitatorUrl}|${siteKey ?? ''}`;
-  const cached = supportedCache.get(cacheKey);
+  const cached = siteKey ? undefined : supportedCache.get(facilitatorUrl);
   if (cached && Date.now() - cached.timestamp < SUPPORTED_CACHE_TTL) {
     return cached.data;
   }
@@ -55,8 +56,12 @@ export async function getSupported(
   const url = `${facilitatorUrl.replace(/\/$/, '')}/supported`;
   const headers = buildHeaders(siteKey);
 
+  if (siteKey) {
+    return fetchWithTimeout(url, { method: 'GET', headers, cache: 'no-store' }, readJson<SupportedResponse>);
+  }
+
   const data = await fetchWithTimeout(url, { method: 'GET', headers }, readJson<SupportedResponse>);
-  supportedCache.set(cacheKey, { data, timestamp: Date.now() });
+  supportedCache.set(facilitatorUrl, { data, timestamp: Date.now() });
   return data;
 }
 

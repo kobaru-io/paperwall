@@ -14,8 +14,8 @@ The workflow does not submit to Microsoft Edge Add-ons. Edge users can install f
 
    ```bash
    git fetch origin
-   git tag extension@0.5.0 origin/main
-   git push origin extension@0.5.0
+   git tag extension@0.6.0 origin/main
+   git push origin extension@0.6.0
    ```
 
 4. When the **Build** job passes, approve the `extension-stores` deployment in the workflow run. One approval covers both stores.
@@ -37,8 +37,8 @@ Use **Re-run failed jobs** in the workflow run, so the store that worked is not 
 
 ```bash
 gh run download <run-id> --name extension --dir release
-gh release create extension@0.5.0 release/paperwall-chrome.zip release/paperwall-source.zip \
-  --verify-tag --title "Extension 0.5.0" --generate-notes
+gh release create extension@0.6.0 release/paperwall-chrome.zip release/paperwall-source.zip \
+  --verify-tag --title "Extension 0.6.0" --generate-notes
 ```
 
 ---

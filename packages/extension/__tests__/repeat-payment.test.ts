@@ -227,7 +227,7 @@ describe('repeat payments', () => {
     await flush();
 
     expect(sentToTab('PAYMENT_SETTLE_FAILED')).toEqual([
-      { type: 'PAYMENT_SETTLE_FAILED', success: false, error: 'Settlement rejected', pageId: 'doc-1', url: URL_A, requestId: 'sdk-1' },
+      { type: 'PAYMENT_SETTLE_FAILED', success: false, error: 'The payment could not be completed. You were not charged.', pageId: 'doc-1', url: URL_A, requestId: 'sdk-1' },
     ]);
   });
 

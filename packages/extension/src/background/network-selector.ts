@@ -6,13 +6,13 @@ export interface AcceptEntry {
   readonly payTo?: string;
 }
 
-export interface ResolvedPaymentOption {
+export interface ResolvedPaymentOption<PayTo = string> {
   /** CAIP-2 network identifier */
   readonly network: string;
   /** Resolved USDC token contract address */
   readonly asset: string;
-  /** Resolved recipient address */
-  readonly payTo: string;
+  /** Recipient address of the selected entry */
+  readonly payTo: PayTo;
 }
 
 /**
@@ -22,18 +22,16 @@ export interface ResolvedPaymentOption {
  * @param accepts - Publisher-advertised payment options
  * @param balances - User balances keyed by CAIP-2 network identifier
  * @param requiredAmount - Payment amount in atomic units (decimal integer string)
- * @param defaultPayTo - Fallback recipient address when entry has no payTo
  * @returns The best viable resolved payment option, or null if none qualify
  */
-export function selectNetwork(
-  accepts: ReadonlyArray<AcceptEntry>,
+export function selectNetwork<T extends AcceptEntry>(
+  accepts: ReadonlyArray<T>,
   balances: ReadonlyMap<string, { raw: string }>,
   requiredAmount: string,
-  defaultPayTo: string,
-): ResolvedPaymentOption | null {
+): ResolvedPaymentOption<T['payTo']> | null {
   const required = BigInt(requiredAmount);
 
-  const viable: Array<{ option: ResolvedPaymentOption; priority: number }> = [];
+  const viable: Array<{ option: ResolvedPaymentOption<T['payTo']>; priority: number }> = [];
 
   for (const entry of accepts) {
     const priority = getNetworkPriority(entry.network);
@@ -59,7 +57,7 @@ export function selectNetwork(
       option: {
         network: entry.network,
         asset: resolvedAsset,
-        payTo: entry.payTo ?? defaultPayTo,
+        payTo: entry.payTo,
       },
       priority,
     });
