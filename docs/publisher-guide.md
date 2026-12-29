@@ -157,6 +157,8 @@ You aren't tied to it. Paperwall is built on the open x402 standard, so it works
 
 **Limits and fees.** Paperwall is free, but each facilitator may have monthly limits and charge for processing. For Kobaru, see [Plans and limits](https://docs.kobaru.io/concepts/plans-limits). When a facilitator refuses a payment, the reader isn't charged and you don't receive that payment. With `data-optimistic="true"`, an AI agent may already have received the content by then.
 
+Kobaru has a [special plan for sites that use Paperwall](https://www.kobaru.io/#pricing).
+
 ---
 
 ## Step 2: Set your price
