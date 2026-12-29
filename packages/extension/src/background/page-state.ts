@@ -87,8 +87,19 @@ export function getActivePage(tabId: number): Promise<ActivePageState | undefine
   return read<ActivePageState>(PAGE_PREFIX + tabId);
 }
 
-export function setActivePage(tabId: number, page: ActivePageState): Promise<void> {
-  return enqueueWrite(() => chrome.storage.session.set({ [PAGE_PREFIX + tabId]: page }));
+/**
+ * Remembers the page a tab shows, only for a reader who has a wallet: they agree
+ * to the use of their data before creating one. Returns whether it did. The
+ * wallet is read inside the queue, or a reader leaving the page could be
+ * handled first and the page would stay open.
+ */
+export function setActivePage(tabId: number, page: ActivePageState): Promise<boolean> {
+  return enqueueWrite(async () => {
+    const { wallet } = await chrome.storage.local.get('wallet');
+    if (!wallet) return false;
+    await chrome.storage.session.set({ [PAGE_PREFIX + tabId]: page });
+    return true;
+  });
 }
 
 /**

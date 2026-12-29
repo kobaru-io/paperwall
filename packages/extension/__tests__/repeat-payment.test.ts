@@ -143,6 +143,16 @@ describe('repeat payments', () => {
     expect(settle).toHaveBeenCalledTimes(1);
   });
 
+  it('does not keep a page open when the reader leaves while it is being announced', async () => {
+    await trust();
+
+    await Promise.all([announce(), send({ type: 'PAGE_LEFT', pageId: 'doc-1', url: URL_A })]);
+    await flush();
+
+    expect((await pageState())['detected']).toBe(false);
+    expect(settle).not.toHaveBeenCalled();
+  });
+
   it('asks for payment again on a new load of the page', async () => {
     await announce();
     await pay();

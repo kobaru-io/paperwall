@@ -338,7 +338,7 @@ export function renderDashboard(
           : `Paperwall detected on ${origin} -- $${formatUsdcFromString(price)}`;
         pageStatus.className = 'page-status page-status--detected';
       } else {
-        pageStatus.textContent = 'No Paperwall content detected.';
+        pageStatus.textContent = 'No Paperwall content detected. If this page asks for payment, reload it.';
         pageStatus.className = 'page-status';
       }
     } catch {

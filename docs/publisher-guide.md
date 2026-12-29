@@ -186,7 +186,7 @@ After adding the script tag, open your page in a browser:
 
 2. **Check the page source.** Right-click the page, select "View Page Source," and search for `x402-payment-required`. You should find a `<meta>` tag in the `<head>` with this name. The Paperwall SDK automatically creates this tag when it loads. This is the signal that tells the browser extension a payment is required.
 
-3. **Test with the extension.** If you have the Paperwall browser extension installed, visit your page. You should see a purple `$` badge on the extension icon, indicating it detected your paywall.
+3. **Test with the extension.** If you have the Paperwall browser extension installed and created a wallet in it, visit your page, or reload it. You should see a purple `$` badge on the extension icon, indicating it detected your paywall.
 
 If you don't see the badge, check your browser's developer console (press F12) for error messages. Common issues are covered in the troubleshooting section below.
 
@@ -664,7 +664,7 @@ The Paperwall extension provides the same user experience in all three tiers:
 
 ### I added the script but readers can't pay
 
-- Make sure readers have the Paperwall browser extension installed.
+- Make sure readers have the Paperwall browser extension installed and created a wallet. They must reload a page that was already open.
 - Check that the `data-facilitator-url` is correct: `https://gateway.kobaru.io`. If you use another facilitator, check that it meets the [requirements](#choosing-a-facilitator).
 - Check that `data-network` uses a supported network ID (see [Supported networks](#supported-networks)) or that `data-accepts` contains valid network entries. Remember that `data-network` and `data-accepts` are mutually exclusive -- use one or the other.
 

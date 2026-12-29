@@ -1,3 +1,4 @@
+import { renderConsent } from './screens/consent.js';
 import { renderSetup } from './screens/setup.js';
 import { renderUnlock } from './screens/unlock.js';
 import { renderPaymentPrompt } from './screens/payment.js';
@@ -23,10 +24,12 @@ async function init(): Promise<void> {
     });
 
     if (!state.exists) {
-      renderSetup(app, (address: string) => {
-        clearHistoryCache();
-        // Check if onboarding needed before showing dashboard
-        void checkOnboardingThenRender(app, address);
+      renderConsent(app, () => {
+        renderSetup(app, (address: string) => {
+          clearHistoryCache();
+          // Check if onboarding needed before showing dashboard
+          void checkOnboardingThenRender(app, address);
+        });
       });
     } else if (!state.unlocked) {
       renderUnlock(app, async () => {

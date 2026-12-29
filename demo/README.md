@@ -121,7 +121,7 @@ Each article page includes two script tags:
 - Articles display normally with ads visible
 - No payment is triggered
 
-**With Paperwall Extension:**
+**With Paperwall Extension and a wallet** (create the wallet first, then open or reload the article):
 - SDK emits payment signal detected by extension
 - Extension shows popup: "Pay $0.01 USDC to remove ads?"
 - User approves → payment settles on SKALE → ads removed

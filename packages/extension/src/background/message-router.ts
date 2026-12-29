@@ -419,9 +419,11 @@ async function handlePageHasPaperwall(
     return { success: false, error: 'Payment signal is too large' };
   }
 
-  console.log(`[paperwall ${ts()}] Page detected:`, { origin, price, mode: state.mode, optimistic: state.optimistic });
+  if (!(await setActivePage(tabId, state))) {
+    return { success: false, error: 'No wallet' };
+  }
 
-  await setActivePage(tabId, state);
+  console.log(`[paperwall ${ts()}] Page detected:`, { origin, price, mode: state.mode, optimistic: state.optimistic });
 
   // ── Never charge the same page twice ────────────────────────────
   const payment = await getPagePayment(tabId, state);
