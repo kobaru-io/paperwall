@@ -22,9 +22,9 @@ This means a typical publisher earns **less than half a cent** per page view fro
 
 ### The Micropayment Advantage
 
-Paperwall enables direct payment from readers. At **$0.01 per page view**, publishers earn:
+Paperwall enables direct payment from readers. At **$0.01 per page view**, publishers get:
 
-- **2-10x more** than display ad revenue
+- **2-10x more per paid view** than a display ad pays for one view
 - **100% of readers** can pay (vs ~60% who see ads)
 - **No ad-blocker losses**
 - **No privacy concerns** from tracking pixels
@@ -63,7 +63,7 @@ SKALE has ultra-low fees at the network level, making every transaction nearly f
 
 **$0.01 per article** is the sweet spot for MVP:
 
-- Competitive with ad revenue (2-10x better)
+- Each paid view earns 2-10x what a display ad pays for one view
 - Low friction for readers ($5 = 500 articles)
 - Proves the concept before asking for more
 
@@ -148,10 +148,12 @@ This is **complementary to subscriptions**, not a replacement:
 | Model | Monthly Revenue | Calculation |
 |-------|----------------|-------------|
 | Display ads | $62.50-$125 | 25,000 × $0.0025-$0.005 |
-| Paperwall (10% pay) | $250 | 25,000 × 10% × $0.01 |
-| Paperwall (25% pay) | $625 | 25,000 × 25% × $0.01 |
+| Paperwall (10% pay) | $25 | 25,000 × 10% × $0.01 |
+| Paperwall (25% pay) | $62.50 | 25,000 × 25% × $0.01 |
 
-Even at a projected **10% adoption rate**, micropayments could earn 2-4x more than ads. At a projected 25% adoption (which would require significant extension user base growth), revenue could be 5-10x higher. These are projections -- actual adoption rates will depend on extension distribution, reader familiarity with crypto wallets, and content quality.
+At $0.01, micropayments don't replace the ads in this example: only a share of readers pays, while ads count every view. Reaching the low end of the ad revenue takes 25% of views paid, which would require significant extension user base growth. Price changes the result: at $0.05, the same 10% earns $125.
+
+Micropayments work best **on top of ads**, as income from readers who block ads and from AI agents, who don't see them. These are projections -- actual adoption rates will depend on extension distribution, reader familiarity with crypto wallets, and content quality.
 
 ### Example: News Site
 
@@ -165,10 +167,10 @@ Even at a projected **10% adoption rate**, micropayments could earn 2-4x more th
 | Model | Monthly Revenue | Calculation |
 |-------|----------------|-------------|
 | Display ads | $875-$1,750 | 350,000 × $0.0025-$0.005 |
-| Paperwall (5% pay) | $1,750 | 350,000 × 5% × $0.01 |
-| Paperwall (15% pay) | $5,250 | 350,000 × 15% × $0.01 |
+| Paperwall (5% pay) | $175 | 350,000 × 5% × $0.01 |
+| Paperwall (15% pay) | $525 | 350,000 × 15% × $0.01 |
 
-At scale, a projected 15% adoption rate could earn **3-6x more** than ads while maintaining ad revenue from non-paying users. Actual adoption depends on extension install base and reader willingness to set up a crypto wallet.
+Here too, $0.01 per article adds to ad revenue instead of replacing it: 15% of views paid earn $525, and the views that don't pay still show ads. At $0.05, the same 15% earns $2,625, above the ads in this example, if as many readers accept the higher price. Actual adoption depends on extension install base and reader willingness to set up a crypto wallet.
 
 ---
 
@@ -294,7 +296,7 @@ Future Phase 2 features will support:
 
 ## Quick Takeaways
 
-1. **$0.01 per article** earns 2-10x more than display ads
+1. **A paid view at $0.01** earns 2-10x what a display ad pays for one view, but only a share of views is paid, so treat micropayments as income on top of ads
 2. **SKALE's ultra-low fees** make micropayments economically viable
 3. **Start low** ($0.01) to build reader trust, scale up based on content value
 4. **Micropayments complement subscriptions** - they're for casual readers, not loyalists
