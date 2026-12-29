@@ -153,7 +153,7 @@ async function answer(site: PaidSite, checks: Array<Promise<string | undefined>>
     case '/client':
     case '/server': {
       const mode = new URL(request.url).pathname.slice(1);
-      const signal = { x402Version: 2, mode, facilitatorUrl: SITE, siteKey: 'kbr_pub_abc123', paymentUrl: `${SITE}/pay`, accepts };
+      const signal = { x402Version: 2, mode, facilitatorUrl: SITE, publisherKey: 'kbr_pub_abc123', paymentUrl: `${SITE}/pay`, accepts };
       return new Response(`<meta name="x402-payment-required" content="${encode(signal)}">`, { headers: { 'Content-Type': 'text/html' } });
     }
     case '/supported':
