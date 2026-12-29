@@ -252,6 +252,8 @@ Response:
 }
 ```
 
+Entries can also have `status` (`confirmed` or `failed`) and `error`. A `failed` entry has an empty `txHash`: the payment was signed but not confirmed. It counts as spent, because the site can still collect it.
+
 ---
 
 ## serve

@@ -617,6 +617,12 @@ describe('fetchWithPayment', () => {
       contentType: 'text/html',
     };
 
+    function readHistory(): unknown[] {
+      const file = path.join(tmpDir, '.paperwall', 'history.jsonl');
+      if (!fs.existsSync(file)) return [];
+      return fs.readFileSync(file, 'utf-8').trim().split('\n').map((line): unknown => JSON.parse(line));
+    }
+
     it('should perform full server-mode payment flow', async () => {
       // Mock: 1) initial page fetch, 2) GET /supported, 3) POST to paymentUrl
       const fetchSpy = vi.fn()
@@ -705,6 +711,7 @@ describe('fetchWithPayment', () => {
       expect(result.ok).toBe(false);
       if (result.ok) throw new Error('Expected not ok');
       expect(result.error).toBe('payment_url_error');
+      expect(readHistory()).toMatchObject([{ amount: '10000', txHash: '', mode: 'server', status: 'failed' }]);
     });
 
     it('should return error when paymentUrl HTTP request fails', async () => {
@@ -741,6 +748,20 @@ describe('fetchWithPayment', () => {
       expect(result.ok).toBe(false);
       if (result.ok) throw new Error('Expected not ok');
       expect(result.error).toBe('payment_url_error');
+      expect(readHistory()).toMatchObject([{ amount: '10000', txHash: '', mode: 'server', status: 'failed' }]);
+    });
+
+    it('should refuse a blocked paymentUrl before signing', async () => {
+      const html = `<meta name="x402-payment-required" content="${encodeMetaTag({ ...SERVER_META_PAYLOAD, paymentUrl: 'https://127.0.0.1/pay' })}">`;
+      const fetchSpy = vi.fn().mockResolvedValueOnce(new Response(html, { headers: { 'Content-Type': 'text/html' } }));
+      globalThis.fetch = answerBalances(fetchSpy);
+
+      const result = await fetchWithPayment('https://nature.com/article/123', { maxPrice: '1.00' });
+
+      expect(result).toMatchObject({ ok: false, error: 'payment_url_error' });
+      // Only the page: no /supported request
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      expect(readHistory()).toEqual([]);
     });
 
     it('should record server-mode payment in history', async () => {

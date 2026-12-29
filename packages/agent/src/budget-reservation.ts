@@ -3,6 +3,7 @@ import * as path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { checkBudget } from './budget.js';
 import type { BudgetCheckResult } from './budget.js';
+import { assertHistoryWritable } from './history.js';
 import { acquireLock, getConfigDir } from './storage.js';
 
 // -- Constants ---
@@ -14,6 +15,14 @@ const RESERVATIONS_DIR = 'reservations';
  * releasing it. Longer than any payment takes.
  */
 const RESERVATION_TTL_MS = 10 * 60 * 1000;
+
+/**
+ * How long to wait for each answer while an amount is reserved. A payment waits
+ * for two at most (/supported and the payment itself), so this must stay well
+ * below RESERVATION_TTL_MS: the payment has to be in the history before its
+ * reservation expires, or a site that never answers would leave it uncounted.
+ */
+export const PAYMENT_ANSWER_DEADLINE_MS = 2 * 60 * 1000;
 
 // -- Types ---
 
@@ -32,6 +41,8 @@ export type BudgetReservationResult =
  * seconds, and a publisher can take longer than that to answer.
  *
  * Call `release` after the payment is in the history or was not made.
+ *
+ * @throws Error if the budget cannot be checked or the history cannot be written
  */
 export async function reserveBudget(amount: string, maxPrice?: string): Promise<BudgetReservationResult> {
   const unlock = await acquireLock('budget');
@@ -41,8 +52,11 @@ export async function reserveBudget(amount: string, maxPrice?: string): Promise<
       return { allowed: false, check };
     }
 
+    // A payment that cannot be recorded would never count
+    assertHistoryWritable();
+
     // The name holds the whole record, so a file is never read half-written
-    const file = path.join(getReservationsDir(), `${Date.now()}_${amount}_${randomUUID()}`);
+    const file = path.join(getReservationsDir(), `${Date.now()}_${BigInt(amount).toString()}_${randomUUID()}`);
     fs.writeFileSync(file, '', { mode: 0o600 });
     return { allowed: true, release: () => fs.rmSync(file, { force: true }) };
   } finally {

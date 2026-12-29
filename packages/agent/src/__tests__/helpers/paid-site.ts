@@ -54,6 +54,10 @@ export interface PaidSite {
   balances: Record<string, number>;
   /** Runs before a payment is answered. Throw to fail the payment. */
   onPayment: () => Promise<void>;
+  /** Answer payments with this status and a body that never ends. */
+  unfinishedStatus: number | undefined;
+  /** Send a body that never ends before the payment: the first 402 and /supported. */
+  unfinishedBeforePayment: boolean;
   /** Overrides the PAYMENT-RESPONSE header of the 402 route. */
   claimed: { readonly network?: string; readonly payer?: string };
   /** Networks of the payments that were signed and sent. */
@@ -85,6 +89,8 @@ export function usePaidSite(): PaidSite {
     offers: [],
     balances: {},
     onPayment: async () => {},
+    unfinishedStatus: undefined,
+    unfinishedBeforePayment: false,
     claimed: {},
     signed,
     history: () => fs.existsSync(configFile('history.jsonl'))
@@ -102,12 +108,14 @@ export function usePaidSite(): PaidSite {
     vi.stubEnv('PAPERWALL_PRIVATE_KEY', TEST_PRIVATE_KEY);
     vi.stubEnv('PAPERWALL_NETWORK', undefined);
     vi.stubEnv('PAPERWALL_OPTIMISTIC', 'false');
-    vi.stubGlobal('fetch', (input: string | URL | Request, init?: RequestInit) => answer(site, checks, new Request(input, init)));
+    vi.stubGlobal('fetch', (input: string | URL | Request, init?: RequestInit) => answer(site, checks, new Request(input, init), init?.signal));
     signed.length = 0;
     checks.length = 0;
     site.offers = [{ network: SKALE_TEST, amount: '10000' }];
     site.balances = Object.fromEntries([...getAllNetworks().keys()].map((network) => [network, 5_000_000]));
     site.onPayment = async () => {};
+    site.unfinishedStatus = undefined;
+    site.unfinishedBeforePayment = false;
     site.claimed = {};
   });
 
@@ -127,7 +135,12 @@ export function usePaidSite(): PaidSite {
 
 const encode = (value: unknown): string => Buffer.from(JSON.stringify(value)).toString('base64');
 
-async function answer(site: PaidSite, checks: Array<Promise<string | undefined>>, request: Request): Promise<Response> {
+async function answer(
+  site: PaidSite,
+  checks: Array<Promise<string | undefined>>,
+  request: Request,
+  signal?: AbortSignal | null,
+): Promise<Response> {
   for (const [network, { rpcUrl }] of getAllNetworks()) {
     if (request.url === new URL(rpcUrl).href) return answerBalance(site, network, request);
   }
@@ -145,9 +158,11 @@ async function answer(site: PaidSite, checks: Array<Promise<string | undefined>>
     case '/402': {
       const header = request.headers.get('payment-signature');
       if (!header) {
-        return new Response('{}', { status: 402, headers: { 'PAYMENT-REQUIRED': encode({ x402Version: 2, resource: { url: request.url }, accepts }) } });
+        const { body } = site.unfinishedBeforePayment ? answerUnfinished(402, signal) : new Response('{}');
+        return new Response(body, { status: 402, headers: { 'PAYMENT-REQUIRED': encode({ x402Version: 2, resource: { url: request.url }, accepts }) } });
       }
       const network = await receivePayment(site, checks, JSON.parse(Buffer.from(header, 'base64').toString()) as SignedPayment);
+      if (site.unfinishedStatus) return answerUnfinished(site.unfinishedStatus, signal);
       return new Response('paid', { headers: { 'PAYMENT-RESPONSE': encode({ success: true, transaction: '0xtx', network, payer: PAYER, ...site.claimed }) } });
     }
     case '/client':
@@ -157,11 +172,13 @@ async function answer(site: PaidSite, checks: Array<Promise<string | undefined>>
       return new Response(`<meta name="x402-payment-required" content="${encode(signal)}">`, { headers: { 'Content-Type': 'text/html' } });
     }
     case '/supported':
+      if (site.unfinishedBeforePayment) return answerUnfinished(200, signal);
       return Response.json({ kinds: accepts.map(({ network }) => ({ scheme: 'exact', network, extra: { name: 'USDC', version: '2', asset: getNetwork(network).usdcAddress } })) });
     case '/settle':
     case '/pay': {
       const body = (await request.json()) as { paymentPayload: SignedPayment };
       const network = await receivePayment(site, checks, body.paymentPayload);
+      if (site.unfinishedStatus) return answerUnfinished(site.unfinishedStatus, signal);
       return Response.json({ success: true, transaction: '0xtx', txHash: '0xtx', network, content: 'paid', contentType: 'text/html' });
     }
     default:
@@ -194,6 +211,13 @@ async function findProblem(offers: PaidSite['offers'], { accepted, payload }: Si
   const offered = offers.some((offer) => offer.network === accepted.network && offer.amount === value);
   if (!offered || to.toLowerCase() !== PUBLISHER.toLowerCase()) return `signed ${value} to ${to} on ${accepted.network}`;
   return undefined;
+}
+
+/** Send the headers and hold the body until the request is aborted, like fetch does. */
+function answerUnfinished(status: number, signal?: AbortSignal | null): Response {
+  return new Response(new ReadableStream({
+    start: (controller) => signal?.addEventListener('abort', () => controller.error(signal.reason)),
+  }), { status });
 }
 
 async function answerBalance(site: PaidSite, network: string, request: Request): Promise<Response> {

@@ -334,4 +334,16 @@ describe('payment-history resource', () => {
     expect(parsed.entries[1].amountFormatted).toBe('0.10');
     expect(parsed.entries[0].mode).toBe('client');
   });
+  it('shows the status and the error of an entry', async () => {
+    vi.mocked(getRecent).mockReturnValue([
+      { ts: '2026-02-19T10:00:00Z', url: 'https://example.com', amount: '50000', asset: 'USDC', network: 'eip155:324705682', txHash: '', mode: 'client', status: 'failed', error: 'fetch failed' },
+      { ts: '2026-02-19T09:00:00Z', url: 'https://other.com', amount: '100000', asset: 'USDC', network: 'eip155:324705682', txHash: '0xdef', mode: '402' },
+    ]);
+
+    const result = await client.readResource({ uri: 'paperwall://history/recent' });
+    const { entries } = JSON.parse(result.contents[0]!.text as string);
+    expect(entries[0]).toMatchObject({ status: 'failed', error: 'fetch failed' });
+    expect(entries[1]).not.toHaveProperty('status');
+    expect(entries[1]).not.toHaveProperty('error');
+  });
 });

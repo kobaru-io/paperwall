@@ -20,7 +20,7 @@ import { assertAllowedUrl } from './url-validation.js';
 import { resolvePrivateKey, getBalance } from './wallet.js';
 import { smallestToUsdc, isValidUsdcAmount, USDC_AMOUNT_FORMAT_HINT, describeInvalidBudget } from './budget.js';
 import type { BudgetCheckResult } from './budget.js';
-import { reserveBudget } from './budget-reservation.js';
+import { reserveBudget, PAYMENT_ANSWER_DEADLINE_MS } from './budget-reservation.js';
 import { appendPayment } from './history.js';
 import { log } from './logger.js';
 import { getExpectedAsset, getPaymentSpendControls, resolveRequiredNetwork } from './networks.js';
@@ -127,7 +127,7 @@ interface CapturedX402Payment {
  * Fetch a URL with automatic x402 payment handling.
  *
  * Detection priority:
- *   1. HTTP 402 → use @x402/fetch with budget hooks
+ *   1. HTTP 402 → reserve the budget, then use @x402/fetch
  *   2. HTTP 200 + meta tag → client or server mode
  *   3. HTTP 200 + no meta tag → return content as-is
  */
@@ -250,9 +250,9 @@ export async function fetchWithPayment(
   log(`Payment detected: ${smallestToUsdc(accept.amount)} USDC on ${accept.network} (${metaTag.mode} mode)`);
 
   // Step 5c: Reserve the amount, so that concurrent payments cannot exceed a limit together
-  const reservation = await reserveBudget(accept.amount, options.maxPrice);
-  if (!reservation.allowed) {
-    return buildBudgetDeclined(url, accept.amount, reservation.check);
+  const reservation = await reserveOrRefuse(url, accept.amount, options.maxPrice);
+  if (!reservation.ok) {
+    return reservation.result;
   }
   log(`Budget check: OK`);
 
@@ -402,6 +402,28 @@ function validateFetchUrl(url: string): string | null {
   return null;
 }
 
+type ReserveResult =
+  | { readonly ok: true; readonly release: () => void }
+  | { readonly ok: false; readonly result: FetchDeclined | FetchError };
+
+/**
+ * Reserve the budget for a payment, or build the refusal to return when the
+ * payment is over a limit or the budget cannot be checked.
+ */
+async function reserveOrRefuse(url: string, amount: string, maxPrice?: string): Promise<ReserveResult> {
+  try {
+    const reservation = await reserveBudget(amount, maxPrice);
+    return reservation.allowed
+      ? { ok: true, release: reservation.release }
+      : { ok: false, result: buildBudgetDeclined(url, amount, reservation.check) };
+  } catch (error: unknown) {
+    const reason = error instanceof Error ? error.message : String(error);
+    const message = `Could not check the budget, so nothing was signed: ${reason}`;
+    log(message);
+    return { ok: false, result: { ok: false, error: 'payment_error', message, url } };
+  }
+}
+
 /**
  * Build a budget-declined response from a budget check result.
  */
@@ -532,9 +554,9 @@ async function handle402Fallback(
   // the value). Without this, TypeScript narrows captured.payment to 'never'.
   const captured: { payment: CapturedX402Payment | null } = { payment: null };
 
-  const reservation = await reserveBudget(accept.amount, options.maxPrice);
-  if (!reservation.allowed) {
-    return buildBudgetDeclined(url, accept.amount, reservation.check);
+  const reservation = await reserveOrRefuse(url, accept.amount, options.maxPrice);
+  if (!reservation.ok) {
+    return reservation.result;
   }
   log(`402 budget check: OK (${smallestToUsdc(accept.amount)} USDC)`);
 
@@ -565,20 +587,23 @@ async function handle402Fallback(
   // We use a custom fetch that returns the initial 402 response on the first call
   // to avoid making a second request to get the 402 again
   let firstCall = true;
+  let timer: NodeJS.Timeout | undefined;
   const interceptedFetch: typeof globalThis.fetch = async (input, init) => {
     if (firstCall) {
       firstCall = false;
-      // Return the already-fetched 402 response (cloned to allow body re-read)
-      return initialResponse;
+      // The offers are in the headers. Leave the body out: x402 would wait for it
+      // with the amount reserved, and the site can keep it from ending.
+      void initialResponse.body?.cancel().catch(() => {});
+      return new Response(null, { status: 402, headers: initialResponse.headers });
     }
     // Subsequent calls (retry with payment header) go to the real fetch
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeout);
-    try {
-      return await fetch(input, { ...init, signal: controller.signal });
-    } finally {
-      clearTimeout(timer);
-    }
+    timer = setTimeout(() => controller.abort(), timeout);
+    const response = await fetch(input, { ...init, signal: controller.signal });
+    // The timeout is for the headers. The body gets its own deadline.
+    clearTimeout(timer);
+    timer = setTimeout(() => controller.abort(), PAYMENT_ANSWER_DEADLINE_MS);
+    return response;
   };
 
   const wrappedFetch = wrapFetchWithPayment(interceptedFetch, client);
@@ -670,6 +695,8 @@ async function handle402Fallback(
       url,
     };
   } finally {
+    // Always clear: a pending timer keeps the CLI process alive until it fires
+    clearTimeout(timer);
     reservation.release();
   }
 }

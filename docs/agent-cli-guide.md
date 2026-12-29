@@ -552,6 +552,8 @@ Shows recent payment history. History is stored as append-only JSONL at `~/.pape
 
 The `mode` field indicates how the payment was processed: `client` (facilitator direct), `server` (publisher endpoint), or `402` (HTTP 402 flow).
 
+Entries can also have `status` (`confirmed` or `failed`) and `error`. A `failed` entry has an empty `txHash`: the payment was signed but not confirmed. It counts as spent, because the site can still collect it.
+
 ---
 
 ## Output format

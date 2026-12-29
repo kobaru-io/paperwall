@@ -700,6 +700,30 @@ describe('CLI', () => {
       expect(first?.mode).toBe('client');
     });
 
+    it('should show the status and the error of an entry', async () => {
+      const logs: string[] = [];
+      vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => {
+        logs.push(String(args[0]));
+      });
+      const entry = {
+        ts: '2026-02-11T10:00:00.000Z',
+        url: 'https://example.com/article1',
+        amount: '10000',
+        asset: 'USDC',
+        network: 'eip155:324705682',
+        mode: 'client',
+      } as const;
+      appendPayment({ ...entry, txHash: '', status: 'failed', error: 'fetch failed' });
+      appendPayment({ ...entry, txHash: '0xaaa' });
+
+      await buildProgram().parseAsync(['node', 'test', 'history']);
+
+      const { payments } = JSON.parse(logs[0] as string) as { payments: Array<Record<string, unknown>> };
+      expect(payments[0]).toMatchObject({ status: 'failed', error: 'fetch failed' });
+      expect(payments[1]).not.toHaveProperty('status');
+      expect(payments[1]).not.toHaveProperty('error');
+    });
+
     it('should respect --last flag', async () => {
       const logs: string[] = [];
       vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => {

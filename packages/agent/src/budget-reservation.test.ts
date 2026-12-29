@@ -2,11 +2,13 @@ import { describe, it, expect, vi } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { reserveBudget } from './budget-reservation.js';
+import { acquireLock } from './storage.js';
 import { fetchWithPayment, flushPendingSettlements } from './payment-engine.js';
 import { usePaidSite, PAGES } from './__tests__/helpers/paid-site.js';
 
 const site = usePaidSite();
-const reservations = (): string[] => fs.readdirSync(path.join(process.env['HOME'] ?? '', '.paperwall', 'reservations'));
+const configFile = (name: string): string => path.join(process.env['HOME'] ?? '', '.paperwall', name);
+const reservations = (): string[] => fs.readdirSync(configFile('reservations'));
 
 describe('budget with payments in progress', () => {
   it.each([
@@ -36,6 +38,21 @@ describe('budget with payments in progress', () => {
     expect(await fetchWithPayment(url, {})).toMatchObject({ ok: false, error: 'budget_exceeded' });
     expect(site.signed).toHaveLength(1);
     expect(site.history()).toMatchObject([{ amount: '10000', txHash: '', status: 'failed' }]);
+    expect(reservations()).toEqual([]);
+  });
+
+  it.each(Object.entries(PAGES))('signs nothing when the budget cannot be checked (%s page)', async (_mode, url) => {
+    site.writeBudget({ dailyMax: '1' });
+    fs.writeFileSync(configFile('history.jsonl'), 'not json\n');
+
+    expect(await fetchWithPayment(url, {})).toMatchObject({
+      ok: false,
+      error: 'payment_error',
+      message: expect.stringContaining('nothing was signed'),
+      url,
+    });
+    expect(site.signed).toEqual([]);
+    expect(reservations()).toEqual([]);
   });
 });
 
@@ -52,12 +69,44 @@ describe('reserveBudget', () => {
     site.writeBudget({ totalMax: '0.01' });
     const now = Date.now();
     await reserveBudget('10000');
-    const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 11 * 60 * 1000);
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 9 * 60 * 1000);
     try {
+      expect(await reserveBudget('10000')).toMatchObject({ allowed: false, check: { reason: 'total' } });
+      clock.mockReturnValue(now + 11 * 60 * 1000);
       expect(await reserveBudget('10000')).toMatchObject({ allowed: true });
       expect(reservations()).toHaveLength(1);
     } finally {
       clock.mockRestore();
     }
+  });
+  it.each(['0x2710', ' 10000', '0010000'])('counts an amount written as "%s"', async (amount) => {
+    site.writeBudget({ totalMax: '0.01' });
+    expect(await reserveBudget(amount)).toMatchObject({ allowed: true });
+    expect(await reserveBudget('1')).toMatchObject({ allowed: false, check: { reason: 'total', spent: '10000' } });
+  });
+
+  // Root can write to a read-only file
+  it.skipIf(process.getuid?.() === 0)('refuses when the history cannot be written', async () => {
+    site.writeBudget({ perRequestMax: '1' });
+    fs.writeFileSync(configFile('history.jsonl'), '', { mode: 0o400 });
+    await expect(reserveBudget('10000')).rejects.toThrow('history.jsonl');
+    expect(reservations()).toEqual([]);
+  });
+
+  it('does not create the history', async () => {
+    site.writeBudget({ totalMax: '0.01' });
+    expect(await reserveBudget('10000')).toMatchObject({ allowed: true });
+    expect(fs.existsSync(configFile('history.jsonl'))).toBe(false);
+  });
+
+  it('waits while another process holds the budget lock', async () => {
+    site.writeBudget({ totalMax: '0.01' });
+    const unlock = await acquireLock('budget');
+    let done = false;
+    const pending = reserveBudget('10000').finally(() => { done = true; });
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(done).toBe(false);
+    unlock();
+    expect(await pending).toMatchObject({ allowed: true });
   });
 });
