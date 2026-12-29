@@ -165,6 +165,26 @@ describe('formatDemoStep', () => {
     expect(output).not.toContain('exceeded');
   });
 
+  it('formats an invalid_network_preference decline with the commands that fix it and no amounts', () => {
+    const output = formatDemoStep({
+      ...DECLINED_RESULT,
+      error: 'invalid_network_preference',
+      authorization: { ...DECLINED_RESULT.authorization, requestedAmount: '0.00' },
+      decline: {
+        reason: 'invalid_network_preference',
+        limit: 'invalid_network_preference',
+        limitValue: '0.00',
+        requestedAmount: null,
+      },
+    }, true);
+
+    expect(output).toContain('DENIED');
+    expect(output).toContain('paperwall network prefer');
+    expect(output).toContain('paperwall network reset');
+    expect(output).not.toContain('exceeded');
+    expect(output).not.toContain('$');
+  });
+
   it('formats free content step', () => {
     const output = formatDemoStep(FREE_RESULT);
 

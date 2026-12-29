@@ -486,14 +486,18 @@ export async function getBalance(network?: string): Promise<BalanceInfo> {
     signal: AbortSignal.timeout(BALANCE_TIMEOUT_MS),
   });
 
-  const json = (await response.json()) as { result?: string; error?: { message: string } };
+  const json = (await response.json()) as { result?: string | null; error?: { message: string } };
 
   if (json.error) {
     throw new Error(`RPC error: ${json.error.message}`);
   }
 
   const hexBalance = json.result;
-  const balance = (!hexBalance || hexBalance === '0x') ? 0n : BigInt(hexBalance);
+  // Unknown is not the same as empty: payments treat a network that failed differently
+  if (!hexBalance) {
+    throw new Error('RPC error: the answer has no balance');
+  }
+  const balance = hexBalance === '0x' ? 0n : BigInt(hexBalance);
   const balanceFormatted = smallestToUsdc(balance.toString());
 
   return {

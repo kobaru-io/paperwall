@@ -32,7 +32,7 @@ export interface SettlementContext {
   readonly payee: string;
 }
 
-const DECLINE_REASONS = ['budget_exceeded', 'max_price_exceeded', 'invalid_budget'] as const;
+const DECLINE_REASONS = ['budget_exceeded', 'max_price_exceeded', 'invalid_budget', 'invalid_network_preference'] as const;
 
 export type DeclineReason = (typeof DECLINE_REASONS)[number];
 
@@ -43,8 +43,9 @@ export function isDeclineReason(error: string): error is DeclineReason {
 
 export interface DeclineContext {
   readonly reason: DeclineReason;
-  /** The limit that refused the payment; "invalid_budget" when the stored budget itself is unusable. */
-  readonly limit: 'per_request' | 'daily' | 'total' | 'max_price' | 'invalid_budget';
+  /** The limit that refused the payment, or the reason itself when a stored setting is unusable. */
+  readonly limit: 'per_request' | 'daily' | 'total' | 'max_price' | 'invalid_budget' | 'invalid_network_preference';
+  /** "0.00" when no limit applies. */
   readonly limitValue: string;
   readonly requestedAmount: string | null;
 }

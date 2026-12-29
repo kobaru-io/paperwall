@@ -117,7 +117,7 @@ export async function orchestrateFetch(
     };
   }
 
-  // Failure: declined (a budget rule refused the payment) or error
+  // Failure: declined (a budget rule or an invalid setting refused the payment) or error
   let event: PaymentEvent;
   if (isDeclineReason(result.error)) {
     const requestedAmount =
@@ -133,11 +133,13 @@ export async function orchestrateFetch(
       decline: {
         reason: result.error,
         limit: mapErrorToLimit(result.error, budgetReason),
-        limitValue:
-          authContext.perRequestLimit ??
-          authContext.dailyLimit ??
-          authContext.totalLimit ??
-          '0.00',
+        // The budget limits have nothing to do with an invalid network preference
+        limitValue: result.error === 'invalid_network_preference'
+          ? '0.00'
+          : authContext.perRequestLimit ??
+            authContext.dailyLimit ??
+            authContext.totalLimit ??
+            '0.00',
         requestedAmount:
           'requestedAmountFormatted' in result
             ? (result.requestedAmountFormatted ?? null)
@@ -214,7 +216,7 @@ function mapErrorToLimit(
   error: DeclineReason,
   budgetReason?: string,
 ): DeclineContext['limit'] {
-  if (error === 'invalid_budget') return 'invalid_budget';
+  if (error === 'invalid_budget' || error === 'invalid_network_preference') return error;
   if (error === 'max_price_exceeded') return 'max_price';
   if (budgetReason === 'daily') return 'daily';
   if (budgetReason === 'total') return 'total';

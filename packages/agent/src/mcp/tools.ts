@@ -4,6 +4,7 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { orchestrateFetch } from '../server/request-orchestrator.js';
 import { setBudget, USDC_AMOUNT_FORMAT_HINT, InvalidStoredBudgetError, InvalidBudgetAmountError } from '../budget.js';
 import type { BudgetConfig, BudgetLimitKey } from '../budget.js';
+import { NETWORK_FAMILIES } from '../networks.js';
 import { log } from '../logger.js';
 
 // -- Types ---
@@ -60,7 +61,8 @@ Common failures:
 - budget_exceeded: Spending limit reached. User needs to increase budget.
 - max_price_exceeded: Price is above maxPrice. Do not retry with the same maxPrice.
 - no_wallet: No wallet configured. User needs to run "paperwall wallet create".
-- no_balance: Not enough USDC on any network the site accepts. Nothing was charged. User needs to add funds.
+- no_balance: Not enough USDC on any network that both the site accepts and the user allows. Nothing
+  was charged. User needs to add funds or, if the message names a preferred network, may change it.
 - no_budget: No budget set and no maxPrice given. Provide maxPrice or ask user to set budget.
 - payment_not_accepted: The payment service refused the payment and reported that nothing was
   charged. Do not retry automatically; only a temporary refusal may pass later.
@@ -68,7 +70,11 @@ Common failures:
   check the wallet's balance or transactions before paying again.
 - no_viable_network: No offered network can be used, or the publisher has no wallet there. Not retryable.
 - unsupported_network: The site does not accept the network the user requires (--network or
-  PAPERWALL_NETWORK), or that network is unknown. Do not retry; ask the user to change the setting.
+  PAPERWALL_NETWORK) or the preferred one when it is the only one allowed, or the required network
+  is unknown. Do not retry; ask the user to change the setting.
+- invalid_network_preference: Stored network preference (~/.paperwall/network.json) is invalid, so all
+  payments are refused. Not retryable; ask the user to run "paperwall network prefer <${NETWORK_FAMILIES.join('|')}>"
+  or "paperwall network reset".
 - invalid_url: URL is not an absolute http:// or https:// URL. Not retryable; fix the input.
 - invalid_max_price: maxPrice is not a valid amount. Not retryable; fix the input.
 - invalid_budget: Stored budget (~/.paperwall/budget.json) has a malformed limit, so all payments

@@ -341,7 +341,7 @@ describe('tool descriptions', () => {
       const fetchTool = tools.find((tool) => tool.name === 'fetch_url');
       const budgetTool = tools.find((tool) => tool.name === 'set_budget');
 
-      for (const code of ['invalid_url', 'invalid_max_price', 'invalid_budget', 'max_price_exceeded']) {
+      for (const code of ['invalid_url', 'invalid_max_price', 'invalid_budget', 'invalid_network_preference', 'max_price_exceeded']) {
         expect(fetchTool?.description).toContain(code);
       }
       expect(fetchTool?.description).toContain('at most 6 decimal places');
