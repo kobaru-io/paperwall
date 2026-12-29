@@ -88,19 +88,23 @@ export interface PreferredOffers<T> {
   readonly problem?: NetworkProblem;
 }
 
-/** Applies the stored preference to what a page accepts. */
+/**
+ * Applies the stored preference to what a page accepts, and leaves out the
+ * networks in `refused`, which already refused a payment of the page.
+ */
 export function applyPreference<T extends AcceptEntry>(
   accepts: ReadonlyArray<T>,
   stored: StoredNetworkPreference,
+  refused: readonly string[] = [],
 ): PreferredOffers<T> {
   if (stored.status === 'invalid') return { offers: [], problem: 'invalid_preference' };
-  if (stored.status === 'absent') return { offers: accepts };
+  if (stored.status === 'absent') return { offers: leaveOutRefused(accepts, refused) };
 
   const { preference } = stored;
   const offers = sortOffers(accepts, preference);
   return offers.length === 0 && !preference.fallback
     ? { offers, preference, problem: 'not_accepted' }
-    : { offers, preference };
+    : { offers: leaveOutRefused(offers, refused), preference };
 }
 
 /** What the reader is told when the prompt no longer matches what would be paid. */
@@ -118,12 +122,14 @@ export interface PaymentPlan<T> {
 export function planPayment<T extends AcceptEntry>(
   accepts: ReadonlyArray<T>,
   stored: StoredNetworkPreference,
-  { autoPay, approved }: {
+  { autoPay, approved, refused = [] }: {
     readonly autoPay: boolean;
     readonly approved: { readonly network: string; readonly networkPreference?: unknown };
+    /** Real networks that already refused a payment of this page. */
+    readonly refused?: readonly string[];
   },
 ): PaymentPlan<T> {
-  const { offers: preferred, preference, problem } = applyPreference(accepts, stored);
+  const { offers: preferred, preference, problem } = applyPreference(accepts, stored, refused);
 
   // An approval that showed a testnet must never move real money. Auto-pay
   // shows nothing, so on a page that takes both it only uses testnets and
@@ -139,10 +145,35 @@ export function planPayment<T extends AcceptEntry>(
   if (problem) return refuse(describeNetworkProblem(problem, preference));
   if (autoPay && offers.length === 0) return refuse('No preferred network can be paid without approval');
   if (!autoPay && !isNetworkAllowed(approved.network, stored)) return refuse(PAGE_CHANGED_MESSAGE);
+  // An older prompt may still show a refused network. It must not pay on another one.
+  if (!autoPay && refused.includes(approved.network) && !offers.some(({ network }) => network === approved.network)) {
+    return refuse(PAGE_CHANGED_MESSAGE);
+  }
   return { offers, preference };
 }
 
+/**
+ * The real networks to remember as refused after `network` refused a signed
+ * payment. The list is empty when no other real network in `payable` is left, so
+ * that all of them can be tried again. Undefined for a test network: those are
+ * never remembered.
+ */
+export function refusedAfter(
+  network: string,
+  payable: readonly string[],
+  refused: readonly string[],
+): readonly string[] | undefined {
+  if (isTestnet(network)) return undefined;
+  return payable.some((other) => other !== network && !isTestnet(other)) ? [...refused, network] : [];
+}
+
 // ── Internal Helpers ─────────────────────────────────────────────
+
+/** Keeps every offer when all were refused: the reader then has nothing else to choose. */
+function leaveOutRefused<T extends AcceptEntry>(offers: ReadonlyArray<T>, refused: readonly string[]): ReadonlyArray<T> {
+  const rest = offers.filter((offer) => !refused.includes(offer.network));
+  return rest.length > 0 ? rest : offers;
+}
 
 /** Drops the networks that may not be used. The order of the page breaks ties. */
 function sortOffers<T extends AcceptEntry>(accepts: ReadonlyArray<T>, preference?: NetworkPreference): T[] {

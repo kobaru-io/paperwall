@@ -19,10 +19,15 @@ vi.stubGlobal('chrome', {
   },
 });
 
+const NETWORK_NAMES: Record<string, string> = vi.hoisted(() => ({
+  'eip155:8453': 'Base Mainnet',
+  'eip155:1187947933': 'SKALE Mainnet',
+}));
+
 // Mock constants module
 vi.mock('../src/shared/constants.js', async (importOriginal) => ({
   ...await importOriginal<typeof import('../src/shared/constants.js')>(),
-  getNetwork: vi.fn((caip2: string) => ({ name: caip2 === 'eip155:8453' ? 'Base Mainnet' : 'SKALE Testnet', rpcUrl: '', usdcAddress: '0x', chainId: 1 })),
+  getNetwork: vi.fn((caip2: string) => ({ name: NETWORK_NAMES[caip2] ?? 'SKALE Testnet', rpcUrl: '', usdcAddress: '0x', chainId: 1 })),
   isTestnet: vi.fn(() => true),
 }));
 
@@ -97,6 +102,108 @@ describe('renderPaymentPrompt', () => {
 
     const [message] = vi.mocked(chrome.runtime.sendMessage).mock.calls[0] as unknown as [Record<string, unknown>];
     expect(message['networkPreference']).toEqual(networkPreference);
+  });
+
+  describe('after a real network refused a payment', () => {
+    const SKALE_MAINNET = 'eip155:1187947933';
+    const BASE_MAINNET = 'eip155:8453';
+    const next = { network: BASE_MAINNET, refusedNetworks: [SKALE_MAINNET], canAfford: true };
+    const alertText = () => container.querySelector('.payment-alert')?.textContent;
+    const render = (overrides: Record<string, unknown> = {}, onApprovalNeeded?: () => Promise<void>) =>
+      renderPaymentPrompt(
+        container, makePageState({ ...next, ...overrides }), onComplete, onChangeLimits, onOpenSettings, onApprovalNeeded,
+      );
+
+    it('says which one refused and which one can be paid', () => {
+      render();
+
+      expect(container.querySelector('.payment-alert')?.getAttribute('role')).toBe('alert');
+      expect(alertText()).toBe('The payment on SKALE Mainnet was refused. You can pay on Base Mainnet instead.');
+      expect(container.textContent).not.toContain('not charged');
+      expect(findButton('Pay $0.01 once').disabled).toBe(false);
+      expect(document.activeElement).toBe(findButton('Pay $0.01 & Auto-approve'));
+    });
+
+    it.each([
+      ['the balance is too low', { canAfford: false }],
+      ['the balance is not known', { canAfford: undefined }],
+      ['only the refused one is left', { network: SKALE_MAINNET }],
+    ])('offers no other one when %s', (_name, overrides) => {
+      render(overrides);
+      expect(alertText()).toBe('The payment on SKALE Mainnet was refused.');
+    });
+
+    it('keeps the warning about an earlier payment and the reached limit', () => {
+      render({ paymentUnknown: true });
+      expect(alertText()).toMatch(/^The payment on SKALE Mainnet was refused\..*instead\. An earlier payment .*may still go through/);
+      render({ autoPayReason: 'Exceeds daily budget' });
+      expect(alertText()).toMatch(/instead\. Auto-pay paused: spending limit reached/);
+    });
+
+    it('shows no alert while nothing was refused', () => {
+      render({ refusedNetworks: [] });
+      expect(container.querySelector('.payment-alert')).toBeNull();
+    });
+
+    it('asks again without trusting the site or showing a failure', async () => {
+      vi.mocked(chrome.runtime.sendMessage)
+        .mockResolvedValueOnce({ success: false, error: 'x', approvalNeeded: true } as never);
+      const onApprovalNeeded = vi.fn().mockResolvedValue(undefined);
+      render({}, onApprovalNeeded);
+      findButton('Pay $0.01 & Auto-approve').click();
+
+      await vi.waitFor(() => expect(onApprovalNeeded).toHaveBeenCalledOnce());
+      expect(chrome.runtime.sendMessage).toHaveBeenCalledOnce();
+      expect(container.querySelector('.payment-status--error')).toBeNull();
+      expect(onComplete).not.toHaveBeenCalled();
+    });
+
+    it('removes the offer when that network fails too', async () => {
+      vi.mocked(chrome.runtime.sendMessage).mockResolvedValueOnce({ success: false, error: 'Refused' } as never);
+      render();
+      findButton('Pay $0.01 once').click();
+
+      await vi.waitFor(() => expect(container.querySelector('.payment-status')?.textContent).toBe('Refused'));
+      expect(container.querySelector('.payment-alert')).toBeNull();
+    });
+
+    it('ignores a key that is held down', () => {
+      render();
+      const press = (repeat: boolean) => {
+        const event = new KeyboardEvent('keydown', { key: 'Enter', repeat, bubbles: true, cancelable: true });
+        document.activeElement!.dispatchEvent(event);
+        return event.defaultPrevented;
+      };
+      expect(press(true)).toBe(true);
+      expect(press(false)).toBe(false);
+    });
+
+    it('is drawn again by the popup, and only a click there pays', async () => {
+      container.id = 'app';
+      const page = { success: true, detected: true, ...makePageState({ network: SKALE_MAINNET, canAfford: true }) };
+      const shown = [{ ...page, refusedNetworks: [] }, { ...page, ...next }];
+      const payments: unknown[] = [];
+      vi.mocked(chrome.runtime.sendMessage).mockImplementation((async (message: { type: string; network?: string }) => {
+        if (message.type === 'GET_WALLET_STATE') return { exists: true, unlocked: true, address: '0x1' };
+        if (message.type === 'GET_PAGE_STATE') return shown.shift();
+        payments.push(message.network);
+        return { success: false, error: 'Refused', approvalNeeded: payments.length === 1 };
+      }) as never);
+
+      await import('../src/popup/index.js');
+      document.dispatchEvent(new Event('DOMContentLoaded'));
+      await vi.waitFor(() => expect(container.textContent).toContain('via SKALE Mainnet'));
+      findButton('Pay $0.01 once').click();
+
+      await vi.waitFor(() => expect(container.textContent).toContain('via Base Mainnet'));
+      expect(alertText()).toContain('You can pay on Base Mainnet instead.');
+      expect(document.activeElement).toBe(findButton('Pay $0.01 & Auto-approve'));
+      expect(payments).toEqual([SKALE_MAINNET]);
+
+      findButton('Pay $0.01 once').click();
+      await vi.waitFor(() => expect(container.textContent).toContain('Refused'));
+      expect(payments).toEqual([SKALE_MAINNET, BASE_MAINNET]);
+    });
   });
 
   describe('no network to pay on', () => {

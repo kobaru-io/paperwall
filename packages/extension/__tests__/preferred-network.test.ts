@@ -143,7 +143,7 @@ describe('preferred network', () => {
       expect(Object.keys((await approve(shown))['networkBalances'] as object)).toEqual([BASE, SKALE]);
     });
 
-    it('tries the others in the preferred order after the approved one', async () => {
+    it('tries the test networks in the preferred order after the approved one, and no other real one', async () => {
       setBalances({ [SKALE_MAINNET]: '1000000' });
       facilitatorTakesEverything();
       answers['/verify'] = () => json({ isValid: false });
@@ -153,9 +153,9 @@ describe('preferred network', () => {
       expect(shown).toMatchObject({ network: SKALE_MAINNET });
 
       setBalances(RICH);
-      expect((await approve(shown))['success']).toBe(false);
+      expect(await approve(shown)).toMatchObject({ success: false, approvalNeeded: true });
 
-      expect(signedOn()).toEqual([SKALE_MAINNET, BASE, SKALE, BASE_MAINNET]);
+      expect(signedOn()).toEqual([SKALE_MAINNET, BASE, SKALE]);
     });
   });
 

@@ -219,7 +219,7 @@ To put one network first, see [Can I choose which network to pay with?](#can-i-c
 
 **Yes, in the extension.** Open **Settings** and find **Preferred network**. It is optional: with **Automatic**, the default, Paperwall uses the order above. With **SKALE** or **Base**, it tries that network first. Test networks still come before real ones.
 
-The switch **"Use the other network when this one can't pay"** is on by default. The other network is then used when the site doesn't accept your preferred one, or when you don't have enough balance on it.
+The switch **"Use the other network when this one can't pay"** is on by default. The other network is then used when the site doesn't accept your preferred one, or when you don't have enough balance on it. If a payment with real USDC is refused, Paperwall asks you before it uses the other network. See [What happens if a payment with real USDC is refused?](#what-happens-if-a-payment-with-real-usdc-is-refused)
 
 With the switch off, Paperwall only pays on your preferred network:
 
@@ -229,6 +229,12 @@ With the switch off, Paperwall only pays on your preferred network:
 Auto-pay never uses real money on a page that also accepts a test network at the same price, whatever you prefer.
 
 If you change this setting while a payment prompt is open, the prompt can no longer be approved. Open Paperwall again to see the current one.
+
+### What happens if a payment with real USDC is refused?
+
+If you can pay on another real network that the site accepts, the extension shows a new prompt for that network. Nothing is paid there until you approve it. The refused payment may still go through for up to 10 minutes, so you can wait and check your balance first.
+
+The refused network is left out until you reload the page, or until every real network was refused. Between test networks, the extension tries the next one by itself.
 
 ### What does the TEST badge mean in the extension?
 
@@ -324,7 +330,7 @@ Daily budgets reset after 24 hours. Monthly budgets reset at the start of each c
 
 **Yes, auto-pay is safe.** Your spending is always capped by your daily, monthly, and per-site limits. Paperwall checks all limits before every auto-payment.
 
-If a payment is refused after the budget was charged, Paperwall refunds the amount back to your budget. Your wallet balance is not affected by failed payments -- only successful on-chain transactions move real money.
+If a payment is refused after the budget was charged, Paperwall refunds the amount back to your budget. If it was a payment with real USDC, auto-pay stops on that page, and you can choose in the popup to pay on another network. Your wallet balance is not affected by failed payments -- only successful on-chain transactions move real money.
 
 Sometimes the payment service gives no clear answer, for example when the connection drops. The payment may still go through, so the amount stays counted in your budget and Paperwall does not pay that page again by itself. If you open the popup, it warns you to check your balance before paying again.
 

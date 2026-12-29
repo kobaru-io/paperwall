@@ -64,6 +64,10 @@ export interface ActivePageState extends PageIdentity {
     }>;
   };
   readonly optimistic: boolean;
+  /** Real networks that refused a signed payment, while another one can still be offered. */
+  readonly refusedNetworks?: readonly string[];
+  /** Set once a payment was signed for a real network: from then on only the reader may pay. */
+  readonly autoPayStopped?: boolean;
 }
 
 type PagePayments = Readonly<Record<string, PagePayment>>;
@@ -91,13 +95,18 @@ export function getActivePage(tabId: number): Promise<ActivePageState | undefine
  * Remembers the page a tab shows, only for a reader who has a wallet: they agree
  * to the use of their data before creating one. Returns whether it did. The
  * wallet is read inside the queue, or a reader leaving the page could be
- * handled first and the page would stay open.
+ * handled first and the page would stay open. A page that announces itself again
+ * keeps what is known about its refused payments.
  */
 export function setActivePage(tabId: number, page: ActivePageState): Promise<boolean> {
   return enqueueWrite(async () => {
     const { wallet } = await chrome.storage.local.get('wallet');
     if (!wallet) return false;
-    await chrome.storage.session.set({ [PAGE_PREFIX + tabId]: page });
+    const stored = await getActivePage(tabId);
+    const known = stored && isSamePage(stored, page)
+      ? { refusedNetworks: stored.refusedNetworks, autoPayStopped: stored.autoPayStopped }
+      : {};
+    await chrome.storage.session.set({ [PAGE_PREFIX + tabId]: { ...page, ...known } });
     return true;
   });
 }

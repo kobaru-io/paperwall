@@ -100,6 +100,8 @@ async function showMainOrPayment(
           url: pageState.url as string,
           networkPreference: pageState.networkPreference as NetworkPreference | null | undefined,
           networkProblem: pageState.networkProblem as NetworkProblem | undefined,
+          refusedNetworks: pageState.refusedNetworks as readonly string[] | undefined,
+          canAfford: pageState.canAfford as boolean | undefined,
         },
         () => {
           clearHistoryCache();
@@ -112,6 +114,7 @@ async function showMainOrPayment(
           await renderMainShell(app, address, 'settings');
           focusNetworkSection();
         },
+        () => showMainOrPayment(app, address, initialTab),
       );
     } else {
       await renderMainShell(app, address, initialTab);
