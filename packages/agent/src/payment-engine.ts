@@ -23,7 +23,7 @@ import { appendPayment } from './history.js';
 import { acquireLock } from './storage.js';
 import { log } from './logger.js';
 import { getExpectedAsset, getPaymentSpendControls, resolveRequiredNetwork } from './networks.js';
-import { selectNetwork } from './network-selector.js';
+import { rankOffers, selectNetwork } from './network-selector.js';
 
 export interface FetchOptions {
   readonly maxPrice?: string;
@@ -321,173 +321,64 @@ function fillPayTo(
 }
 
 /**
- * Resolve which network and payment parameters to use.
+ * Resolve which offer to pay, for a meta tag or an HTTP 402 response.
  *
  * An offer without a wallet is never used: the wallet of another offer may not
  * belong to the publisher on this network.
  *
- * - If a network is required (flag or PAPERWALL_NETWORK), use only that one and verify the publisher accepts it.
- * - Otherwise, fetch balances for all advertised networks and pick the best via selectNetwork().
+ * - If a network is required (flag or PAPERWALL_NETWORK), only its offer can be used.
+ * - Otherwise, pay on the highest-priority network with enough balance. When no
+ *   balance can be read, use the highest-priority network offered.
  */
 async function resolvePaymentNetwork(
   url: string,
   offers: readonly AcceptedPayment[],
   options: FetchOptions,
 ): Promise<ResolveResult> {
-  const accepts = offers.flatMap((offer) => (offer.payTo ? [{ ...offer, payTo: offer.payTo }] : []));
+  const refuse = (error: string, message: string): ResolveResult =>
+    ({ ok: false, result: { ok: false, error, message, url } });
 
-  // Extract the amount from the first accept entry (all entries share the same amount)
-  const firstAccept = accepts[0];
-  if (!firstAccept) {
-    return {
-      ok: false,
-      result: {
-        ok: false,
-        error: 'invalid_meta_tag',
-        message: 'No payTo address available in payment signal',
-        url,
-      },
-    };
+  const accepts = offers.flatMap((offer) => (offer.payTo ? [{ ...offer, payTo: offer.payTo }] : []));
+  if (accepts.length === 0) {
+    return refuse('invalid_meta_tag', 'No payTo address available in payment signal');
   }
-  const amount = firstAccept.amount;
 
   if (options.network) {
-    // Forced mode: verify publisher accepts this network
-    const matchingAccept = accepts.find((a) => a.network === options.network);
-    if (!matchingAccept) {
-      const advertisedNetworks = accepts.map((a) => a.network).join(', ');
-      return {
-        ok: false,
-        result: {
-          ok: false,
-          error: 'unsupported_network',
-          message: `Publisher does not accept network ${options.network}. Accepted: ${advertisedNetworks}`,
-          url,
-        },
-      };
+    const onNetwork = accepts.filter((a) => a.network === options.network);
+    if (onNetwork.length === 0) {
+      const advertised = accepts.map((a) => a.network).join(', ');
+      return refuse('unsupported_network', `Publisher does not accept network ${options.network}. Accepted: ${advertised}`);
     }
-
-    const resolvedAsset = matchingAccept.asset ?? getExpectedAsset(options.network);
-    if (!resolvedAsset) {
-      return {
-        ok: false,
-        result: {
-          ok: false,
-          error: 'asset_mismatch',
-          message: `Cannot resolve USDC asset address for network ${options.network}`,
-          url,
-        },
-      };
-    }
-
-    return {
-      ok: true,
-      accept: {
-        network: options.network,
-        amount: matchingAccept.amount,
-        asset: resolvedAsset,
-        payTo: matchingAccept.payTo,
-      },
-    };
+    const accept = rankOffers(onNetwork)[0];
+    return accept
+      ? { ok: true, accept }
+      : refuse('asset_mismatch', `Publisher does not accept USDC on network ${options.network}`);
   }
 
-  // Auto-selection mode: fetch balances for advertised networks
-  const networkIds = [...new Set(accepts.map((a) => a.network))];
+  const ranked = rankOffers(accepts);
+  const best = ranked[0];
+  if (!best) {
+    return refuse('no_viable_network', 'No supported network with sufficient balance found');
+  }
+
   const balances = new Map<string, { raw: string }>();
-  let successfulBalanceFetches = 0;
-
-  // Fetch balances in parallel
-  const balanceResults = await Promise.allSettled(
-    networkIds.map(async (networkId) => {
-      try {
-        const balanceInfo = await getBalance(networkId);
-        return { networkId, raw: balanceInfo.balance, success: true };
-      } catch {
-        return { networkId, raw: '0', success: false };
-      }
-    }),
-  );
-
-  for (const result of balanceResults) {
-    if (result.status === 'fulfilled') {
-      balances.set(result.value.networkId, { raw: result.value.raw });
-      if (result.value.success) {
-        successfulBalanceFetches++;
-      }
+  await Promise.all([...new Set(ranked.map((a) => a.network))].map(async (network) => {
+    try {
+      balances.set(network, { raw: (await getBalance(network)).balance });
+    } catch {
+      // Balance unknown: selectNetwork treats the network as empty
     }
-  }
-
-  // Map accepts to the format expected by selectNetwork
-  const acceptEntries = accepts.map((a) => ({
-    network: a.network,
-    asset: a.asset,
-    payTo: a.payTo,
   }));
 
-  const selected = selectNetwork(acceptEntries, balances, amount);
-  if (!selected) {
-    // Check if the issue is unknown networks (no asset resolution) or just insufficient balance
-    const hasKnownNetwork = accepts.some((a) => getExpectedAsset(a.network) !== null);
-    if (!hasKnownNetwork) {
-      return {
-        ok: false,
-        result: {
-          ok: false,
-          error: 'no_viable_network',
-          message: 'No supported network with sufficient balance found',
-          url,
-        },
-      };
-    }
-
-    // Only return no_balance if we successfully checked at least one balance
-    // If all balance fetches failed, fall through to first accept entry (best-effort)
-    if (successfulBalanceFetches > 0) {
-      return {
-        ok: false,
-        result: {
-          ok: false,
-          error: 'no_balance',
-          message: 'Insufficient balance on all advertised networks',
-          url,
-        },
-      };
-    }
-
-    // All balance fetches failed — fall back to first accept entry (best-effort)
-    const fallbackAsset = firstAccept.asset ?? getExpectedAsset(firstAccept.network);
-    if (!fallbackAsset) {
-      return {
-        ok: false,
-        result: {
-          ok: false,
-          error: 'no_viable_network',
-          message: 'No supported network with sufficient balance found',
-          url,
-        },
-      };
-    }
+  if (balances.size === 0) {
     log('Balance check unavailable — proceeding with best-effort network selection');
-    return {
-      ok: true,
-      accept: {
-        network: firstAccept.network,
-        amount,
-        asset: fallbackAsset,
-        payTo: firstAccept.payTo,
-      },
-    };
+    return { ok: true, accept: best };
   }
 
-  return {
-    ok: true,
-    accept: {
-      network: selected.network,
-      amount,
-      asset: selected.asset,
-      payTo: selected.payTo,
-    },
-  };
+  const accept = selectNetwork(accepts, balances);
+  return accept
+    ? { ok: true, accept }
+    : refuse('no_balance', 'Insufficient balance on all advertised networks');
 }
 
 /**
@@ -611,15 +502,21 @@ async function handle402Fallback(
     };
   }
 
-  // With a required network, settle on the offer before anything is signed
-  let required: ResolvedAccept | undefined;
-  if (options.network) {
-    const resolved = await resolvePaymentNetwork(url, read402Offers(initialResponse), options);
-    if (!resolved.ok) {
-      return resolved.result;
-    }
-    required = resolved.accept;
+  // Settle on the offer before anything is signed
+  const offers = read402Offers(initialResponse);
+  if (offers.length === 0) {
+    return {
+      ok: false,
+      error: 'payment_error',
+      message: '402 payment flow failed: the response has no payment offer the agent can use',
+      url,
+    };
   }
+  const resolved = await resolvePaymentNetwork(url, offers, options);
+  if (!resolved.ok) {
+    return resolved.result;
+  }
+  const accept = resolved.accept;
 
   const account = privateKeyToAccount(privateKey);
   const signer = toClientEvmSigner(account);
@@ -640,6 +537,8 @@ async function handle402Fallback(
   const client = new x402Client()
     .setSpendControls(getPaymentSpendControls())
     .register('eip155:*', new ExactEvmScheme(signer))
+    // x402 picks the first offer it can sign. Leave it only the resolved one.
+    .registerPolicy((_version, requirements) => requirements.filter((offer) => isSameOffer(offer, accept)))
     .onBeforePaymentCreation(async (context) => {
       // Budget gate: check if the payment amount is within limits
       const requirements = context.selectedRequirements;
@@ -671,12 +570,6 @@ async function handle402Fallback(
 
       log(`402 payment signed: ${smallestToUsdc(requirements.amount)} USDC`);
     });
-
-  // x402 picks the first offer it can sign. Leave it only the resolved one.
-  if (required) {
-    const accept = required;
-    client.registerPolicy((_version, offers) => offers.filter((offer) => isSameOffer(offer, accept)));
-  }
 
   // Create payment-aware fetch that wraps the native fetch
   // We use a custom fetch that returns the initial 402 response on the first call

@@ -455,16 +455,15 @@ export function getWalletEncryptionMode(): EncryptionModeName | undefined {
 }
 
 export async function getBalance(network?: string): Promise<BalanceInfo> {
-  const wallet = readJsonFile<WalletFile>(WALLET_FILENAME);
-  if (!wallet) {
-    throw new Error('No wallet configured. Run: paperwall wallet create');
-  }
-
-  const networkId = network ?? wallet.networkId;
+  // The address that signs: PAPERWALL_PRIVATE_KEY wins over the wallet file
+  const address = await getAddress();
+  const networkId = network
+    ?? readJsonFile<WalletFile>(WALLET_FILENAME)?.networkId
+    ?? DEFAULT_NETWORK;
   const networkConfig = getNetwork(networkId);
 
   // ABI-encode balanceOf(address): selector 0x70a08231 + address padded to 32 bytes
-  const addressWithoutPrefix = wallet.address.toLowerCase().replace('0x', '');
+  const addressWithoutPrefix = address.toLowerCase().replace('0x', '');
   const paddedAddress = addressWithoutPrefix.padStart(64, '0');
   const callData = `0x70a08231${paddedAddress}`;
 
@@ -496,7 +495,7 @@ export async function getBalance(network?: string): Promise<BalanceInfo> {
   const balanceFormatted = smallestToUsdc(balance.toString());
 
   return {
-    address: wallet.address,
+    address,
     balance: balance.toString(),
     balanceFormatted,
     asset: 'USDC',

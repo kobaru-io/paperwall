@@ -418,15 +418,15 @@ describe('Multi-Network: Network Selection Algorithm (Extension)', () => {
 describe('Multi-Network: Network Selection Algorithm (Agent)', () => {
   it('picks highest priority network from agent selector', () => {
     const accepts = [
-      { network: BASE_MAINNET, payTo: DEFAULT_PAY_TO },
-      { network: SKALE_TESTNET, payTo: DEFAULT_PAY_TO },
+      { network: BASE_MAINNET, amount: DEFAULT_PRICE, payTo: DEFAULT_PAY_TO },
+      { network: SKALE_TESTNET, amount: DEFAULT_PRICE, payTo: DEFAULT_PAY_TO },
     ];
     const balances = buildBalances([
       { network: SKALE_TESTNET, raw: '10000000' },
       { network: BASE_MAINNET, raw: '10000000' },
     ]);
 
-    const result = agentSelectNetwork(accepts, balances, DEFAULT_PRICE);
+    const result = agentSelectNetwork(accepts, balances);
 
     expect(result).not.toBeNull();
     // SKALE testnet has priority 0, Base mainnet has priority 3
@@ -436,28 +436,28 @@ describe('Multi-Network: Network Selection Algorithm (Agent)', () => {
 
   it('agent returns null when no network has sufficient balance', () => {
     const accepts = [
-      { network: SKALE_TESTNET, payTo: DEFAULT_PAY_TO },
-      { network: BASE_MAINNET, payTo: DEFAULT_PAY_TO },
+      { network: SKALE_TESTNET, amount: DEFAULT_PRICE, payTo: DEFAULT_PAY_TO },
+      { network: BASE_MAINNET, amount: DEFAULT_PRICE, payTo: DEFAULT_PAY_TO },
     ];
     const balances = buildBalances([
       { network: SKALE_TESTNET, raw: '0' },
       { network: BASE_MAINNET, raw: '0' },
     ]);
 
-    const result = agentSelectNetwork(accepts, balances, DEFAULT_PRICE);
+    const result = agentSelectNetwork(accepts, balances);
     expect(result).toBeNull();
   });
 
   it('agent skips unknown network and selects known one', () => {
     const accepts = [
-      { network: UNKNOWN_NETWORK, payTo: DEFAULT_PAY_TO },
-      { network: BASE_SEPOLIA, payTo: DEFAULT_PAY_TO },
+      { network: UNKNOWN_NETWORK, amount: DEFAULT_PRICE, payTo: DEFAULT_PAY_TO },
+      { network: BASE_SEPOLIA, amount: DEFAULT_PRICE, payTo: DEFAULT_PAY_TO },
     ];
     const balances = buildBalances([
       { network: BASE_SEPOLIA, raw: '5000000' },
     ]);
 
-    const result = agentSelectNetwork(accepts, balances, DEFAULT_PRICE);
+    const result = agentSelectNetwork(accepts, balances);
 
     expect(result).not.toBeNull();
     expect(result!.network).toBe(BASE_SEPOLIA);
@@ -744,9 +744,8 @@ describe('Multi-Network: End-to-End Signal Flow', () => {
 
     // Step 3: Agent selects from same config (same result)
     const agentSelected = agentSelectNetwork(
-      extensionAccepts.map((entry) => ({ ...entry, payTo: DEFAULT_PAY_TO })),
+      extensionAccepts.map((entry) => ({ ...entry, amount: config.price, payTo: DEFAULT_PAY_TO })),
       balances,
-      config.price,
     );
 
     expect(agentSelected).not.toBeNull();
