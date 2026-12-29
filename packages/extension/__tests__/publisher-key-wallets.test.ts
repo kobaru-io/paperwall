@@ -142,6 +142,45 @@ describe('publisher key wallets', () => {
     });
   });
 
+  describe('networks that Paperwall does not know', () => {
+    const UNKNOWN = 'SKALE Testnet';
+
+    it('are dropped, so the popup shows and approves a known one', async () => {
+      setBalances({ [BASE_MAINNET]: '1000000' });
+      answers['/supported'] = () => json({ kinds: [] });
+      await announce([offer(UNKNOWN), offer(BASE_MAINNET)]);
+
+      const { pageId, url, price, network } = await popup();
+      expect(network).toBe(BASE_MAINNET);
+
+      answers['/supported'] = () => json({ kinds: [kind(BASE_MAINNET, { payTo: WALLET_A })] });
+      const approve = (approved: unknown) =>
+        send({ type: 'SIGN_AND_PAY', tabId: 1, pageId, url, price, network: approved });
+      expect((await approve(UNKNOWN)).error).toContain('This page changed');
+      expect(signed()).toEqual([]);
+      expect((await approve(network)).success).toBe(true);
+      expect(signed().map((r) => r.network)).toEqual([BASE_MAINNET]);
+    });
+
+    it.each([
+      ['unknown', UNKNOWN, BASE_MAINNET],
+      ['known but not offered', SKALE, BASE_MAINNET],
+      ['offered', SKALE_MAINNET, SKALE_MAINNET],
+    ])('are never the network of the page (announced: %s)', async (_case, network, expected) => {
+      await announce([offer(BASE_MAINNET), offer(SKALE_MAINNET)], { network });
+
+      expect(await popup({ statusOnly: true })).toMatchObject({ network: expected });
+    });
+
+    it('leave a page with no other offer undetected', async () => {
+      expect(await announce([offer(UNKNOWN), offer('eip155:1')])).toEqual({
+        success: false,
+        error: 'No supported payment option has the announced price',
+      });
+      expect(await popup()).toMatchObject({ detected: false });
+    });
+  });
+
   it('pays the wallet of the publisher key when the page has none', async () => {
     answers['/supported'] = () => json({ kinds: [kind(SKALE, { payTo: WALLET_A.toLowerCase() })] });
     await announce([offer(SKALE)]);

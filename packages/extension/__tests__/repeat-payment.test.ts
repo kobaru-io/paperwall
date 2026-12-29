@@ -435,6 +435,7 @@ describe('repeat payments', () => {
   });
 
   describe('price', () => {
+    const MAINNET = 'eip155:8453';
     const offer = (network: string, amount: string) => ({
       scheme: 'exact', network, amount, payTo: '0x70997970C51812dc3A010C7d01b50e0d17dc79C8',
     });
@@ -446,7 +447,9 @@ describe('repeat payments', () => {
     const charged = () => vi.mocked(settle).mock.calls.map((call) => call[3].network);
 
     it('never pays an offer that asks for more than the announced price', async () => {
-      await announce({ network: 'eip155:1', signal: signal(offer('eip155:1', '10000'), offer(SKALE, '5000000')) });
+      fund(SKALE);
+      await announce({ network: BASE, signal: signal(offer(BASE, '10000'), offer(SKALE, '5000000')) });
+      expect(await pageState()).toMatchObject({ detected: true });
 
       expect((await pay()).success).toBe(false);
       expect(settle).not.toHaveBeenCalled();
@@ -473,7 +476,6 @@ describe('repeat payments', () => {
     });
 
     describe('approved on a testnet, also offered on mainnet', () => {
-      const MAINNET = 'eip155:8453';
       const both = { signal: signal(offer(SKALE, '10000'), offer(MAINNET, '10000')) };
 
       it('never falls back to real money', async () => {
@@ -524,7 +526,6 @@ describe('repeat payments', () => {
     });
 
     describe('the network the popup showed', () => {
-      const MAINNET = 'eip155:8453';
       const approve = (network: string) =>
         send({ type: 'SIGN_AND_PAY', tabId: 1, pageId: 'doc-1', url: URL_A, price: '10000', network });
 
@@ -535,9 +536,14 @@ describe('repeat payments', () => {
         fund(SKALE, BASE);
 
         // The facilitator answers with SKALE, but the extension signed for Base
-        expect(await approve(BASE)).toMatchObject({ success: true, network: BASE });
+        const response = await approve(BASE);
         await flush();
+
+        expect(response).toMatchObject({ success: true, network: BASE });
         expect(charged()).toEqual([BASE]);
+        const [toPage] = sentToTab(optimistic === 'true' ? 'PAYMENT_CONFIRMED' : 'PAYMENT_COMPLETE');
+        expect(toPage).toMatchObject({ receipt: { network: BASE } });
+        if (optimistic === 'false') expect(response).toMatchObject({ receipt: { network: BASE } });
       });
 
       it.each(['true', 'false'])('gives way when its balance is gone (optimistic: %s)', async (optimistic) => {
