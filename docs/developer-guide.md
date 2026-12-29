@@ -277,6 +277,7 @@ The extension only runs on `https://` pages and never on `localhost`, so start t
 - **Article 1**: "The Rise of Micropayments" ($0.01 USDC)
 - **Article 2**: "The Thirty-Cent Problem" ($0.01 USDC)
 - **Article 3**: "The Ad-Free Web" ($0.01 USDC)
+- **Article 4**: "Multi-Chain Micropayments" ($0.01 USDC)
 
 **4. Test the payment flow:**
 

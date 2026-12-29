@@ -72,7 +72,8 @@ demo/
 ├── articles/           # Sample paywalled articles
 │   ├── article-1.html  # "The Rise of Micropayments" ($0.01)
 │   ├── article-2.html  # "The Thirty-Cent Problem" ($0.01)
-│   └── article-3.html  # "The Ad-Free Web" ($0.01)
+│   ├── article-3.html  # "The Ad-Free Web" ($0.01)
+│   └── article-4.html  # "Multi-Chain Micropayments" ($0.01)
 └── css/
     └── style.css       # Site styles
 ```
