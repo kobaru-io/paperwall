@@ -47,6 +47,12 @@ export function orderNetworks(preference?: NetworkPreference): string[] {
     .map(([network]) => network);
 }
 
+/** Whether payments may use a network. An invalid preference allows none. */
+export function isNetworkAllowed(network: string, stored: StoredNetworkPreference): boolean {
+  if (stored.status === 'invalid') return false;
+  return orderNetworks(stored.status === 'valid' ? stored.preference : undefined).includes(network);
+}
+
 /**
  * Selects the first network, in the order of orderNetworks, that has sufficient
  * balance for the required payment amount. Pure function with no side effects.
@@ -132,9 +138,7 @@ export function planPayment<T extends AcceptEntry>(
   if (!autoPay && !isSamePreference(approved.networkPreference, preference)) return refuse(PAGE_CHANGED_MESSAGE);
   if (problem) return refuse(describeNetworkProblem(problem, preference));
   if (autoPay && offers.length === 0) return refuse('No preferred network can be paid without approval');
-  if (!autoPay && preference && !preference.fallback && !orderNetworks(preference).includes(approved.network)) {
-    return refuse(PAGE_CHANGED_MESSAGE);
-  }
+  if (!autoPay && !isNetworkAllowed(approved.network, stored)) return refuse(PAGE_CHANGED_MESSAGE);
   return { offers, preference };
 }
 
@@ -142,8 +146,5 @@ export function planPayment<T extends AcceptEntry>(
 
 /** Drops the networks that may not be used. The order of the page breaks ties. */
 function sortOffers<T extends AcceptEntry>(accepts: ReadonlyArray<T>, preference?: NetworkPreference): T[] {
-  const order = orderNetworks(preference);
-  return accepts
-    .filter((offer) => order.includes(offer.network))
-    .sort((a, b) => order.indexOf(a.network) - order.indexOf(b.network));
+  return orderNetworks(preference).flatMap((network) => accepts.filter((offer) => offer.network === network));
 }

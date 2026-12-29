@@ -84,7 +84,7 @@ describe('preferred network', () => {
       expect(await send({ type: 'GET_NETWORK_PREFERENCE' })).toEqual({ success: true, preference: BASE_FIRST });
     });
 
-    it.each(['GET_NETWORK_PREFERENCE', 'SET_NETWORK_PREFERENCE'])('refuses %s from a page', (type) => {
+    it.each(['GET_NETWORK_PREFERENCE', 'SET_NETWORK_PREFERENCE', 'GET_PAGE_STATE'])('refuses %s from a page', (type) => {
       const respond = vi.fn();
       const url = 'https://example.com/article';
       handleMessage({ type, preference: BASE_ONLY }, { tab: { id: 1, url }, url } as chrome.runtime.MessageSender, respond);
@@ -299,9 +299,9 @@ describe('preferred network', () => {
     });
 
     it.each([
-      ['the site does not accept the family', () => prefer(BASE_ONLY)],
-      ['the stored preference is invalid', corrupt],
-    ])('does not pay when %s', async (_case, store) => {
+      ['the site does not accept the family', () => prefer(BASE_ONLY), 'not_accepted'],
+      ['the stored preference is invalid', corrupt, 'invalid_preference'],
+    ])('does not pay when %s', async (_case, store, networkProblem) => {
       await store();
       await trust();
 
@@ -311,7 +311,7 @@ describe('preferred network', () => {
       expect(await spentToday()).toBe('0');
       expect(toPage()).toEqual([]);
       expect(badge()).toEqual(['$', AMBER]);
-      expect(await popup()).toMatchObject({ detected: true, networkProblem: expect.any(String) });
+      expect(await popup()).toMatchObject({ detected: true, networkProblem });
     });
   });
 

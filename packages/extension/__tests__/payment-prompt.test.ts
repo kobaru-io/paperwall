@@ -24,7 +24,6 @@ vi.mock('../src/shared/constants.js', async (importOriginal) => ({
   ...await importOriginal<typeof import('../src/shared/constants.js')>(),
   getNetwork: vi.fn((caip2: string) => ({ name: caip2 === 'eip155:8453' ? 'Base Mainnet' : 'SKALE Testnet', rpcUrl: '', usdcAddress: '0x', chainId: 1 })),
   isTestnet: vi.fn(() => true),
-  getAllNetworks: vi.fn(() => new Map()),
 }));
 
 import { renderPaymentPrompt } from '../src/popup/screens/payment.js';

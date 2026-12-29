@@ -71,7 +71,9 @@ it('hands the network preference of the page back when paying', async () => {
   ));
 });
 
-it('opens Settings from a prompt that the network preference blocks', async () => {
+it('opens Settings at the preferred network from a prompt that it blocks', async () => {
+  // jsdom does not scroll
+  Element.prototype.scrollIntoView = vi.fn();
   await openPopup(pageWith({
     networkPreference: { order: ['base'], fallback: false }, networkProblem: 'not_accepted',
   }));
@@ -80,5 +82,18 @@ it('opens Settings from a prompt that the network preference blocks', async () =
 
   findButton('Open Settings')!.click();
 
+  await vi.waitFor(() => expect(document.activeElement?.textContent).toBe('Preferred network'));
+  const section = document.querySelector('.settings-network-section');
+  expect(vi.mocked(Element.prototype.scrollIntoView).mock.contexts).toEqual([section]);
+});
+
+it('leaves the focus on the tab when Settings is opened by its tab', async () => {
+  await openPopup(pageWith({ payment: 'paid' }));
+  await vi.waitFor(() => expect(findButton('Settings')).toBeDefined());
+
+  findButton('Settings')!.focus();
+  findButton('Settings')!.click();
+
   await vi.waitFor(() => expect(document.querySelector('.settings-network-section')).not.toBeNull());
+  expect(document.activeElement).toBe(findButton('Settings'));
 });

@@ -632,6 +632,7 @@ button, input { font-family: inherit; }
 .settings-network-toggle[hidden] { display: none; }
 .settings-network-toggle .budget-toggle-label { cursor: pointer; }
 .settings-network-toggle .budget-toggle-switch { flex-shrink: 0; }
+.settings-network-section .field-error:not(:empty) { margin-top: 8px; }
 
 /* Payment history controls */
 .settings-network-text,

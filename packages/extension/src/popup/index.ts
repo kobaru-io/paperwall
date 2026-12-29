@@ -3,6 +3,7 @@ import { renderSetup } from './screens/setup.js';
 import { renderUnlock } from './screens/unlock.js';
 import { renderPaymentPrompt } from './screens/payment.js';
 import { renderOnboarding } from './screens/onboarding.js';
+import { focusNetworkSection } from './screens/settings-network.js';
 import { renderTabBar, type TabName } from './components/tab-bar.js';
 import { loadHistoryCache, clearHistoryCache } from './history-cache.js';
 import { createTabContentRenderer } from './tab-content.js';
@@ -107,8 +108,9 @@ async function showMainOrPayment(
         () => {
           renderMainShell(app, address, 'budget');
         },
-        () => {
-          renderMainShell(app, address, 'settings');
+        async () => {
+          await renderMainShell(app, address, 'settings');
+          focusNetworkSection();
         },
       );
     } else {

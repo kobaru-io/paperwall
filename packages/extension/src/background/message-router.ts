@@ -8,6 +8,7 @@ import { evaluateRules } from './auto-pay-rules.js';
 import {
   PAGE_CHANGED_MESSAGE,
   applyPreference,
+  isNetworkAllowed,
   planPayment,
   selectNetwork,
   type PaymentPlan,
@@ -587,7 +588,7 @@ async function handleGetPageState(
       // Without any balance the networks did not answer, so nothing is known
       if (offers.length === 0 || balances.size > 0) canAfford = resolved !== null;
 
-      // With a preference the offers are sorted, so the first one is the preferred
+      // With a preference the offers are sorted, so the first one is the best allowed
       const shown = resolved ?? (preference
         ? offers[0] ?? allowed[0]
         : offers.find((a) => a.network === network) ?? offers[0]);
@@ -644,7 +645,8 @@ async function handleSignAndPay(tabId: number, options: PayOptions): Promise<Mes
   try {
     pageState = await getActivePage(tabId);
     if (pageState?.active) {
-      // Read once, so the preference stays the same for the whole payment
+      // The order stays the same for the whole payment. Each attempt only checks
+      // again that its network is still allowed.
       plan = planPayment(pageState.signal.accepts, await readNetworkPreference(), options);
       refusal = await reasonToRefuse(tabId, pageState, options) ?? plan.refusal;
     } else {
@@ -713,6 +715,8 @@ async function handleSignAndPay(tabId: number, options: PayOptions): Promise<Mes
         }
         return attemptResult.response;
       }
+
+      if (attemptResult.stopped) return { success: false, error: attemptResult.reason };
 
       // Network failed — log and try next
       lastReason = attemptResult.reason;
@@ -922,6 +926,9 @@ function putNetworkFirst(
 
 // ── Single-Network Payment Attempt ────────────────────────────────
 
+/** The reader changed the preference meanwhile, so no other network may be tried either. */
+const PREFERENCE_CHANGED = { success: false, stopped: true, reason: PAGE_CHANGED_MESSAGE } as const;
+
 async function attemptPaymentOnNetwork(
   tabId: number,
   pageState: ActivePageState,
@@ -933,7 +940,7 @@ async function attemptPaymentOnNetwork(
   autoPay: boolean,
 ): Promise<
   | { success: true; response: MessageResponse; optimisticReturned?: boolean }
-  | { success: false; reason: string }
+  | { success: false; reason: string; stopped?: true }
 > {
   // Find the matching signal offer for maxTimeoutSeconds and extra fields
   const signalOffer = pageState.signal.accepts.find((a) => a.network === resolved.network);
@@ -950,6 +957,8 @@ async function attemptPaymentOnNetwork(
   if (!(await isPageOpen(tabId, pageState))) {
     throw new Error('The page was closed before the payment was sent');
   }
+  // The servers named by the page may take long to answer, here and in /verify
+  if (!isNetworkAllowed(offer.network, await readNetworkPreference())) return PREFERENCE_CHANGED;
 
   const supportedKind = findSupportedKind(supported, offer.network);
 
@@ -1031,6 +1040,7 @@ async function attemptPaymentOnNetwork(
   if (!(await isPageOpen(tabId, pageState))) {
     throw new Error('The page was closed before the payment was sent');
   }
+  if (!isNetworkAllowed(offer.network, await readNetworkPreference())) return PREFERENCE_CHANGED;
 
   const record: PaymentRecord = {
     requestId,
@@ -1540,7 +1550,7 @@ export function handleMessage(
     'AUTO_PAY_UPDATE_SITE', 'AUTO_PAY_UPDATE_GLOBALS', 'AUTO_PAY_TOGGLE_PAUSE',
     'AUTO_PAY_ADD_DENYLIST', 'AUTO_PAY_REMOVE_DENYLIST', 'AUTO_PAY_INIT_DEFAULTS',
     'DISMISS_EXPLAINER', 'GET_HISTORY_SETTINGS', 'SET_HISTORY_RECORDING', 'CLEAR_HISTORY',
-    'GET_NETWORK_PREFERENCE', 'SET_NETWORK_PREFERENCE',
+    'GET_NETWORK_PREFERENCE', 'SET_NETWORK_PREFERENCE', 'GET_PAGE_STATE',
   ];
   if (sensitiveTypes.includes(type ?? '')) {
     // sender.url starts with the extension scheme (chrome-extension:// on Chrome/Edge,

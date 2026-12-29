@@ -107,6 +107,16 @@ export function buildNetworkSection(): HTMLElement {
   return section;
 }
 
+/** Moves the reader to the section, when something else than the Settings tab opened it. */
+export function focusNetworkSection(): void {
+  const heading = document.getElementById('settings-network-heading');
+  if (!heading) return;
+  heading.tabIndex = -1;
+  heading.focus({ preventScroll: true });
+  // Centered, because the tab bar covers the top of the popup
+  heading.parentElement?.scrollIntoView({ block: 'center' });
+}
+
 // ── Controls ──────────────────────────────────────────────────────
 
 function buildOptions(headingId: string, onChoose: (family: NetworkFamily | null) => void): NetworkOptions {
@@ -122,7 +132,7 @@ function buildOptions(headingId: string, onChoose: (family: NetworkFamily | null
   const help = document.createElement('p');
   help.className = 'settings-network-text';
   help.id = 'settings-network-help';
-  help.textContent = 'Of the networks you allow here, test networks are tried first.';
+  help.textContent = 'Test networks are tried before real ones.';
   group.appendChild(help);
 
   const radios = new Map<NetworkFamily | null, HTMLInputElement>();
