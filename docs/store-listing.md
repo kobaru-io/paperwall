@@ -16,6 +16,7 @@ Swap ads for pocket change: pay a few cents, straight to your favorite creators.
 PAY FOR CONTENT
 • Once you have a wallet, the Paperwall icon shows a $ badge when a page asks for payment. Open it to see the site, the price and the network.
 • Paperwall picks a network where you have enough balance.
+• If you want, choose Base or SKALE as your preferred network in Settings, and whether the other one can be used when it can't pay.
 • Pay once, pay and auto-approve the site, or reject. You can also block a site so it never asks again.
 
 AUTO-PAY AND BUDGETS
@@ -62,7 +63,7 @@ Asked in the **Privacy practices** tab of the Chrome dashboard.
 | Permission | Reason |
 |------------|--------|
 | Single purpose | Pay websites that support Paperwall with small USDC payments, from a wallet kept in the browser. |
-| `storage` | Keeps the encrypted wallet, the auto-pay limits, the trusted and blocked sites, the payment history and the last known balances on the device. Session storage holds the key while the wallet is unlocked, the state of open pages that ask for payment, their payments in progress, and the count of wrong passwords. |
+| `storage` | Keeps the encrypted wallet, the auto-pay limits, the trusted and blocked sites, the preferred network, the payment history and the last known balances on the device. Session storage holds the key while the wallet is unlocked, the state of open pages that ask for payment, their payments in progress, and the count of wrong passwords. |
 | Host permissions | `gateway.kobaru.io` is the default payment service, which verifies and settles payments. A website can name another HTTPS payment service, and the extension then sends the signed payment there. When the popup opens on a page that identifies its publisher only by a publisher key, the extension asks that service which wallets the page pays, before any approval: it sends the publisher key, but not the wallet address or the page address. The `skalenodes.com` and `base.org` addresses are the SKALE and Base network servers, used to read the USDC balance when the popup opens and when a page asks for payment. The content script runs on all websites because any website can support Paperwall: it looks for the Paperwall payment tag in the page and tells the page the result of the payment. |
 | Remote code | Not used. All code is in the package. |
 

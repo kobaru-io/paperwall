@@ -210,6 +210,8 @@ Routes all extension message types to their handlers:
 | `GET_HISTORY_SETTINGS` | Popup | `handleGetHistorySettings` | Yes |
 | `SET_HISTORY_RECORDING` | Popup | `handleSetHistoryRecording` | Yes |
 | `CLEAR_HISTORY` | Popup | `handleClearHistory` | Yes |
+| `GET_NETWORK_PREFERENCE` | Popup | `handleGetNetworkPreference` | Yes |
+| `SET_NETWORK_PREFERENCE` | Popup | `setNetworkPreference` | Yes |
 | `PAGE_HAS_PAPERWALL` | Content script | `handlePageHasPaperwall` | No |
 | `PAGE_LEFT` | Content script | `handlePageLeft` | No |
 | `GET_PAGE_STATE` | Popup | `handleGetPageState` | No |
@@ -233,9 +235,13 @@ When the facilitator gives no clear answer (a timeout, a dropped connection, a 4
 
 Only offers with the announced price can be paid, one per network. The popup shows the network that would be charged and sends back the page, price and network the reader approved. The approved network is tried first. If it no longer has enough balance, or the facilitator refuses it before the page unlocks, the other networks follow in priority order. The `SIGN_AND_PAY` response has the `network` the payment was signed for, and the popup names it. Auto-pay shows no network, so it always uses the priority order. A payment approved on a testnet never falls back to a mainnet. On a page that takes both, auto-pay only uses testnets and leaves real money to the popup. If the page changed in the meantime, the payment is refused. Results carry the `pageId` and URL, and the content script drops the ones that belong to another page.
 
+**Preferred network.** `shared/network-preference.ts` reads and writes the reader's choice, and `network-selector.ts` applies it to the badge, the popup and every payment. It moves the preferred family (SKALE or Base) to the front of the test networks and of the real ones, so test networks still come first. With `fallback` off, networks of the other family are never used, even if that leaves only a real network on a page that also takes a test one. Auto-pay checks everything the page accepts, so it still doesn't use real money there.
+
+`GET_PAGE_STATE` returns the `networkPreference` it used (`null` when automatic) and the popup sends it back in `SIGN_AND_PAY`. If the preference changed in between, the payment is refused and the reader opens Paperwall again. When the preference leaves nothing to pay with, `GET_PAGE_STATE` also returns `networkProblem`: `not_accepted` (the page doesn't take the preferred family) or `invalid_preference` (the stored value can't be read, which blocks payments until the reader chooses again).
+
 When `optimistic` is `true` (default for Tier 1 & 2), the `SIGN_AND_PAY` handler returns an optimistic response immediately after signing and dispatching settlement to the background. The page receives content access before on-chain confirmation. Background settlement then sends `PAYMENT_CONFIRMED` or `PAYMENT_SETTLE_FAILED` via the content script bridge.
 
-Sensitive operations verify that the sender URL starts with `chrome-extension://{extensionId}/`. Content scripts and web pages cannot invoke wallet creation, unlock, payment, balance, history, or history-settings operations.
+Sensitive operations verify that the sender URL starts with `chrome-extension://{extensionId}/`. Content scripts and web pages cannot invoke wallet creation, unlock, payment, balance, history, history-settings, or network-preference operations.
 
 **Key manager** (`key-manager.ts`):
 - `generateKeyPair()` -- generates 32 random bytes via `crypto.getRandomValues` and derives the Ethereum address via viem.
@@ -388,7 +394,7 @@ sequenceDiagram
 
 | Permission | Why needed |
 |-----------|-----------|
-| `storage` | Persist encrypted wallet and payment history in `chrome.storage.local`; store decrypted key in `chrome.storage.session` |
+| `storage` | Persist encrypted wallet, payment history and settings in `chrome.storage.local`; store decrypted key in `chrome.storage.session` |
 | Host permissions | Service worker calls the default facilitator and the SKALE and Base RPC servers |
 | `<all_urls>` (content script) | Any site can support Paperwall, so the content script looks for its meta tag on every page |
 
@@ -640,6 +646,7 @@ When `data-optimistic="false"`, the standard sequential flow is used (sign → s
 | Step | Failure | Result |
 |------|---------|--------|
 | Before 9 | No registered wallet on any network of the page, or publisher key refused | Error response, red `!` badge, nothing is signed |
+| Before 9 | Preferred network not accepted by the page (`fallback` off), changed since the prompt, or unreadable | Error response, nothing is signed |
 | 9 | Insufficient balance | Error response, red `!` badge |
 | 10 | Facilitator unreachable | Error response, red `!` badge |
 | 12 | Signing fails | Error response, red `!` badge |
@@ -877,6 +884,7 @@ Response (x402 `SettleResponse`):
 | Decrypted private key | `chrome.storage.session` | Service worker + popup only, cleared on browser close |
 | Payment history | `chrome.storage.local` | Persistent, max 1000 records; the reader can clear it from Settings |
 | History recording setting | `chrome.storage.local` (`historyRecordingEnabled`) | Persistent; absent means recording is on |
+| Preferred network | `chrome.storage.local` (`networkPreference`: `{ order, fallback }`) | Persistent, never sent; absent means automatic. Kept when the wallet is replaced or imported |
 | Active page state | `chrome.storage.session` (`activePage:<tabId>`) | Survives a service worker restart, removed with the tab |
 | Payments per page | `chrome.storage.session` (`pagePayments:<tabId>:<pageId>`) | Survives a service worker restart, removed with the tab |
 | Payment-in-progress lock | In-memory `Set<tabId>` | Service worker only, prevents concurrent payments |
