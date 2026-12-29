@@ -114,21 +114,6 @@ export function parseMetaTag(html: string): MetaTagPayload | null {
     return null;
   }
 
-  // Validate first accepted payment
-  const first: unknown = accepts[0];
-  if (!isRecord(first)) {
-    return null;
-  }
-
-  if (
-    typeof first['scheme'] !== 'string' ||
-    typeof first['network'] !== 'string' ||
-    typeof first['amount'] !== 'string'
-  ) {
-    return null;
-  }
-  // asset and payTo are optional — validated below if present
-
   // Validate optional paymentUrl
   const paymentUrl = parsed['paymentUrl'];
   if (paymentUrl !== undefined && typeof paymentUrl !== 'string') {
@@ -137,7 +122,7 @@ export function parseMetaTag(html: string): MetaTagPayload | null {
 
   // Build validated accepts array
   const validatedAccepts: AcceptedPayment[] = [];
-  let invalidPayTo = false;
+  let invalidTerms = false;
   for (const entry of accepts) {
     if (!isRecord(entry)) continue;
     if (
@@ -150,11 +135,16 @@ export function parseMetaTag(html: string): MetaTagPayload | null {
     // payTo may be absent, but one that is present and invalid is never replaced
     const entryPayTo = entry['payTo'];
     if (entryPayTo !== undefined && (typeof entryPayTo !== 'string' || !isEthAddress(entryPayTo))) {
-      invalidPayTo = true;
+      invalidTerms = true;
+      continue;
+    }
+    // Same for an asset that is not text
+    const entryAsset = entry['asset'];
+    if (!isOptionalString(entryAsset)) {
+      invalidTerms = true;
       continue;
     }
     // Validate asset if present (must be valid Ethereum address)
-    const entryAsset = typeof entry['asset'] === 'string' ? entry['asset'] : undefined;
     if (entryAsset !== undefined && !isEthAddress(entryAsset)) {
       continue;
     }
@@ -168,7 +158,7 @@ export function parseMetaTag(html: string): MetaTagPayload | null {
   }
 
   if (validatedAccepts.length === 0) {
-    return invalidPayTo ? REFUSED : null;
+    return invalidTerms ? REFUSED : null;
   }
 
   // Extract data-optimistic attribute from the full meta tag

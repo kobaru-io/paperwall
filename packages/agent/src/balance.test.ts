@@ -146,6 +146,19 @@ describe('getBalance', () => {
     await expect(getBalance()).rejects.toThrow('RPC error');
   });
 
+  it('should give up on an RPC that does not answer', async () => {
+    await createWallet();
+
+    const timeoutSpy = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(AbortSignal.abort(new Error('timed out')));
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      init?.signal?.throwIfAborted();
+      return new Promise<Response>(() => {});
+    });
+
+    await expect(getBalance()).rejects.toThrow('timed out');
+    expect(timeoutSpy).toHaveBeenCalledWith(5000);
+  });
+
   it('should include address in result', async () => {
     const created = await createWallet();
 

@@ -467,7 +467,7 @@ Having testnet and mainnet variants of both chains means:
 
 ### Priority Order Rationale
 
-The auto-selection priority is: SKALE Testnet → Base Sepolia → SKALE Mainnet → Base Mainnet.
+The auto-selection priority is: SKALE Testnet → Base Sepolia → SKALE Mainnet → Base Mainnet. The agent applies this order to meta tags and to HTTP 402.
 
 - **Testnets first:** during development and testing, testnet should be used preferentially to avoid accidentally spending real money. If a wallet has funds on both testnet and mainnet, testnet wins.
 - **Fixed order within each tier:** When both networks have enough funds, SKALE is used before Base.

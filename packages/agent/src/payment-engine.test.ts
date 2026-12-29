@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
+import { getAllNetworks } from './networks.js';
 import { fetchWithPayment, flushPendingSettlements, resolveOptimistic } from './payment-engine.js';
 
 /**
@@ -78,6 +79,18 @@ function makeBalanceRpcResponse(balanceSmallest: number = 5_000_000): Response {
   );
 }
 
+/**
+ * Answer balance lookups with 5 USDC on every network, and pass every other
+ * request to the mock, so that its call list has only the payment requests.
+ */
+function answerBalances(mock: typeof globalThis.fetch): typeof globalThis.fetch {
+  const rpcUrls = new Set([...getAllNetworks().values()].map((network) => network.rpcUrl));
+  return async (input, init) => {
+    const target = input instanceof Request ? input.url : String(input);
+    return rpcUrls.has(target) ? makeBalanceRpcResponse() : mock(input, init);
+  };
+}
+
 describe('fetchWithPayment', () => {
   let tmpDir: string;
   let originalHome: string | undefined;
@@ -148,7 +161,7 @@ describe('fetchWithPayment', () => {
           headers: { 'Content-Type': 'application/json' },
         }),
       );
-    globalThis.fetch = fetchSpy;
+    globalThis.fetch = answerBalances(fetchSpy);
 
     // Set budget so it passes
     const budgetDir = path.join(tmpDir, '.paperwall');
@@ -273,7 +286,7 @@ describe('fetchWithPayment', () => {
           headers: { 'Content-Type': 'application/json' },
         }),
       );
-    globalThis.fetch = fetchSpy;
+    globalThis.fetch = answerBalances(fetchSpy);
 
     const result = await fetchWithPayment('https://example.com/premium', { maxPrice: '0.05', optimistic: false });
 
@@ -287,16 +300,18 @@ describe('fetchWithPayment', () => {
       vi.unstubAllEnvs();
     });
 
-    function mockClientModeFetch(): void {
-      globalThis.fetch = vi.fn()
+    function mockClientModeFetch(): ReturnType<typeof vi.fn> {
+      const paymentRequests = vi.fn()
         .mockResolvedValueOnce(new Response(META_TAG_HTML, { status: 200, headers: { 'Content-Type': 'text/html' } }))
         .mockResolvedValueOnce(new Response(JSON.stringify(SUPPORTED_RESPONSE), { status: 200, headers: { 'Content-Type': 'application/json' } }))
         .mockResolvedValueOnce(new Response(JSON.stringify(SETTLE_RESPONSE), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+      globalThis.fetch = answerBalances(paymentRequests);
+      return paymentRequests;
     }
 
     it('waits for settlement when env is "false" and no explicit option is given', async () => {
       vi.stubEnv('PAPERWALL_OPTIMISTIC', 'false');
-      mockClientModeFetch();
+      const paymentRequests = mockClientModeFetch();
 
       const result = await fetchWithPayment('https://example.com/premium', { maxPrice: '0.05' });
 
@@ -306,7 +321,7 @@ describe('fetchWithPayment', () => {
       // path does not set a status), and /settle already called before returning
       expect(result.payment?.status).toBeUndefined();
       expect(result.payment?.txHash).toBe('0xsettled_tx_hash_abc123');
-      expect(globalThis.fetch).toHaveBeenCalledTimes(3);
+      expect(paymentRequests).toHaveBeenCalledTimes(3);
     });
 
     it('settles optimistically when env is unset and no explicit option is given', async () => {
@@ -342,7 +357,7 @@ describe('fetchWithPayment', () => {
           headers: { 'Content-Type': 'application/json' },
         }),
       );
-    globalThis.fetch = fetchSpy;
+    globalThis.fetch = answerBalances(fetchSpy);
 
     const budgetDir = path.join(tmpDir, '.paperwall');
     fs.mkdirSync(budgetDir, { recursive: true });
@@ -373,7 +388,7 @@ describe('fetchWithPayment', () => {
     'should reject invalid maxPrice %j before any network request',
     async (maxPrice) => {
       const fetchSpy = vi.fn();
-      globalThis.fetch = fetchSpy;
+      globalThis.fetch = answerBalances(fetchSpy);
 
       const result = await fetchWithPayment('https://example.com/premium', { maxPrice, optimistic: false });
 
@@ -389,7 +404,7 @@ describe('fetchWithPayment', () => {
     'should reject non-http(s) URL %j before any network request',
     async (url) => {
       const fetchSpy = vi.fn();
-      globalThis.fetch = fetchSpy;
+      globalThis.fetch = answerBalances(fetchSpy);
 
       const result = await fetchWithPayment(url, { optimistic: false });
 
@@ -406,7 +421,7 @@ describe('fetchWithPayment', () => {
     const fetchSpy = vi.fn().mockResolvedValueOnce(
       new Response(FREE_HTML, { status: 200, headers: { 'Content-Type': 'text/html' } }),
     );
-    globalThis.fetch = fetchSpy;
+    globalThis.fetch = answerBalances(fetchSpy);
 
     const result = await fetchWithPayment('https://example.com/free', { maxPrice: '', optimistic: false });
 
@@ -431,7 +446,7 @@ describe('fetchWithPayment', () => {
       const fetchSpy = vi.fn().mockResolvedValueOnce(
         new Response(META_TAG_HTML, { status: 200, headers: { 'Content-Type': 'text/html' } }),
       );
-      globalThis.fetch = fetchSpy;
+      globalThis.fetch = answerBalances(fetchSpy);
       writeRawBudget(budget);
 
       // A valid maxPrice does not bypass the broken stored budget
@@ -491,7 +506,7 @@ describe('fetchWithPayment', () => {
           headers: { 'Content-Type': 'application/json' },
         }),
       );
-    globalThis.fetch = fetchSpy;
+    globalThis.fetch = answerBalances(fetchSpy);
 
     const budgetDir = path.join(tmpDir, '.paperwall');
     fs.mkdirSync(budgetDir, { recursive: true });
@@ -544,7 +559,7 @@ describe('fetchWithPayment', () => {
           headers: { 'Content-Type': 'application/json' },
         }),
       );
-    globalThis.fetch = fetchSpy;
+    globalThis.fetch = answerBalances(fetchSpy);
 
     const budgetDir = path.join(tmpDir, '.paperwall');
     fs.mkdirSync(budgetDir, { recursive: true });
@@ -623,7 +638,7 @@ describe('fetchWithPayment', () => {
             headers: { 'Content-Type': 'application/json' },
           }),
         );
-      globalThis.fetch = fetchSpy;
+      globalThis.fetch = answerBalances(fetchSpy);
 
       const budgetDir = path.join(tmpDir, '.paperwall');
       fs.mkdirSync(budgetDir, { recursive: true });
@@ -676,7 +691,7 @@ describe('fetchWithPayment', () => {
             headers: { 'Content-Type': 'application/json' },
           }),
         );
-      globalThis.fetch = fetchSpy;
+      globalThis.fetch = answerBalances(fetchSpy);
 
       const budgetDir = path.join(tmpDir, '.paperwall');
       fs.mkdirSync(budgetDir, { recursive: true });
@@ -712,7 +727,7 @@ describe('fetchWithPayment', () => {
             headers: { 'Content-Type': 'text/plain' },
           }),
         );
-      globalThis.fetch = fetchSpy;
+      globalThis.fetch = answerBalances(fetchSpy);
 
       const budgetDir = path.join(tmpDir, '.paperwall');
       fs.mkdirSync(budgetDir, { recursive: true });
@@ -748,7 +763,7 @@ describe('fetchWithPayment', () => {
             headers: { 'Content-Type': 'application/json' },
           }),
         );
-      globalThis.fetch = fetchSpy;
+      globalThis.fetch = answerBalances(fetchSpy);
 
       const budgetDir = path.join(tmpDir, '.paperwall');
       fs.mkdirSync(budgetDir, { recursive: true });
@@ -808,7 +823,7 @@ describe('fetchWithPayment', () => {
             headers: { 'Content-Type': 'application/json' },
           }),
         );
-      globalThis.fetch = fetchSpy;
+      globalThis.fetch = answerBalances(fetchSpy);
 
       const budgetDir = path.join(tmpDir, '.paperwall');
       fs.mkdirSync(budgetDir, { recursive: true });
@@ -894,7 +909,7 @@ describe('fetchWithPayment', () => {
             },
           }),
         );
-      globalThis.fetch = fetchSpy;
+      globalThis.fetch = answerBalances(fetchSpy);
 
       const budgetDir = path.join(tmpDir, '.paperwall');
       fs.mkdirSync(budgetDir, { recursive: true });
@@ -934,9 +949,9 @@ describe('fetchWithPayment', () => {
       it('is cleared when the paid retry returns 200', async () => {
         vi.useFakeTimers();
         try {
-          globalThis.fetch = vi.fn()
+          globalThis.fetch = answerBalances(vi.fn()
             .mockResolvedValueOnce(payment402Response())
-            .mockResolvedValueOnce(new Response('paid', { status: 200, headers: { 'Content-Type': 'text/plain' } }));
+            .mockResolvedValueOnce(new Response('paid', { status: 200, headers: { 'Content-Type': 'text/plain' } })));
           writeBudget();
 
           const result = await fetchWithPayment('https://api.example.com/paid-data', { timeout: 60_000, optimistic: false });
@@ -976,7 +991,7 @@ describe('fetchWithPayment', () => {
           },
         }),
       );
-      globalThis.fetch = fetchSpy;
+      globalThis.fetch = answerBalances(fetchSpy);
 
       // No budget set, no --max-price => should decline
       const result = await fetchWithPayment('https://api.example.com/paid-data', { optimistic: false });
@@ -996,7 +1011,7 @@ describe('fetchWithPayment', () => {
           },
         }),
       );
-      globalThis.fetch = fetchSpy;
+      globalThis.fetch = answerBalances(fetchSpy);
 
       const budgetDir = path.join(tmpDir, '.paperwall');
       fs.mkdirSync(budgetDir, { recursive: true });
@@ -1046,7 +1061,7 @@ describe('fetchWithPayment', () => {
             },
           }),
         );
-      globalThis.fetch = fetchSpy;
+      globalThis.fetch = answerBalances(fetchSpy);
 
       const budgetDir = path.join(tmpDir, '.paperwall');
       fs.mkdirSync(budgetDir, { recursive: true });
@@ -1090,7 +1105,7 @@ describe('fetchWithPayment', () => {
             },
           }),
         );
-      globalThis.fetch = fetchSpy;
+      globalThis.fetch = answerBalances(fetchSpy);
 
       const budgetDir = path.join(tmpDir, '.paperwall');
       fs.mkdirSync(budgetDir, { recursive: true });
@@ -1164,7 +1179,7 @@ describe('fetchWithPayment', () => {
             headers: { 'Content-Type': 'application/json' },
           }),
         );
-      globalThis.fetch = fetchSpy;
+      globalThis.fetch = answerBalances(fetchSpy);
 
       const budgetDir = path.join(tmpDir, '.paperwall');
       fs.mkdirSync(budgetDir, { recursive: true });
@@ -1215,7 +1230,7 @@ Paperwall.init({
             headers: { 'Content-Type': 'application/json' },
           }),
         );
-      globalThis.fetch = fetchSpy;
+      globalThis.fetch = answerBalances(fetchSpy);
 
       const budgetDir = path.join(tmpDir, '.paperwall');
       fs.mkdirSync(budgetDir, { recursive: true });
@@ -1262,7 +1277,7 @@ Paperwall.init({
             headers: { 'Content-Type': 'application/json' },
           }),
         );
-      globalThis.fetch = fetchSpy;
+      globalThis.fetch = answerBalances(fetchSpy);
 
       const budgetDir = path.join(tmpDir, '.paperwall');
       fs.mkdirSync(budgetDir, { recursive: true });
@@ -1303,7 +1318,7 @@ Paperwall.init({
             headers: { 'Content-Type': 'application/json' },
           }),
         );
-      globalThis.fetch = fetchSpy;
+      globalThis.fetch = answerBalances(fetchSpy);
 
       const budgetDir = path.join(tmpDir, '.paperwall');
       fs.mkdirSync(budgetDir, { recursive: true });
@@ -1390,7 +1405,7 @@ Paperwall.init({
             headers: { 'Content-Type': 'application/json' },
           }),
         );
-      globalThis.fetch = fetchSpy;
+      globalThis.fetch = answerBalances(fetchSpy);
 
       const budgetDir = path.join(tmpDir, '.paperwall');
       fs.mkdirSync(budgetDir, { recursive: true });
@@ -1448,7 +1463,7 @@ Paperwall.init({
             headers: { 'Content-Type': 'application/json' },
           }),
         );
-      globalThis.fetch = fetchSpy;
+      globalThis.fetch = answerBalances(fetchSpy);
 
       const budgetDir = path.join(tmpDir, '.paperwall');
       fs.mkdirSync(budgetDir, { recursive: true });
@@ -1506,7 +1521,7 @@ Paperwall.init({
             },
           }),
         );
-      globalThis.fetch = fetchSpy;
+      globalThis.fetch = answerBalances(fetchSpy);
 
       const budgetDir = path.join(tmpDir, '.paperwall');
       fs.mkdirSync(budgetDir, { recursive: true });

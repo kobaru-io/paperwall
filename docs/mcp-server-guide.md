@@ -56,7 +56,7 @@ The MCP server runs as a subprocess of your AI assistant, communicating over std
 
 4. **Resources** -- The assistant can read wallet balance, budget status, and payment history at any time as live context, without requiring a tool call.
 
-On pages with a Paperwall tag, the payment settles on a network that the publisher accepts and your wallet has funds on. For HTTP 402 responses, it settles on the first supported option the publisher lists. The facilitator pays the network fee, so the reader pays exactly the listed price and the publisher receives all of it.
+The payment settles on a network that the publisher accepts and your wallet has funds on. The facilitator pays the network fee, so the reader pays exactly the listed price and the publisher receives all of it.
 
 ---
 
