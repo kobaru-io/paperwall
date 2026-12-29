@@ -43,7 +43,7 @@ export function readPaymentNetworks(): PaymentNetworks {
   try {
     required = resolveRequiredNetwork();
   } catch (error: unknown) {
-    const message = `PAPERWALL_NETWORK blocks every payment (${describeReason(error)}). `
+    const message = `PAPERWALL_NETWORK blocks every payment without --network (${describeReason(error)}). `
       + `Unset it or use one of: ${[...getAllNetworks().keys()].join(', ')}`;
     return { order: orderNetworks(), refusal: { error: 'unsupported_network', message } };
   }

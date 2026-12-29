@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { fetchWithPayment } from './payment-engine.js';
 import { setNetworkPreference, clearNetworkPreference } from './network-preference.js';
+import type { NetworkFamily } from './networks.js';
 import { usePaidSite, PAGES, FREE_PAGE, SKALE_TEST, BASE_TEST, SKALE_REAL, BASE_REAL } from './__tests__/helpers/paid-site.js';
 
 const site = usePaidSite();
@@ -19,7 +20,7 @@ describe.each(Object.entries(PAGES))('preferred network (%s page)', (_mode, url)
   const pay = (network?: string): ReturnType<typeof fetchWithPayment> =>
     fetchWithPayment(url, { maxPrice: '1', ...(network === undefined ? {} : { network }) });
 
-  it.each([
+  it.each<[NetworkFamily | undefined, string[]]>([
     [undefined, [SKALE_TEST, BASE_TEST, SKALE_REAL, BASE_REAL]],
     ['skale', [SKALE_TEST, BASE_TEST, SKALE_REAL, BASE_REAL]],
     ['base', [BASE_TEST, SKALE_TEST, BASE_REAL, SKALE_REAL]],
@@ -31,7 +32,9 @@ describe.each(Object.entries(PAGES))('preferred network (%s page)', (_mode, url)
       site.balances[network] = 0;
     }
     expect(site.signed).toEqual(order);
-    expect(await pay()).toMatchObject({ ok: false, error: 'no_balance' });
+    expect(await pay()).toMatchObject({
+      ok: false, error: 'no_balance', message: 'Insufficient balance on all advertised networks',
+    });
   });
 
   it('falls back when the site does not accept the preferred family', async () => {
@@ -58,7 +61,11 @@ describe.each(Object.entries(PAGES))('preferred network (%s page)', (_mode, url)
     it('signs nothing when the site offers only the other family', async () => {
       setNetworkPreference(['base'], false);
       offer(SKALE_TEST, SKALE_REAL);
-      expect(await pay()).toMatchObject({ ok: false, error: 'unsupported_network', message: namesPreference('base') });
+      expect(await pay()).toMatchObject({
+        ok: false,
+        error: 'unsupported_network',
+        message: namesPreference(`base.*Offered: ${SKALE_TEST}, ${SKALE_REAL}\\.`),
+      });
       expect(site.signed).toEqual([]);
     });
 

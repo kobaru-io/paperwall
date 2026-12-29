@@ -76,8 +76,8 @@ If no payment was required, `payment` will be `null`.
 | `max_price_exceeded` | 2 | Price is above `--max-price`. Do not retry with the same cap. |
 | `no_budget` | 2 | No budget configured and no `--max-price`. |
 | `invalid_budget` | 2 | `~/.paperwall/budget.json` is unreadable or holds a malformed limit (`invalidKeys` names it). All payments are refused until it is fixed: replace a malformed limit with `budget set`; if `invalidKeys` is `["budget.json"]`, the file must be repaired or deleted. Do not retry. |
-| `unsupported_network` | 2 | The site does not accept the required network or, with `--no-fallback`, the preferred family. Do not retry. |
-| `invalid_network_preference` | 2 | `~/.paperwall/network.json` is unreadable or invalid. All payments are refused until `network prefer` or `network reset` is run. Do not retry. |
+| `unsupported_network` | 2 | The site does not accept the required network or, with `--no-fallback`, the preferred family. Do not retry; ask the user whether to change the setting. |
+| `invalid_network_preference` | 2 | `~/.paperwall/network.json` is unreadable or invalid. All payments are refused. Do not retry; ask the user to run `network prefer` or `network reset`. |
 | `invalid_url` | 1 | URL is not absolute `http(s)`. Fix the input; retrying unchanged will not help. |
 | `invalid_max_price` | 1 | `--max-price` is not a valid amount. Fix the input. |
 | `invalid_args` | 1 | Invalid flag value (e.g. `--timeout`). Fix the input. |
@@ -226,6 +226,10 @@ Budget arithmetic uses BigInt internally for precision.
 ## network
 
 Choose which network family payments try first. Optional: without a preference, the choice is automatic. The preference is read for every payment, so a running MCP or A2A server follows a change at once.
+
+Change the preference only when the user asks.
+
+If `PAPERWALL_NETWORK` is not a supported network, `prefer`, `status` and `reset` fail with `unsupported_network` (exit 2) and change nothing.
 
 ### network prefer
 

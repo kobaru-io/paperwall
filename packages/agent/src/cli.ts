@@ -7,7 +7,7 @@ import type { BudgetConfig, BudgetLimitKey } from './budget.js';
 import { getRecent, getSpendingTotals } from './history.js';
 import { readJsonFile } from './storage.js';
 import { outputJson, outputError } from './output.js';
-import { getNetwork, getAllNetworks, resolveRequiredNetwork, NETWORK_FAMILIES } from './networks.js';
+import { getNetwork, getAllNetworks, resolveRequiredNetwork, isNetworkFamily, NETWORK_FAMILIES } from './networks.js';
 import { readNetworkPreference, setNetworkPreference, clearNetworkPreference, describeInvalidNetworkPreference } from './network-preference.js';
 import { getNetworkBalances, readPaymentNetworks } from './balances.js';
 import type { NetworkBalance, PaymentNetworks } from './balances.js';
@@ -440,7 +440,7 @@ export function buildProgram(): Command {
     .argument('<family>', `Network family (${NETWORK_FAMILIES.join(', ')})`)
     .option('--no-fallback', 'Never pay on another family')
     .action((family: string, options: { fallback: boolean }) => {
-      if (!(NETWORK_FAMILIES as readonly string[]).includes(family)) {
+      if (!isNetworkFamily(family)) {
         outputError('invalid_args', `Unknown network family "${family}": expected one of ${NETWORK_FAMILIES.join(', ')}`, 1);
         return;
       }

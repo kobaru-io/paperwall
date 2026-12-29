@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { getNetworkBalances, readPaymentNetworks } from './balances.js';
+import { getNetwork } from './networks.js';
 import { setNetworkPreference } from './network-preference.js';
 import { usePaidSite, SKALE_TEST, BASE_TEST, SKALE_REAL, BASE_REAL } from './__tests__/helpers/paid-site.js';
 
@@ -23,6 +24,16 @@ describe('getNetworkBalances', () => {
 
     expect(balances[1]).toEqual({ network: BASE_REAL, name: 'Base Mainnet', testnet: false, error: 'unavailable' });
     expect(logged).toMatch(/Base Mainnet.*fetch failed/);
+  });
+
+  it('marks a network that answered without data as unavailable, not as empty', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const result = String(input) === getNetwork(BASE_REAL).rpcUrl ? '0x' : '0x0';
+      return Response.json({ jsonrpc: '2.0', id: 1, result });
+    });
+    const [empty, unknown] = await getNetworkBalances([SKALE_TEST, BASE_REAL]);
+    expect(empty).toMatchObject({ balance: '0' });
+    expect(unknown).toEqual({ network: BASE_REAL, name: 'Base Mainnet', testnet: false, error: 'unavailable' });
   });
 
   it('fails when no network answered, with the reason of each one', async () => {

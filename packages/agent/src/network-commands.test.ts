@@ -100,6 +100,18 @@ describe('paperwall network', () => {
     expect(await network('reset')).toEqual({ output: AUTOMATIC, exitCode: 0 });
   });
 
+  it.each([
+    ['network_prefer_failed', ['prefer', 'base']],
+    ['network_reset_failed', ['reset']],
+  ])('reports %s when the file cannot be changed, and leaves no other file', async (error, args) => {
+    fs.mkdirSync(preferenceFile(), { recursive: true });
+    const before = fs.readdirSync(path.dirname(preferenceFile()));
+    const { output, exitCode } = await network(...args);
+    expect(output).toMatchObject({ ok: false, error });
+    expect(exitCode).toBe(1);
+    expect(fs.readdirSync(path.dirname(preferenceFile()))).toEqual(before);
+  });
+
   it('shows that a required network leaves the preference without effect', async () => {
     vi.stubEnv('PAPERWALL_NETWORK', SKALE_REAL);
     const required = { ...BASE_FIRST, required: SKALE_REAL, order: [SKALE_REAL] };
@@ -126,7 +138,7 @@ describe('paperwall network', () => {
       expect(output).toMatchObject({
         ok: false,
         error: 'unsupported_network',
-        message: expect.stringMatching(/PAPERWALL_NETWORK.*eip155:1/),
+        message: expect.stringMatching(/PAPERWALL_NETWORK blocks every payment without --network.*eip155:1/),
       });
       expect(exitCode).toBe(2);
       vi.stubEnv('PAPERWALL_NETWORK', undefined);

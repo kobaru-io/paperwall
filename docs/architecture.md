@@ -487,7 +487,7 @@ The skill directory contains `SKILL.md` (the main skill prompt) and a `reference
 - When to use the tool (paywalled content, HTTP 402 responses, `<meta>` payment tags)
 - Available commands (`fetch`, `budget status`, `wallet balance`)
 - Output format (JSON on stdout, logs on stderr)
-- Exit code semantics (0=success, 2=budget exceeded, 3=no wallet)
+- Exit code semantics (0=success, 1=error, 2=payment declined, 3=no wallet)
 - Budget-checking workflow (check budget before fetching)
 
 The AI agent invokes the CLI as a shell command based on these instructions. No special API or SDK integration is required -- the skill is pure documentation that guides the agent's tool use.

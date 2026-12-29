@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { getConfigDir, writeJsonFile } from './storage.js';
-import { NETWORK_FAMILIES } from './networks.js';
+import { NETWORK_FAMILIES, isNetworkFamily } from './networks.js';
 import type { NetworkFamily } from './networks.js';
 
 // -- Constants ---
@@ -26,13 +26,8 @@ export interface NetworkPreference {
 export type StoredNetworkPreference =
   | { readonly status: 'absent' }
   | { readonly status: 'valid'; readonly preference: NetworkPreference }
-  | InvalidNetworkPreference;
-
-interface InvalidNetworkPreference {
-  readonly status: 'invalid';
-  /** What is wrong, as the end of a sentence about the file. */
-  readonly problem: string;
-}
+  /** `problem` says what is wrong, as the end of a sentence about the file. */
+  | { readonly status: 'invalid'; readonly problem: string };
 
 // -- Public API ---
 
@@ -40,9 +35,12 @@ interface InvalidNetworkPreference {
 export function readNetworkPreference(): StoredNetworkPreference {
   let content: string;
   try {
-    content = fs.readFileSync(getPreferencePath(), 'utf-8');
-  } catch (error: unknown) {
-    return isMissingFile(error) ? { status: 'absent' } : { status: 'invalid', problem: 'it cannot be read' };
+    const file = getPreferencePath();
+    // lstat sees a dangling symlink, which reading would report as a missing file
+    if (!fs.lstatSync(file, { throwIfNoEntry: false })) return { status: 'absent' };
+    content = fs.readFileSync(file, 'utf-8');
+  } catch {
+    return { status: 'invalid', problem: 'it cannot be read' };
   }
 
   // Parsed here because readJsonFile returns null both for a missing file and for "null"
@@ -58,9 +56,9 @@ export function readNetworkPreference(): StoredNetworkPreference {
 /**
  * Store a preference in place of the current one, even if that one is invalid.
  *
- * @throws If the order is empty, repeats a family or has an unknown one
+ * @throws If the order is empty or repeats a family, or if the file cannot be written
  */
-export function setNetworkPreference(order: readonly string[], fallback: boolean): NetworkPreference {
+export function setNetworkPreference(order: readonly NetworkFamily[], fallback: boolean): void {
   const result = validatePreference({ order, fallback });
   if (result.status === 'invalid') {
     throw new Error(`Invalid network preference: ${result.problem}`);
@@ -68,9 +66,14 @@ export function setNetworkPreference(order: readonly string[], fallback: boolean
 
   // Renamed into place, so that a running server never reads a missing or partial file
   const temporary = `${PREFERENCE_FILENAME}.${process.pid}.tmp`;
-  writeJsonFile(temporary, result.preference);
-  fs.renameSync(path.join(getConfigDir(), temporary), getPreferencePath());
-  return result.preference;
+  const temporaryPath = path.join(getConfigDir(), temporary);
+  try {
+    writeJsonFile(temporary, { order, fallback });
+    fs.renameSync(temporaryPath, getPreferencePath());
+  } finally {
+    // Only still there when something failed
+    fs.rmSync(temporaryPath, { force: true });
+  }
 }
 
 /** Go back to the automatic choice. Does nothing when there is no preference. */
@@ -88,13 +91,7 @@ function getPreferencePath(): string {
   return path.join(getConfigDir(), PREFERENCE_FILENAME);
 }
 
-function isMissingFile(error: unknown): boolean {
-  return error instanceof Error && 'code' in error && error.code === 'ENOENT';
-}
-
-function validatePreference(
-  value: unknown,
-): InvalidNetworkPreference | { readonly status: 'valid'; readonly preference: NetworkPreference } {
+function validatePreference(value: unknown): StoredNetworkPreference {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     return { status: 'invalid', problem: 'it is not a JSON object' };
   }
@@ -111,6 +108,6 @@ function validatePreference(
 function isFamilyOrder(value: unknown): value is readonly NetworkFamily[] {
   return Array.isArray(value)
     && value.length > 0
-    && value.every((family) => (NETWORK_FAMILIES as readonly unknown[]).includes(family))
+    && value.every(isNetworkFamily)
     && new Set(value).size === value.length;
 }

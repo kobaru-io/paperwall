@@ -1,3 +1,4 @@
+import { NETWORK_PREFERENCE_HINT } from '../network-preference.js';
 import { isDeclineReason } from './types.js';
 
 // -- Types ---
@@ -114,7 +115,7 @@ function formatDeclineLine(result: DemoStepResult, verbose?: boolean): string {
   }
 
   if (decline.reason === 'invalid_network_preference') {
-    return `  ${BRANCH} AP2 Authorization: DENIED ${DASH} stored network preference is invalid (run: paperwall network prefer <family>, or paperwall network reset)`;
+    return `  ${BRANCH} AP2 Authorization: DENIED ${DASH} stored network preference is invalid. ${NETWORK_PREFERENCE_HINT}`;
   }
 
   const limitLabel = decline.limit.replace(/_/g, ' ');

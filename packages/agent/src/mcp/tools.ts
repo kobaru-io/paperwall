@@ -4,7 +4,7 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { orchestrateFetch } from '../server/request-orchestrator.js';
 import { setBudget, USDC_AMOUNT_FORMAT_HINT, InvalidStoredBudgetError, InvalidBudgetAmountError } from '../budget.js';
 import type { BudgetConfig, BudgetLimitKey } from '../budget.js';
-import { NETWORK_FAMILIES } from '../networks.js';
+import { NETWORK_PREFERENCE_HINT } from '../network-preference.js';
 import { log } from '../logger.js';
 
 // -- Types ---
@@ -73,8 +73,7 @@ Common failures:
   PAPERWALL_NETWORK) or the preferred one when it is the only one allowed, or the required network
   is unknown. Do not retry; ask the user to change the setting.
 - invalid_network_preference: Stored network preference (~/.paperwall/network.json) is invalid, so all
-  payments are refused. Not retryable; ask the user to run "paperwall network prefer <${NETWORK_FAMILIES.join('|')}>"
-  or "paperwall network reset".
+  payments are refused. Not retryable; tell the user: ${NETWORK_PREFERENCE_HINT}
 - invalid_url: URL is not an absolute http:// or https:// URL. Not retryable; fix the input.
 - invalid_max_price: maxPrice is not a valid amount. Not retryable; fix the input.
 - invalid_budget: Stored budget (~/.paperwall/budget.json) has a malformed limit, so all payments
