@@ -266,6 +266,29 @@ describe('Script tag auto-init', () => {
     instance!.destroy();
   });
 
+  it('autoInit with only a site key and data-accepts leaves the missing wallets out', () => {
+    const postSpy = vi.spyOn(window, 'postMessage');
+    const payTo = '0x3333333333333333333333333333333333333333';
+    const accepts = [{ network: 'eip155:8453' }, { network: 'eip155:1', payTo }];
+    const script = document.createElement('script');
+    script.setAttribute('data-facilitator-url', 'https://gateway.kobaru.io');
+    script.setAttribute('data-site-key', 'kbr_pub_0123456789ABCDEFGHIJabcdefghij01');
+    script.setAttribute('data-price', '10000');
+    script.setAttribute('data-accepts', JSON.stringify(accepts));
+
+    const instance = Paperwall.autoInit(script);
+    const meta = document.querySelector<HTMLMetaElement>('meta[name="x402-payment-required"]');
+    expect(meta!.getAttribute('data-site-key')).toBe('kbr_pub_0123456789ABCDEFGHIJabcdefghij01');
+    expect(JSON.parse(atob(meta!.content)).accepts).toEqual([
+      { scheme: 'exact', network: 'eip155:8453', amount: '10000' },
+      { scheme: 'exact', network: 'eip155:1', amount: '10000', payTo },
+    ]);
+    const message = postSpy.mock.calls[0][0] as Record<string, unknown>;
+    expect(message).not.toHaveProperty('payTo');
+    expect(message.siteKey).toBe('kbr_pub_0123456789ABCDEFGHIJabcdefghij01');
+    instance!.destroy();
+  });
+
   it.each(['kbr_live_s3cr3tvalue', 'kbr_test_s3cr3tvalue'])(
     'autoInit with the secret key %s emits nothing',
     (secretKey) => {

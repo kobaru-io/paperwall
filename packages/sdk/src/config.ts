@@ -46,9 +46,18 @@ function isPositiveInteger(value: string): boolean {
 
 /**
  * Detects Kobaru secret API keys, which must never be published in a page.
+ * Also matches keys pasted with a prefix, quotes, whitespace or invisible characters.
  */
 function isSecretApiKey(value: string): boolean {
-  return /^kbr_(live|test)_/i.test(value);
+  return /kbr_(live|test)_/i.test(value.replace(/[\s\p{Cf}]/gu, ''));
+}
+
+function refuseSecretApiKey(siteKey: string | undefined): void {
+  if (siteKey && isSecretApiKey(siteKey)) {
+    throw new PaperwallError(
+      'This is a secret API key. Never put it in a page. Use your public site key (kbr_pub_…).'
+    );
+  }
 }
 
 /**
@@ -60,14 +69,14 @@ function isSecretApiKey(value: string): boolean {
  */
 export function parseConfig(input: Partial<PaperwallConfig>): PaperwallConfig {
   const mode = input.mode ?? 'client';
-  const siteKey = input.siteKey?.trim() || undefined;
+  // Plain JavaScript callers can pass any type
+  if (input.siteKey && typeof input.siteKey !== 'string') {
+    throw new PaperwallError('Invalid siteKey: must be a string');
+  }
+  const siteKey = (input.siteKey || '').trim() || undefined;
   const payTo = input.payTo || undefined;
 
-  if (siteKey && isSecretApiKey(siteKey)) {
-    throw new PaperwallError(
-      'This is a secret API key. Never put it in a page. Use your public site key (kbr_pub_…).'
-    );
-  }
+  refuseSecretApiKey(siteKey);
 
   if (!input.facilitatorUrl) {
     throw new PaperwallError('Missing required field: facilitatorUrl');
@@ -153,13 +162,16 @@ export function parseConfig(input: Partial<PaperwallConfig>): PaperwallConfig {
 /**
  * Reads data-* attributes from a script element and parses them into a PaperwallConfig.
  * Returns null if the script tag lacks required data attributes.
+ * Throws PaperwallError for a secret API key, even when other attributes are missing.
  */
 export function parseScriptTag(scriptElement: HTMLScriptElement): PaperwallConfig | null {
   const facilitatorUrl = scriptElement.getAttribute('data-facilitator-url');
   const payTo = scriptElement.getAttribute('data-pay-to') ?? undefined;
-  const siteKey = scriptElement.getAttribute('data-site-key') ?? undefined;
+  const siteKey = scriptElement.getAttribute('data-site-key')?.trim() || undefined;
   const price = scriptElement.getAttribute('data-price');
   const network = scriptElement.getAttribute('data-network');
+
+  refuseSecretApiKey(siteKey);
 
   if (!facilitatorUrl || (!payTo && !siteKey) || !price) {
     return null;

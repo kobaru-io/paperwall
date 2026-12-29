@@ -69,6 +69,15 @@ describe('initMessaging', () => {
     expect(message.siteKey).toBe('kbr_pub_0123456789ABCDEFGHIJabcdefghij01');
   });
 
+  it('sends both the wallet and the site key when both are set', () => {
+    const postSpy = vi.spyOn(window, 'postMessage');
+    initMessaging({ ...VALID_CONFIG, siteKey: 'kbr_pub_0123456789ABCDEFGHIJabcdefghij01' });
+
+    const message = postSpy.mock.calls[0][0] as Record<string, unknown>;
+    expect(message.payTo).toBe(VALID_CONFIG.payTo);
+    expect(message.siteKey).toBe('kbr_pub_0123456789ABCDEFGHIJabcdefghij01');
+  });
+
   it('reports the wallet the extension paid when only a site key is set', async () => {
     const onPaymentSuccess = vi.fn();
     const { payTo: _payTo, ...withoutWallet } = VALID_CONFIG;

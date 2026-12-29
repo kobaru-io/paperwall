@@ -486,7 +486,7 @@ describe('Multi-Network: Backwards Compatibility', () => {
     ]);
 
     // Act
-    const result = extensionSelectNetwork(accepts, balances, config!.price, config!.payTo);
+    const result = extensionSelectNetwork(accepts, balances, config!.price, DEFAULT_PAY_TO);
 
     // Assert
     expect(result).not.toBeNull();
@@ -732,7 +732,7 @@ describe('Multi-Network: End-to-End Signal Flow', () => {
       extensionAccepts,
       balances,
       config.price,
-      config.payTo,
+      DEFAULT_PAY_TO,
     );
 
     // Should pick Base Sepolia (priority 1) over Base Mainnet (priority 3)
@@ -746,7 +746,7 @@ describe('Multi-Network: End-to-End Signal Flow', () => {
       extensionAccepts,
       balances,
       config.price,
-      config.payTo,
+      DEFAULT_PAY_TO,
     );
 
     expect(agentSelected).not.toBeNull();

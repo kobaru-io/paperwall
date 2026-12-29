@@ -12,7 +12,16 @@ const VALID_CONFIG = {
 };
 
 const SITE_KEY = 'kbr_pub_0123456789ABCDEFGHIJabcdefghij01';
-const SECRET_KEYS = ['kbr_live_s3cr3tvalue', 'kbr_test_s3cr3tvalue', ' kbr_live_s3cr3tvalue', 'KBR_LIVE_s3cr3tvalue'];
+const SECRET_KEYS = [
+  'kbr_live_s3cr3tvalue',
+  'kbr_test_s3cr3tvalue',
+  ' kbr_live_s3cr3tvalue',
+  'KBR_LIVE_s3cr3tvalue',
+  '\u200Bkbr_live_s3cr3tvalue',
+  'kbr_\u200Blive_s3cr3tvalue',
+  '"kbr_live_s3cr3tvalue"',
+  'Bearer kbr_test_s3cr3tvalue',
+];
 const SECRET_KEY_MESSAGE =
   'This is a secret API key. Never put it in a page. Use your public site key (kbr_pub_…).';
 
@@ -205,6 +214,18 @@ describe('parseConfig', () => {
       expect(() => parseConfig({ ...WITHOUT_WALLET, siteKey })).toThrow('Missing required field: payTo');
     });
 
+    it.each([null, false, 0])('treats the siteKey %s from plain JavaScript as absent', (value) => {
+      const siteKey = value as unknown as string;
+      expect(parseConfig({ ...VALID_CONFIG, siteKey }).siteKey).toBeUndefined();
+      expect(() => parseConfig({ ...WITHOUT_WALLET, siteKey })).toThrow('Missing required field: payTo');
+    });
+
+    it.each([123, true, {}])('refuses the non-string siteKey %s', (value) => {
+      const error = catchError(() => parseConfig({ ...VALID_CONFIG, siteKey: value as unknown as string }));
+      expect(error).toBeInstanceOf(PaperwallError);
+      expect(error.message).toBe('Invalid siteKey: must be a string');
+    });
+
     it('trims the site key', () => {
       expect(parseConfig({ ...WITHOUT_WALLET, siteKey: ` ${SITE_KEY}\n` }).siteKey).toBe(SITE_KEY);
     });
@@ -233,7 +254,6 @@ describe('parseConfig', () => {
       const error = catchError(() => parseConfig({ ...VALID_CONFIG, siteKey }));
       expect(error).toBeInstanceOf(PaperwallError);
       expect(error.message).toBe(SECRET_KEY_MESSAGE);
-      expect(error.message).not.toContain('s3cr3tvalue');
     });
   });
 
@@ -400,12 +420,23 @@ describe('parseScriptTag', () => {
     expect(() => parseScriptTag(scriptElement)).toThrow(/Invalid payTo/);
   });
 
-  it('returns null without data-pay-to and with an absent or empty data-site-key', () => {
+  it('returns null without data-pay-to and with an absent or blank data-site-key', () => {
     scriptElement.removeAttribute('data-pay-to');
     expect(parseScriptTag(scriptElement)).toBeNull();
     scriptElement.setAttribute('data-site-key', '');
     expect(parseScriptTag(scriptElement)).toBeNull();
+    scriptElement.setAttribute('data-site-key', '  ');
+    expect(parseScriptTag(scriptElement)).toBeNull();
   });
+
+  it.each(['data-price', 'data-facilitator-url', 'data-network'])(
+    'refuses a secret key even when %s is missing',
+    (attribute) => {
+      scriptElement.removeAttribute(attribute);
+      scriptElement.setAttribute('data-site-key', SECRET_KEYS[0]);
+      expect(() => parseScriptTag(scriptElement)).toThrow(SECRET_KEY_MESSAGE);
+    },
+  );
 
   it('requires data-pay-to in server mode even with a site key', () => {
     scriptElement.removeAttribute('data-pay-to');

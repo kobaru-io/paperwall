@@ -67,10 +67,11 @@ describe('emitSignal', () => {
     expect(meta.getAttribute('data-mode')).toBe('client');
   });
 
-  it('sets data-site-key attribute when siteKey is present', () => {
+  it('sets data-site-key and keeps payTo when both are present', () => {
     emitSignal({ ...VALID_CONFIG, siteKey: 'kbr_pub_0123456789ABCDEFGHIJabcdefghij01' });
     const meta = getMetaTag()!;
     expect(meta.getAttribute('data-site-key')).toBe('kbr_pub_0123456789ABCDEFGHIJabcdefghij01');
+    expect(decodeMetaContent(meta).accepts[0].payTo).toBe(VALID_CONFIG.payTo);
   });
 
   it('does not set data-site-key attribute when siteKey is absent', () => {
