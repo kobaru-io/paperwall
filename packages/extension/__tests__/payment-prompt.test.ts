@@ -249,6 +249,46 @@ describe('renderPaymentPrompt', () => {
     });
   });
 
+  describe('after a payment that failed', () => {
+    const PAY_BUTTONS = ['Pay $0.01 & Auto-approve', 'Pay $0.01 once'];
+    const status = () => container.querySelector<HTMLElement>('.payment-status')!;
+    const sent = () => vi.mocked(chrome.runtime.sendMessage).mock.calls.length;
+
+    beforeEach(() => { vi.useFakeTimers(); });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it.each([
+      ['an answer', () => Promise.resolve({ success: false, error: 'Refused' })],
+      ['no answer', () => Promise.reject(new Error('Refused'))],
+    ])('with %s, shows the error at once and takes no payment for a second', async (_name, answer) => {
+      vi.mocked(chrome.runtime.sendMessage).mockImplementationOnce(answer as never);
+      renderPaymentPrompt(container, makePageState(), onComplete, onChangeLimits, onOpenSettings, vi.fn());
+      findButton('Pay $0.01 once').click();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(status().textContent).toBe('Refused');
+      expect(document.activeElement).toBe(status());
+      expect(findButton('Reject').disabled).toBe(false);
+      expect(findButton('Block this site').disabled).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(999);
+      for (const label of PAY_BUTTONS) {
+        expect(findButton(label).disabled).toBe(true);
+        findButton(label).click();
+      }
+      expect(sent()).toBe(1);
+
+      await vi.advanceTimersByTimeAsync(1);
+      expect(PAY_BUTTONS.map((label) => findButton(label).disabled)).toEqual([false, false]);
+      expect(document.activeElement).toBe(status());
+
+      vi.mocked(chrome.runtime.sendMessage).mockResolvedValueOnce({ success: false, error: 'Refused' } as never);
+      findButton('Pay $0.01 once').click();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(sent()).toBe(2);
+    });
+  });
+
   describe('no network to pay on', () => {
     const notAccepted = {
       networkProblem: 'not_accepted',

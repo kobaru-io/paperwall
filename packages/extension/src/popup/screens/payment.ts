@@ -11,7 +11,7 @@ import {
   type NetworkProblem,
 } from '../../shared/network-preference.js';
 
-/** The buttons of a prompt drawn by an approval wait this long, so that a double click does not reach them. */
+/** The pay buttons wait this long after an approval that did not pay, so that a double click pays only once. */
 const APPROVAL_DELAY_MS = 1_000;
 
 export interface PageState {
@@ -222,6 +222,14 @@ export function renderPaymentPrompt(
     }
   }
 
+  /** Keeps the click or key that approved the last payment from approving another. */
+  function holdPayments(focusTarget: HTMLElement): void {
+    disablePayments(true);
+    setTimeout(() => disablePayments(networkProblem !== undefined), APPROVAL_DELAY_MS);
+    focusTarget.tabIndex = -1;
+    focusTarget.focus();
+  }
+
   function showStatus(message: string, isError: boolean): void {
     statusDisplay.textContent = message;
     statusDisplay.className = isError
@@ -309,12 +317,14 @@ export function renderPaymentPrompt(
 
         paymentInProgress = false;
         setLoading(false);
+        holdPayments(statusDisplay);
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Unknown error';
       showStatus(message, true);
       paymentInProgress = false;
       setLoading(false);
+      holdPayments(statusDisplay);
     }
   }
 
@@ -351,12 +361,7 @@ export function renderPaymentPrompt(
   container.append(siteSection, statusDisplay, buttonStack, blockConfirm);
 
   if (pageState.approvedNetwork !== undefined) {
-    // The click or key that approved the last prompt must not approve this one too
-    disablePayments(true);
-    setTimeout(() => disablePayments(networkProblem !== undefined), APPROVAL_DELAY_MS);
-    const start = alertBanner ?? heading;
-    start.tabIndex = -1;
-    start.focus();
+    holdPayments(alertBanner ?? heading);
   } else if (networkProblem) openSettingsButton.focus();
   else (isBudgetExceeded ? payOnceButton : autoApproveButton).focus();
 }
