@@ -107,3 +107,18 @@ describe('a publisherKey that is a variable in an init call', () => {
     expect(init(`siteKey: '${SECRET}', payTo: '${PAY_TO}'`)?.accepts).toEqual([]);
   });
 });
+
+describe('an empty publisherKey in an init call', () => {
+  const init = (keys: string, rest = ''): MetaTagPayload | null =>
+    parseInitCall(
+      `<script>Paperwall.init({ facilitatorUrl: '${FACILITATOR}', price: '10000', network: 'eip155:8453', publisherKey: ${keys}, ${rest} });</script>`,
+    );
+
+  it.each(['null', 'undefined', 'false'])('falls back to siteKey when it is %s, like the SDK', (empty) => {
+    expect(init(empty, `siteKey: '${OLD_KEY}'`)?.publisherKey).toBe(OLD_KEY);
+  });
+
+  it('does not make a null payTo acceptable', () => {
+    expect(init(`'${NEW_KEY}'`, 'payTo: null')).toBeNull();
+  });
+});

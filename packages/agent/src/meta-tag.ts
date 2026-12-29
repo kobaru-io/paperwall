@@ -6,7 +6,7 @@
  * describing the payment terms.
  */
 
-import { findInitConfigs, findScripts } from './page-scripts.js';
+import { findInitConfigs, findScripts, UNREADABLE } from './page-scripts.js';
 
 export interface AcceptedPayment {
   readonly scheme: string;
@@ -372,7 +372,7 @@ function readPublisherKey(page: Readonly<Record<string, unknown>>): string | und
   const keys = [page['publisherKey'], page['siteKey']].map((value) => readString(value)?.trim());
   if (keys.some((key) => key !== undefined && isSecretApiKey(key))) return null;
   // Set but unreadable, such as a variable: siteKey may name another account
-  if (page['publisherKey'] !== undefined && keys[0] === undefined) return undefined;
+  if (keys[0] === undefined && page['publisherKey'] === UNREADABLE) return undefined;
   return keys.find((key) => key);
 }
 

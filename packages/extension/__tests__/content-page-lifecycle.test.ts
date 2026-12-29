@@ -72,6 +72,14 @@ describe('content script page lifecycle', () => {
     });
   });
 
+  it.each(['data-publisher-key', 'data-site-key'])('announces the publisher key of %s', async (attribute) => {
+    document.querySelector('meta')!.setAttribute(attribute, 'kbr_pub_abc');
+    vi.resetModules();
+    await import('../src/content/index.js');
+
+    expect(sentOfType('PAGE_HAS_PAPERWALL').at(-1)).toMatchObject({ publisherKey: 'kbr_pub_abc' });
+  });
+
   it('tells the service worker when the reader leaves', () => {
     window.dispatchEvent(new Event('pagehide'));
 
