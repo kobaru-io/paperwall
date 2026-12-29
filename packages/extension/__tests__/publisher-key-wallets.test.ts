@@ -3,7 +3,7 @@ import {
   BASE,
   BASE_MAINNET,
   REFUSED,
-  SITE_KEY,
+  PUBLISHER_KEY,
   SKALE,
   SKALE_MAINNET,
   WALLET_A,
@@ -21,22 +21,22 @@ import {
   send,
   session,
   setBalances,
-  setUpSiteKeyTests,
+  setUpPublisherKeyTests,
   signed,
   toPage,
-} from './helpers/site-key-setup.js';
+} from './helpers/publisher-key-setup.js';
 
-describe('site key wallets', () => {
-  setUpSiteKeyTests();
+describe('publisher key wallets', () => {
+  setUpPublisherKeyTests();
 
   describe('detection', () => {
-    it('refuses a missing wallet without a site key', async () => {
-      for (const siteKey of [undefined, '', ' \n', 42]) {
-        expect(await announce([offer(SKALE)], { siteKey })).toEqual({ success: false, error: 'Invalid payment address' });
+    it('refuses a missing wallet without a publisher key', async () => {
+      for (const publisherKey of [undefined, '', ' \n', 42]) {
+        expect(await announce([offer(SKALE)], { publisherKey })).toEqual({ success: false, error: 'Invalid payment address' });
       }
     });
 
-    it.each(['', 'not-an-address', null, 42])('refuses the invalid wallet %j even with a site key', async (payTo) => {
+    it.each(['', 'not-an-address', null, 42])('refuses the invalid wallet %j even with a publisher key', async (payTo) => {
       expect(await announce([offer(SKALE), offer(BASE, payTo)])).toEqual({
         success: false,
         error: 'Invalid payment address',
@@ -57,18 +57,18 @@ describe('site key wallets', () => {
       expect(await announce([offer(SKALE, WALLET_A)], { mode })).toEqual({ success: true });
     });
 
-    it('takes a page without a mode as client mode, and trims the site key', async () => {
-      expect(await announce([offer(SKALE)], { mode: undefined, siteKey: ` ${SITE_KEY}\n` })).toEqual({ success: true });
+    it('takes a page without a mode as client mode, and trims the publisher key', async () => {
+      expect(await announce([offer(SKALE)], { mode: undefined, publisherKey: ` ${PUBLISHER_KEY}\n` })).toEqual({ success: true });
       expect((await pay()).success).toBe(true);
-      expect(callsTo('/settle')[0]![1].headers).toMatchObject({ Authorization: `Bearer ${SITE_KEY}` });
+      expect(callsTo('/settle')[0]![1].headers).toMatchObject({ Authorization: `Bearer ${PUBLISHER_KEY}` });
     });
 
     it.each(['kbr_live_abc', ' "KBR_TEST_abc"', 'kbr_\u200blive_abc', 'kbr_ live_abc'])(
       'refuses the secret key %j without repeating or sending it',
-      async (siteKey) => {
-        expect(await announce([offer(SKALE, WALLET_A)], { siteKey })).toEqual({
+      async (publisherKey) => {
+        expect(await announce([offer(SKALE, WALLET_A)], { publisherKey })).toEqual({
           success: false,
-          error: 'This page publishes a secret API key instead of a site key',
+          error: 'This page publishes a secret API key instead of a publisher key',
         });
         expect(await popup()).toMatchObject({ detected: false });
         expect(fetchMock).not.toHaveBeenCalled();
@@ -100,7 +100,7 @@ describe('site key wallets', () => {
       expect((await pay()).error).toBe('Insufficient balance: have $0.00 USDC, need $0.01 USDC');
     });
 
-    it('cannot be paid when the site key has no wallets left', async () => {
+    it('cannot be paid when the publisher key has no wallets left', async () => {
       answers['/supported'] = () => json({ kinds: [kind(SKALE)] });
       await announce([offer(SKALE)]);
 
@@ -142,7 +142,7 @@ describe('site key wallets', () => {
     });
   });
 
-  it('pays the wallet of the site key when the page has none', async () => {
+  it('pays the wallet of the publisher key when the page has none', async () => {
     answers['/supported'] = () => json({ kinds: [kind(SKALE, { payTo: WALLET_A.toLowerCase() })] });
     await announce([offer(SKALE)]);
 
@@ -154,7 +154,7 @@ describe('site key wallets', () => {
     // Once for the popup and once more for the payment
     expect(callsTo('/supported')).toHaveLength(2);
     for (const [, options] of fetchMock.mock.calls) {
-      expect(options.headers).toMatchObject({ Authorization: `Bearer ${SITE_KEY}` });
+      expect(options.headers).toMatchObject({ Authorization: `Bearer ${PUBLISHER_KEY}` });
     }
     expect((await history())[0]).toMatchObject({ to: WALLET_A, status: 'confirmed' });
   });
@@ -273,9 +273,9 @@ describe('site key wallets', () => {
     expect(callsTo('/supported').map(([, options]) => options.cache)).toEqual(Array(4).fill('no-store'));
   });
 
-  it('still caches /supported for pages without a site key', async () => {
+  it('still caches /supported for pages without a publisher key', async () => {
     for (const pageId of ['doc-1', 'doc-2']) {
-      await announce([offer(SKALE, WALLET_A)], { pageId, siteKey: undefined });
+      await announce([offer(SKALE, WALLET_A)], { pageId, publisherKey: undefined });
       expect((await pay()).success).toBe(true);
     }
 

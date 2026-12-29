@@ -15,7 +15,7 @@ const VALID_META_PAYLOAD = {
   x402Version: 2,
   mode: 'client',
   facilitatorUrl: 'https://gateway.kobaru.io',
-  siteKey: 'kbr_pub_abc123',
+  publisherKey: 'kbr_pub_abc123',
   accepts: [
     {
       scheme: 'exact',
@@ -572,7 +572,7 @@ describe('fetchWithPayment', () => {
       x402Version: 2,
       mode: 'server',
       facilitatorUrl: 'https://gateway.kobaru.io',
-      siteKey: 'kbr_pub_abc123',
+      publisherKey: 'kbr_pub_abc123',
       paymentUrl: 'https://nature.com/api/paperwall/pay',
       accepts: [
         {
@@ -1141,7 +1141,7 @@ describe('fetchWithPayment', () => {
   data-pay-to="0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
   data-price="10000"
   data-network="eip155:324705682"
-  data-site-key="kbr_pub_abc123">
+  data-publisher-key="kbr_pub_abc123">
 </script>
 </head><body><h1>Premium Article</h1></body></html>`;
 
@@ -1191,7 +1191,7 @@ Paperwall.init({
   payTo: '0x70997970C51812dc3A010C7d01b50e0d17dc79C8',
   price: '10000',
   network: 'eip155:324705682',
-  siteKey: 'kbr_pub_abc123',
+  publisherKey: 'kbr_pub_abc123',
 });
 </script>
 </head><body><h1>Premium Article</h1></body></html>`;
@@ -1233,8 +1233,8 @@ Paperwall.init({
       expect(result.payment?.txHash).toBe('0xsettled_tx_hash_abc123');
     });
 
-    it('200 + script tag without siteKey = client mode payment (no auth header)', async () => {
-      const noSiteKeyHtml = `<html><head>
+    it('200 + script tag without publisherKey = client mode payment (no auth header)', async () => {
+      const noPublisherKeyHtml = `<html><head>
 <script src="https://cdn.paperwall.io/sdk.js"
   data-facilitator-url="https://gateway.kobaru.io"
   data-pay-to="0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
@@ -1245,7 +1245,7 @@ Paperwall.init({
 
       const fetchSpy = vi.fn()
         .mockResolvedValueOnce(
-          new Response(noSiteKeyHtml, {
+          new Response(noPublisherKeyHtml, {
             status: 200,
             headers: { 'Content-Type': 'text/html' },
           }),
@@ -1277,7 +1277,7 @@ Paperwall.init({
       if (!result.ok) throw new Error('Expected ok');
       expect(result.payment?.mode).toBe('client');
 
-      // Verify /supported was called without Authorization header (no siteKey)
+      // Verify /supported was called without Authorization header (no publisherKey)
       const supportedCall = fetchSpy.mock.calls[1] as [string, RequestInit];
       const headers = supportedCall[1]?.headers as Record<string, string> | undefined;
       expect(headers?.['Authorization']).toBeUndefined();
@@ -1408,7 +1408,7 @@ Paperwall.init({
         x402Version: 2,
         mode: 'server',
         facilitatorUrl: 'https://gateway.kobaru.io',
-        siteKey: 'kbr_pub_abc123',
+        publisherKey: 'kbr_pub_abc123',
         paymentUrl: 'https://nature.com/api/paperwall/pay',
         accepts: [
           {
@@ -1605,7 +1605,7 @@ describe('fetchWithPayment multi-network', () => {
       x402Version: 2,
       mode: 'client',
       facilitatorUrl: 'https://gateway.kobaru.io',
-      siteKey: 'kbr_pub_multi',
+      publisherKey: 'kbr_pub_multi',
       accepts: [
         {
           scheme: 'exact',

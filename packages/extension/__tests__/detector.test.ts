@@ -96,19 +96,19 @@ describe('detector', () => {
       expect(result!.mode).toBe('server');
     });
 
-    it('extracts siteKey from data attributes when present', () => {
+    it('extracts publisherKey from data attributes when present', () => {
       const meta = createMetaTag(buildValidBase64(), {
         'data-facilitator-url': 'https://gateway.kobaru.io',
         'data-mode': 'client',
-        'data-site-key': 'sk_test_abc123',
+        'data-publisher-key': 'sk_test_abc123',
       });
       document.head.appendChild(meta);
 
       const result = scanForPaperwall();
-      expect(result!.siteKey).toBe('sk_test_abc123');
+      expect(result!.publisherKey).toBe('sk_test_abc123');
     });
 
-    it('siteKey is undefined when not present', () => {
+    it('publisherKey is undefined when not present', () => {
       const meta = createMetaTag(buildValidBase64(), {
         'data-facilitator-url': 'https://gateway.kobaru.io',
         'data-mode': 'client',
@@ -116,7 +116,21 @@ describe('detector', () => {
       document.head.appendChild(meta);
 
       const result = scanForPaperwall();
-      expect(result!.siteKey).toBeUndefined();
+      expect(result!.publisherKey).toBeUndefined();
+    });
+
+    it.each([
+      ['only the deprecated attribute', { 'data-site-key': 'kbr_pub_old' }, 'kbr_pub_old'],
+      ['both names', { 'data-publisher-key': ' kbr_pub_new ', 'data-site-key': 'kbr_pub_old' }, 'kbr_pub_new'],
+      ['a blank new name', { 'data-publisher-key': ' \n', 'data-site-key': 'kbr_pub_old' }, 'kbr_pub_old'],
+      ['two blank names', { 'data-publisher-key': '', 'data-site-key': ' ' }, undefined],
+      // A secret is kept, whichever name holds it, so that it gets refused
+      ['a secret in the new name', { 'data-publisher-key': 'kbr_live_abc', 'data-site-key': 'kbr_pub_old' }, 'kbr_live_abc'],
+      ['a secret in the old name', { 'data-publisher-key': 'kbr_pub_new', 'data-site-key': 'kbr_test_abc' }, 'kbr_test_abc'],
+    ])('reads the publisher key with %s', (_case, attributes, expected) => {
+      document.head.appendChild(createMetaTag(buildValidBase64(), attributes));
+
+      expect(scanForPaperwall()!.publisherKey).toBe(expected);
     });
 
     it('handles malformed base64 gracefully (returns null)', () => {
