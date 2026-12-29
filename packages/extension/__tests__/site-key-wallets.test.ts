@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
   BASE,
   BASE_MAINNET,
@@ -19,6 +19,7 @@ import {
   pay,
   popup,
   send,
+  session,
   setBalances,
   setUpSiteKeyTests,
   signed,
@@ -113,6 +114,32 @@ describe('site key wallets', () => {
 
       expect(await popup()).toMatchObject({ network: SKALE, canAfford: true });
     });
+
+    it('is shown after 5 seconds when the wallets never arrive', async () => {
+      answers['/supported'] = () => new Promise((_resolve, reject) => {
+        fetchMock.mock.lastCall![1].signal!.addEventListener('abort', () => reject(new Error('aborted')));
+      });
+      await announce([offer(SKALE)]);
+      const shown = vi.fn();
+      vi.useFakeTimers();
+      try {
+        void popup().then(shown);
+        await vi.advanceTimersByTimeAsync(4_999);
+        expect(shown).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(1);
+        expect(shown).toHaveBeenCalledWith(expect.objectContaining({ detected: true, network: SKALE }));
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('is the one of the page, without contacting the facilitator, for the status only', async () => {
+      setBalances({ [BASE]: '1000000' });
+      await announce([offer(SKALE), offer(BASE)]);
+
+      expect(await popup({ statusOnly: true })).toMatchObject({ detected: true, network: SKALE });
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
   });
 
   it('pays the wallet of the site key when the page has none', async () => {
@@ -140,15 +167,22 @@ describe('site key wallets', () => {
     expect(signed().map((r) => r.payTo)).toEqual([WALLET_A]);
   });
 
-  it('gives the budget back when an automatic payment is refused', async () => {
-    answers['/supported'] = () => json({ error: 'unauthorized' }, 401);
+  it.each([
+    ['', false, REFUSED],
+    [' and the page payment cannot be read', true,
+      'This payment could not be completed. An earlier payment for this page may still go through.'],
+  ])('gives the budget back when an automatic payment is refused%s', async (_case, storageFails, error) => {
+    answers['/supported'] = () => {
+      if (storageFails) session.get.mockRejectedValueOnce(new Error('storage failed'));
+      return json({ error: 'unauthorized' }, 401);
+    };
     await send({ type: 'AUTO_PAY_TRUST_SITE', origin: 'https://example.com', maxAmountRaw: '10000' });
 
     await announce([offer(SKALE)]);
 
     const rules = (await send({ type: 'GET_AUTO_PAY_RULES' }))['rules'];
     expect(rules).toMatchObject({ dailySpentRaw: '0' });
-    expect(toPage()).toEqual([expect.objectContaining({ type: 'PAYMENT_COMPLETE', success: false, error: REFUSED })]);
+    expect(toPage()).toEqual([expect.objectContaining({ type: 'PAYMENT_COMPLETE', success: false, error })]);
   });
 
   it('keeps the wallet of a page that has both, and signs none from extra', async () => {

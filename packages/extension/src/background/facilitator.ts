@@ -41,13 +41,7 @@ export async function getSupported(
   siteKey?: string,
   timeoutMs?: number,
 ): Promise<SupportedResponse> {
-  // Validate facilitator URL for security
-  if (!isAllowedFacilitatorUrl(facilitatorUrl)) {
-    throw new FacilitatorError(
-      'Facilitator URL must be HTTPS and cannot be a private IP address',
-      'INVALID_URL',
-    );
-  }
+  requireAllowedUrl(facilitatorUrl);
 
   const cached = siteKey ? undefined : supportedCache.get(facilitatorUrl);
   if (cached && Date.now() - cached.timestamp < SUPPORTED_CACHE_TTL) {
@@ -75,13 +69,7 @@ export async function verify(
   payload: PaymentPayload,
   requirements: PaymentRequirements,
 ): Promise<VerifyResponse> {
-  // Validate facilitator URL for security
-  if (!isAllowedFacilitatorUrl(facilitatorUrl)) {
-    throw new FacilitatorError(
-      'Facilitator URL must be HTTPS and cannot be a private IP address',
-      'INVALID_URL',
-    );
-  }
+  requireAllowedUrl(facilitatorUrl);
 
   const url = `${facilitatorUrl.replace(/\/$/, '')}/verify`;
   const headers = buildHeaders(siteKey);
@@ -115,13 +103,7 @@ export async function settle(
   payload: PaymentPayload,
   requirements: PaymentRequirements,
 ): Promise<SettleResponse> {
-  // Validate facilitator URL for security
-  if (!isAllowedFacilitatorUrl(facilitatorUrl)) {
-    throw new FacilitatorError(
-      'Facilitator URL must be HTTPS and cannot be a private IP address',
-      'INVALID_URL',
-    );
-  }
+  requireAllowedUrl(facilitatorUrl);
 
   const url = `${facilitatorUrl.replace(/\/$/, '')}/settle`;
   const headers = buildHeaders(siteKey);
@@ -166,6 +148,11 @@ export async function settle(
 }
 
 // ── URL Validation ──────────────────────────────────────────────
+
+function requireAllowedUrl(url: string): void {
+  if (isAllowedFacilitatorUrl(url)) return;
+  throw new FacilitatorError('Facilitator URL must be HTTPS and cannot be a private IP address', 'INVALID_URL');
+}
 
 /**
  * Validates that a facilitator URL is safe to use.
@@ -219,6 +206,8 @@ async function fetchWithTimeout<T>(
   try {
     return await read(await fetch(url, {
       ...options,
+      // A redirect could lead to an address that requireAllowedUrl refuses
+      redirect: 'error',
       signal: controller.signal,
     }));
   } finally {
@@ -295,7 +284,7 @@ export class SettlementUnknownError extends Error {
 
 export class FacilitatorError extends Error {
   readonly code: string;
-  /** True for the HTTP statuses that settle() also takes as a clear refusal. */
+  /** Set by /supported and /verify for a status in REFUSED_STATUSES. From settle(), every FacilitatorError is a refusal. */
   readonly refused: boolean;
 
   constructor(message: string, code: string, refused = false) {

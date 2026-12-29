@@ -90,7 +90,7 @@ export function announce(
   });
 }
 
-export const popup = () => send({ type: 'GET_PAGE_STATE', tabId: 1 });
+export const popup = (extra: Record<string, unknown> = {}) => send({ type: 'GET_PAGE_STATE', tabId: 1, ...extra });
 
 export async function pay(): Promise<Record<string, unknown>> {
   const { pageId, url, price, network } = await popup();

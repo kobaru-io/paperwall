@@ -133,6 +133,7 @@ describe('site key refusals', () => {
       ['/verify', () => json({ isValid: false, invalidReason: 'insufficient_funds' })],
       ['/verify', () => json({ isValid: false, invalidReason: 'insufficient_funds' }, 402)],
       ['/settle', () => json({ success: false, errorReason: 'insufficient_funds' }, 400)],
+      ['/verify', () => json({ isValid: false, invalidReason: 'invalid_exact_evm_insufficient_balance' })],
     ];
 
     it.each(reports)('shows the balance read again after %s', async (path, answer) => {
@@ -148,6 +149,16 @@ describe('site key refusals', () => {
       });
       // The page learns nothing about the balance
       expect(toPage()).toEqual([expect.objectContaining({ error: REFUSED })]);
+    });
+
+    it.each([[1], [2]])('stays a refusal when only attempt %i of two reports them', async (attempt) => {
+      answers['/supported'] = () => json({ kinds: [kind(SKALE, { payTo: WALLET_A }), kind(BASE, { payTo: WALLET_B })] });
+      answers['/verify'] = () =>
+        json({ isValid: false, invalidReason: callsTo('/verify').length === attempt ? 'insufficient_funds' : 'other' });
+      await announce([offer(SKALE), offer(BASE)]);
+
+      expect(await pay()).toEqual({ success: false, error: REFUSED });
+      expect(signed()).toHaveLength(2);
     });
 
     it('leaves out a balance that looks sufficient', async () => {
@@ -196,7 +207,10 @@ describe('site key refusals', () => {
     });
   });
 
-  it.each(['true', 'false'])('reads the balance again after a payment (optimistic=%s)', async (optimistic) => {
+  it.each([
+    ['true', 200], ['false', 200], ['true', 500], ['false', 500],
+  ])('reads the balance again after a payment (optimistic=%s, /settle answers %i)', async (optimistic, status) => {
+    if (status === 500) answers['/settle'] = () => json({}, status);
     await announce([offer(SKALE)], { optimistic });
     expect(clearBalanceCache).not.toHaveBeenCalled();
     await pay();
@@ -204,7 +218,8 @@ describe('site key refusals', () => {
     await vi.waitFor(() => expect(clearBalanceCache).toHaveBeenCalledTimes(1));
   });
 
-  it.each([[403, [SKALE, BASE], true], [500, [SKALE], false]])(
+  it.each([401, 403, 429, 500].map((status) =>
+    status === 500 ? [status, [SKALE], false] as const : [status, [SKALE, BASE], true] as const))(
     'after /verify answers %i, tries the networks %j',
     async (status, networks, success) => {
       answers['/supported'] = () => json({ kinds: [kind(SKALE, { payTo: WALLET_A }), kind(BASE, { payTo: WALLET_B })] });

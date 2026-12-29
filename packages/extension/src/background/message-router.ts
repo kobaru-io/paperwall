@@ -495,8 +495,10 @@ async function handlePageHasPaperwall(
           setBadge(tabId, '$', BADGE_COLORS.amber);
           return { success: true };
         }
-        // Update page state with selected network
-        await updateActivePage(tabId, state, { network: resolved.network });
+        // With a wallet missing, the popup picks the network after it reads the wallets
+        if (state.signal.accepts.every((a) => a.payTo !== undefined)) {
+          await updateActivePage(tabId, state, { network: resolved.network });
+        }
       } catch {
         // Fall through to default purple badge
       }
@@ -543,11 +545,12 @@ async function handleGetPageState(
 
   const payment = await getPagePayment(tabId, pageState);
 
-  // Pick the network now, so the popup shows the one that would be charged
+  // Pick the network now, so the popup shows the one that would be charged.
+  // `statusOnly` skips it: only the payment prompt may contact the facilitator.
   let canAfford: boolean | undefined;
   let network = pageState.network;
   const sessionData = await chrome.storage.session.get('privateKey');
-  if (sessionData['privateKey'] && (!payment || payment.status === 'unknown')) {
+  if (message['statusOnly'] !== true && sessionData['privateKey'] && (!payment || payment.status === 'unknown')) {
     const localData = await chrome.storage.local.get('wallet');
     const wallet = localData['wallet'] as WalletData | undefined;
     if (wallet) {
@@ -575,7 +578,8 @@ async function handleGetPageState(
   return {
     success: true,
     detected: true,
-    payment: payment?.status,
+    // Read again: a payment may have started while the wallets were read
+    payment: (await getPagePayment(tabId, pageState))?.status,
     pageId: pageState.pageId,
     canAfford,
     origin: pageState.origin,
@@ -690,7 +694,7 @@ async function handleSignAndPay(tabId: number, options: PayOptions): Promise<Mes
 
     // All networks exhausted. The page never learns about the balance.
     const refused = await refusePayment(tabId, pageState, lastReason);
-    if (withoutFunds.length === 0) return refused;
+    if (withoutFunds.length < viableNetworks.length) return refused;
 
     // The cached balance was wrong, so read it again
     clearBalanceCache();
@@ -754,7 +758,9 @@ function refusalMessage(earlier: PagePayment | null | undefined): string {
 async function refusePayment(tabId: number, page: ActivePageState, reason: string): Promise<MessageResponse> {
   console.error(`[paperwall ${ts()}] Payment refused:`, { reason });
   setBadgeError(tabId);
-  const error = refusalMessage(await getPagePayment(tabId, page));
+  // Without the record, an earlier payment cannot be ruled out
+  const earlier = await getPagePayment(tabId, page).catch(() => ({ status: 'unknown' as const }));
+  const error = refusalMessage(earlier);
   void postToPage(tabId, page, { type: 'PAYMENT_COMPLETE', success: false, error });
   return { success: false, error };
 }
