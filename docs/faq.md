@@ -8,9 +8,9 @@ Common questions about Paperwall from publishers, readers, and developers.
 
 ### How much does Paperwall cost me?
 
-**Zero.** Paperwall has no setup fees, no monthly fees, and no percentage cuts. SKALE network has ultra-low gas fees, so readers pay nearly exactly what you charge and you receive nearly that amount.
+**Zero.** Paperwall has no setup fees, no monthly fees, and no percentage cuts. Readers pay exactly what you charge, and you receive all of it.
 
-The facilitator that processes your payments is a separate service. It may have monthly limits and charge for processing. For Kobaru's, the default, see [Plans and limits](https://docs.kobaru.io/concepts/plans-limits).
+The facilitator that processes your payments is a separate service, and it pays the network fee. It may have monthly limits and charge for processing. For Kobaru's, the default, see [Plans and limits](https://docs.kobaru.io/concepts/plans-limits).
 
 ### What if a reader doesn't have the extension installed?
 
@@ -86,7 +86,7 @@ It depends on your plan with the facilitator. It may refuse new payments until t
 
 ### How do I track my revenue?
 
-**MVP:** Check your wallet address on the SKALE block explorer. Payments appear as USDC token transfers.
+**MVP:** Check your wallet address on the block explorer of each network you accept. Payments appear as USDC token transfers.
 
 **Phase 1:** Kobaru Console will show a publisher dashboard with payment history, revenue graphs, and CSV export.
 
@@ -141,7 +141,7 @@ You pay only for the content you choose to unlock (typically $0.01-$0.10 per art
 ### Do I need cryptocurrency knowledge?
 
 **For MVP:** Somewhat. You need to:
-- Fund your wallet with USDC on SKALE (requires finding a faucet for testnet, or using an exchange for mainnet)
+- Fund your wallet with USDC on a supported network (requires finding a faucet for testnet, or using an exchange for mainnet)
 - Understand wallet addresses
 
 **For Phase 2:** No. We'll integrate a fiat on-ramp (MoonPay or similar) so you can fund your wallet with a credit card.
@@ -193,7 +193,7 @@ You can hold USDC on any or all of these networks. The extension and agent will 
 
 When a publisher accepts multiple networks, the extension checks your balance on each supported network and selects the best one automatically. The priority order (used as a tiebreaker when you have funds on multiple networks) is: SKALE Testnet → Base Sepolia → SKALE Mainnet → Base Mainnet.
 
-SKALE Testnet is prioritized because it has the lowest fees. If you have a zero balance on all networks, the extension will show you which networks the publisher accepts so you know where to add funds.
+If you have a zero balance on all networks, the extension will show you which networks the publisher accepts so you know where to add funds.
 
 ### What does the TEST badge mean in the extension?
 
@@ -227,7 +227,7 @@ Data that is stored:
 - Your wallet address and encrypted private key (locally, on your device)
 - Your auto-pay limits, trusted sites and blocked sites (locally, on your device)
 - Your payment history (locally, on your device; you can stop recording it or clear it in Settings)
-- Transaction records (on SKALE blockchain, public but pseudonymous)
+- Transaction records (on the blockchain, public but pseudonymous)
 
 Publishers see your wallet address when you pay (like a credit card number), but it's not linked to your name or email.
 

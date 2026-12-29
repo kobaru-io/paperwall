@@ -20,8 +20,8 @@ Built by Kobaru. Licensed under GPL-3.0.
 3. Content unlocks instantly. Publisher gets paid immediately.
 
 The system uses the x402 protocol, which brings native payments to HTTP.
-Payments are processed on supported blockchain networks (currently SKALE and Base),
-which have ultra-low transaction fees, making sub-cent payments economically viable.
+Payments are processed on low-fee blockchain networks (currently SKALE and Base),
+which makes sub-cent payments economically viable.
 
 Payment flow: Reader signs an EIP-712 typed data message. A facilitator
 service submits the transaction on-chain using EIP-3009
@@ -106,7 +106,7 @@ Environment variables:
 - Publishers set their own prices (typically $0.01 to $0.10 per article)
 - Publishers keep 100% of payments. No middlemen.
 - A $5 deposit lasts for 500 articles at $0.01 each
-- Transaction fees on SKALE are ultra-low (lower than Base) and on Base are near-zero
+- Readers don't pay network fees: the facilitator does
 - No monthly subscriptions required
 - No minimum commitment
 
@@ -147,7 +147,7 @@ A: Yes. Paperwall is an open project built on the x402 standard, so it works wit
 
 ## Technical Overview
 - Protocol: x402 (HTTP native payments)
-- Blockchains: SKALE (ultra-low-fee EVM chain) and Base (low-fee L2)
+- Blockchains: SKALE and Base (low-fee EVM networks)
 - Token: USDC (bridged to each supported network)
 - Default Chain IDs: eip155:324705682 (SKALE Testnet), eip155:84532 (Base Sepolia), eip155:1187947933 (SKALE Mainnet), eip155:8453 (Base Mainnet)
 - Signing: EIP-712 typed data + EIP-3009 TransferWithAuthorization

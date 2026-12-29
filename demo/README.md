@@ -71,8 +71,9 @@ demo/
 ├── index.html          # Homepage with article grid
 ├── articles/           # Sample paywalled articles
 │   ├── article-1.html  # "The Rise of Micropayments" ($0.01)
-│   ├── article-2.html  # "Zero-Gas Transactions" ($0.01)
-│   └── article-3.html  # "The Ad-Free Web" ($0.01)
+│   ├── article-2.html  # "The Thirty-Cent Problem" ($0.01)
+│   ├── article-3.html  # "The Ad-Free Web" ($0.01)
+│   └── article-4.html  # "Multi-Chain Micropayments" ($0.01)
 └── css/
     └── style.css       # Site styles
 ```
@@ -124,7 +125,7 @@ Each article page includes two script tags:
 **With Paperwall Extension and a wallet** (create the wallet first, then open or reload the article):
 - SDK emits payment signal detected by extension
 - Extension shows popup: "Pay $0.01 USDC to remove ads?"
-- User approves → payment settles on SKALE → ads removed
+- User approves → payment settles on-chain → ads removed
 - User declines → ads remain, no charge
 
 ## Testing with the Agent CLI
@@ -295,7 +296,7 @@ The demo accepts payments only on test networks, SKALE Testnet and Base Sepolia 
 | **Token Name** | Bridged USDC (SKALE Bridge) |
 | **Token Symbol** | USDC |
 | **Decimals** | 6 |
-| **Gas Fees** | Ultra-low (SKALE has ultra-low fees) |
+| **Gas Fees** | Paid by the facilitator |
 | **Facilitator** | `https://gateway.kobaru.io` |
 | **Demo Publisher Wallet** | `0x742d35Cc6634C0532925a3b844Bc9e7595f0bEb7` |
 

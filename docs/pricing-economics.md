@@ -45,15 +45,14 @@ Traditional payment methods make micropayments impossible:
 
 A $0.01 payment would lose **97% to fees** on credit cards.
 
-**SKALE changes the economics:**
+**Low-fee networks change the economics:**
 
 | Network | Transaction Fee | Viable Minimum |
 |---------|-----------------|----------------|
 | Ethereum mainnet | $1-50 (gas) | Not viable |
-| Optimism/Arbitrum | $0.01-0.50 (gas) | ~$1 |
-| **SKALE** | **Ultra-low fees** | **$0.001+** |
+| **Networks Paperwall supports** | **A fraction of a cent** | **Under $0.01** |
 
-SKALE has ultra-low fees at the network level, making every transaction nearly free for both readers and publishers. This is what makes sub-cent payments economically viable.
+The facilitator pays this fee, so the reader pays exactly the listed price and the publisher receives all of it.
 
 ---
 
@@ -290,14 +289,13 @@ Future Phase 2 features will support:
 2. [Micropayments for News](https://pressgazette.co.uk/paywalls/micropayments-for-news/)
 3. [How Micropayment Can Save Publishers](https://medium.com/thoughts-on-journalism/how-micropayment-can-save-publishers-from-ad-blocking-893274804593)
 4. [Outlook Magazine](https://www.outlookindia.com/) - Early micropayment adopter in digital publishing
-5. [SKALE Network Economics](https://docs.skale.network/)
 
 ---
 
 ## Quick Takeaways
 
 1. **A paid view at $0.01** earns 2-10x what a display ad pays for one view, but only a share of views is paid, so treat micropayments as income on top of ads
-2. **SKALE's ultra-low fees** make micropayments economically viable
+2. **Low-fee networks** make micropayments economically viable
 3. **Start low** ($0.01) to build reader trust, scale up based on content value
 4. **Micropayments complement subscriptions** - they're for casual readers, not loyalists
 5. **10-25% adoption** is projected after extension reaches critical mass, but depends on distribution and onboarding friction

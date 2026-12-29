@@ -276,8 +276,9 @@ Follow the [extension loading instructions](#loading-the-extension-for-developme
 The extension only runs on `https://` pages and never on `localhost`, so start the demo server on a local HTTPS domain as described in the [demo README](../demo/README.md#4-use-a-local-https-domain-to-test-the-browser-extension). Then visit `https://demo.paperwall.test:8080` in Chrome. You'll see "The Daily Paper" homepage with the paywalled articles:
 
 - **Article 1**: "The Rise of Micropayments" ($0.01 USDC)
-- **Article 2**: "Zero-Gas Transactions" ($0.01 USDC)
+- **Article 2**: "The Thirty-Cent Problem" ($0.01 USDC)
 - **Article 3**: "The Ad-Free Web" ($0.01 USDC)
+- **Article 4**: "Multi-Chain Micropayments" ($0.01 USDC)
 
 **4. Test the payment flow:**
 
@@ -777,12 +778,9 @@ Paperwall.init({
 
 **Agent CLI:** `paperwall wallet balance` lists balances on all four networks. `paperwall fetch <url>` auto-selects a network from the publisher's signal. Use `--network eip155:8453` to force a specific network.
 
-### Why SKALE network?
+### Why these networks?
 
-SKALE has ultra-low fees at the network level, making transactions nearly free for the end user. This is critical for micropayments: a $0.01 payment is worthless if it costs $0.05 in gas. SKALE makes sub-cent transactions economically viable.
-
-- Testnet chain ID: `324705682` (CAIP-2: `eip155:324705682`)
-- Mainnet chain ID: `1187947933` (CAIP-2: `eip155:1187947933`)
+A $0.01 payment is worthless if it costs $0.05 in gas, so Paperwall needs networks where a transaction costs a fraction of a cent. SKALE and Base meet that, are EVM-compatible, and have USDC with EIP-3009. The protocol isn't tied to them.
 
 ### Why EIP-712 and transferWithAuthorization?
 

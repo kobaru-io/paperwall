@@ -337,7 +337,7 @@ Paperwall delivers content to the reader **immediately after signing**, before b
 
 #### 1. Latency Is the Enemy of Micropayments
 
-On-chain settlement on SKALE takes 1-5 seconds. For a $0.01 article payment, making the reader wait for blockchain confirmation is absurd — it's like waiting for ACH clearance before reading a newspaper. The perceived value of the content doesn't justify the wait.
+On-chain settlement takes 1-5 seconds. For a $0.01 article payment, making the reader wait for blockchain confirmation is absurd — it's like waiting for ACH clearance before reading a newspaper. The perceived value of the content doesn't justify the wait.
 
 **Traditional flow:** Sign → Settle (1-5s) → Deliver content
 **Optimistic flow:** Sign → Deliver content immediately → Settle in background
@@ -459,7 +459,7 @@ Paperwall supports four networks: SKALE Testnet (`eip155:324705682`), Base Sepol
 
 ### Why These Four Networks
 
-**SKALE** was the original choice: EVM-compatible, ultra-low fees, making $0.01 transactions viable. Adding **Base** (Coinbase's L2) gives readers an on-ramp they may already have funds on via Coinbase and Coinbase Wallet.
+Both SKALE and Base are EVM-compatible, have USDC with EIP-3009, and have fees low enough for $0.01 payments. SKALE was the first one supported. Base came next, and many readers already have funds there through Coinbase and Coinbase Wallet. Nothing in the protocol ties Paperwall to these two.
 
 Having testnet and mainnet variants of both chains means:
 - Developers test end-to-end with free funds on a realistic stack
@@ -470,7 +470,7 @@ Having testnet and mainnet variants of both chains means:
 The auto-selection priority is: SKALE Testnet → Base Sepolia → SKALE Mainnet → Base Mainnet.
 
 - **Testnets first:** during development and testing, testnet should be used preferentially to avoid accidentally spending real money. If a wallet has funds on both testnet and mainnet, testnet wins.
-- **SKALE before Base within each tier:** SKALE has lower per-transaction fees than Base. All else equal, the cheaper network is preferred.
+- **Fixed order within each tier:** When both networks have enough funds, SKALE is used before Base.
 - **Priority is a tiebreaker, not a veto:** if the reader has a sufficient balance only on Base Mainnet, that network is used — regardless of priority.
 
 ### Two-Tier Balance Cache

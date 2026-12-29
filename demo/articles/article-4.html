@@ -111,32 +111,29 @@
           <aside class="paperwall-ad paperwall-ad--inline" role="complementary" aria-label="Advertisement inline">
             <span class="paperwall-ad__label">Advertisement</span>
             <div class="paperwall-ad__content">
-              <strong>SKALE Network &mdash; Ultra-Low Gas Fees</strong>
-              Build with near-zero transaction costs. Deploy your dApp on SKALE today.
+              <strong>Northbeam Coffee &mdash; Roasted This Week</strong>
+              Small-batch beans at your door in two days. First bag half price.
             </div>
           </aside>
 
-          <h2>SKALE and Base: A Complementary Pair</h2>
+          <h2>Two Networks, One Price</h2>
 
           <p>
             This article itself is a live demonstration. It accepts payment on two testnet
             networks: <strong>SKALE Testnet</strong> (chain ID 324705682) and
-            <strong>Base Sepolia</strong> (chain ID 84532). These two chains represent
-            complementary approaches to scaling Ethereum.
+            <strong>Base Sepolia</strong> (chain ID 84532). The price is the same on both.
           </p>
 
           <p>
-            SKALE operates as a SKALE chain on Base with ultra-low gas fees &mdash; lower
-            than Base itself. Every transaction, whether it's a USDC transfer or a contract
-            interaction, costs a fraction of a cent. This makes it ideal for micropayments
-            where gas fees need to be as small as possible to preserve the payment's value.
+            The two are built differently, but they share what a micropayment needs: a transaction
+            costs a fraction of a cent, and USDC lets the reader sign a payment that someone else
+            submits. The reader needs no other token to pay network fees.
           </p>
 
           <p>
-            Base, Coinbase's Layer 2 built on the OP Stack, takes a different approach.
-            Gas fees are low (typically under $0.01) but not zero, and the network benefits
-            from Coinbase's massive distribution and liquidity. Many users already hold USDC
-            on Base because it's where they on-ramp from fiat.
+            What differs is where readers already have money. Someone who bought USDC on an exchange
+            may hold it on one network, and someone who came from another app may hold it on the
+            other. Accepting both means neither has to move funds first.
           </p>
 
           <h2>Kobaru: The Gateway That Makes It All Work</h2>
@@ -183,9 +180,8 @@
           </p>
 
           <p>
-            This matters for reach. A publisher who only accepts SKALE payments misses every
-            reader whose USDC sits on Base. A publisher who only accepts Base payments misses
-            readers who prefer ultra-low-fee transactions. By accepting both, the publisher
+            This matters for reach. A publisher who accepts a single network misses every
+            reader whose USDC sits on another one. By accepting several, the publisher
             maximizes the pool of readers who can pay without friction. And because Kobaru
             abstracts the multi-chain complexity, adding a new network is as simple as
             adding another entry to the <code>data-accepts</code> array.
@@ -202,10 +198,10 @@
           </p>
 
           <p>
-            Once balances are known, a priority-based selector picks the best option. SKALE
-            testnet has the highest priority (ultra-low fees make it the cheapest settlement),
-            followed by Base Sepolia. If the reader has sufficient balance on the
-            highest-priority chain, that's the one used. If not, the selector falls through
+            Once balances are known, a priority-based selector picks the best option. The
+            networks have a fixed order: here, SKALE Testnet and then Base Sepolia.
+            If the reader has sufficient balance on the highest-priority chain, that's the one
+            used. If not, the selector falls through
             to the next option.
           </p>
 
@@ -249,7 +245,7 @@
           <span class="paperwall-ad__label">Advertisement</span>
           <div class="paperwall-ad__content">
             <strong>MultiWallet</strong>
-            One wallet, every chain. Manage your assets across SKALE, Base, Ethereum, and more.
+            One wallet, every chain. Manage all your assets in one place.
           </div>
         </div>
       </aside>
@@ -265,7 +261,7 @@
         &copy; 2026 The Daily Paper. This is a demo site for
         <strong>Paperwall</strong> &mdash; micropayment-powered ad-free browsing.
       </p>
-      <a href="https://github.com/nicholasgriffintn/paperwall"
+      <a href="https://github.com/kobaru-io/paperwall"
          class="site-footer__badge"
          target="_blank"
          rel="noopener noreferrer">

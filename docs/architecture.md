@@ -21,7 +21,7 @@ This document gives you a complete understanding of how Paperwall works -- from 
 
 ## Overview
 
-Paperwall is a micropayment system that lets readers pay publishers as little as $0.01 USDC to access content. It uses the SKALE network for ultra-low-fee blockchain transactions and EIP-3009 (`TransferWithAuthorization`) so readers never pay gas directly.
+Paperwall is a micropayment system that lets readers pay publishers as little as $0.01 USDC to access content. It uses low-fee blockchain networks and EIP-3009 (`TransferWithAuthorization`) so readers never pay gas directly.
 
 The system has five components:
 
@@ -51,7 +51,7 @@ graph TB
     SDK -->|window.postMessage| CS
 
     Facilitator["Facilitator Service<br/>GET /supported<br/>POST /settle"]
-    Blockchain["SKALE Network<br/>Blockchain<br/>USDC transfers"]
+    Blockchain["Blockchain<br/>(SKALE, Base)<br/>USDC transfers"]
 
     SW <--> Facilitator
     Facilitator --> Blockchain
@@ -259,7 +259,7 @@ Delegates EIP-712 signing to the `@x402/evm` library (`ExactEvmScheme` via `x402
 - URL validation: HTTPS only, blocks private IPs (SSRF protection)
 
 **Balance** (`balance.ts`):
-- Queries USDC balance via raw `eth_call` to the SKALE RPC endpoint.
+- Queries USDC balance via raw `eth_call` to each network's RPC endpoint.
 - ABI-encodes `balanceOf(address)` manually (selector `0x70a08231` + padded address).
 - 30-second in-memory cache per address+network pair.
 
@@ -835,8 +835,10 @@ Response (x402 `SettleResponse`):
 
 | Network | CAIP-2 | Chain ID | RPC URL | USDC Contract |
 |---------|--------|----------|---------|---------------|
-| SKALE Testnet | `eip155:324705682` | 324705682 | `https://testnet.skalenodes.com/v1/lanky-ill-funny-testnet` | `0x2e08028E3C4c2356572E096d8EF835cD5C6030bD` |
-| SKALE Mainnet | `eip155:1187947933` | 1187947933 | `https://mainnet.skalenodes.com/v1/wan-red-ain` | `0x85889c8c714505E0c94b30fcfcF64fE3Ac8FCb20` |
+| SKALE Testnet | `eip155:324705682` | 324705682 | `https://base-sepolia-testnet.skalenodes.com/v1/jubilant-horrible-ancha` | `0x2e08028E3C4c2356572E096d8EF835cD5C6030bD` |
+| Base Sepolia | `eip155:84532` | 84532 | `https://sepolia.base.org` | `0x036CbD53842c5426634e7929541eC2318f3dCF7e` |
+| SKALE Mainnet | `eip155:1187947933` | 1187947933 | `https://skale-base.skalenodes.com/v1/base` | `0x85889c8c714505E0c94b30fcfcF64fE3Ac8FCb20` |
+| Base Mainnet | `eip155:8453` | 8453 | `https://mainnet.base.org` | `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913` |
 
 ---
 

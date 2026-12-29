@@ -2,7 +2,7 @@
 
 Paperwall lets you pay tiny amounts -- as low as one cent -- to read articles online. No subscriptions, no ads, no accounts. You load a few dollars into a digital wallet, and when you visit a paywalled page, Paperwall handles the payment for you. Think of it like tossing a coin into a jar at the newsstand.
 
-Publishers set prices (usually between $0.01 and $0.10 per article), and you choose whether to pay. The money goes directly to the publisher using cryptocurrency (USDC on the SKALE network), which keeps fees near zero -- almost the full amount reaches the publisher.
+Publishers set prices (usually between $0.01 and $0.10 per article), and you choose whether to pay. The money goes directly to the publisher using cryptocurrency (USDC, a digital dollar), and the full amount reaches the publisher.
 
 ---
 
@@ -36,11 +36,11 @@ Here is what happens behind the scenes when you pay for an article:
 
 3. **You sign a payment authorization.** Paperwall creates an EIP-712 typed-data message (a standard Ethereum signature format) that authorizes transferring the exact amount from your wallet to the publisher. This signature includes a random nonce and a 5-minute expiration to prevent replay attacks.
 
-4. **The payment settles on-chain.** A facilitator service takes your signed authorization and submits it to the SKALE blockchain. The USDC moves from your wallet to the publisher's wallet. This is a real blockchain transaction with a verifiable transaction hash.
+4. **The payment settles on-chain.** A facilitator service takes your signed authorization and submits it to the blockchain. The USDC moves from your wallet to the publisher's wallet. This is a real blockchain transaction with a verifiable transaction hash.
 
 5. **You get the content.** Paperwall receives the full article and displays it to you.
 
-The whole process takes a few seconds. On the SKALE network, transaction fees are ultra-low, so a one-cent payment actually delivers close to one cent to the publisher.
+The whole process takes a few seconds. The facilitator pays the network fee, so a one-cent payment delivers one cent to the publisher.
 
 ---
 
