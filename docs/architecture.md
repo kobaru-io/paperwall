@@ -116,7 +116,7 @@ The SDK is a zero-dependency library that publishers add to their pages with a s
 
 When the IIFE bundle loads via a `<script>` tag, the entry point (`iife.ts`, which re-exports `index.ts` and exposes `Paperwall.init()` on the global) checks for `document.currentScript` and calls `autoInit()`. This reads `data-*` attributes from the script element and kicks off the full initialization:
 
-1. **Parse config** -- `parseScriptTag()` reads `data-pay-to`, `data-price`, `data-network` or `data-accepts`, `data-facilitator-url`, `data-mode`, `data-asset`, `data-payment-url`, `data-site-key`, and `data-optimistic` from the script element. `parseConfig()` validates all fields: URL format, Ethereum address format (0x + 40 hex chars), CAIP-2 network format, and positive integer amounts.
+1. **Parse config** -- `parseScriptTag()` reads `data-pay-to`, `data-price`, `data-network` or `data-accepts`, `data-facilitator-url`, `data-mode`, `data-asset`, `data-payment-url`, `data-site-key`, and `data-optimistic` from the script element. `parseConfig()` validates all fields: URL format, Ethereum address format (0x + 40 hex chars), CAIP-2 network format, and positive integer amounts. In client mode, a site key makes the wallet address optional. A Kobaru secret API key in `data-site-key` is refused and no signal is emitted.
 2. **Emit signal** -- `emitSignal()` creates a `<meta name="x402-payment-required">` tag in `<head>` with a base64-encoded JSON payload. The meta tag also carries `data-facilitator-url`, `data-mode`, `data-site-key`, `data-optimistic` and `data-request-id` attributes.
 3. **Start messaging** -- `initMessaging()` posts a `PAPERWALL_PAYMENT_REQUIRED` message via `window.postMessage` and registers a listener for `PAPERWALL_PAYMENT_RESULT` responses.
 4. **Show badge** -- `showBadge()` inserts a fixed-position visual indicator in the bottom-right corner of the page.
@@ -148,9 +148,11 @@ The `x402-payment-required` meta tag content is a base64-encoded JSON payload:
 The meta tag also carries data attributes:
 - `data-facilitator-url` -- facilitator service URL
 - `data-mode` -- `"client"` or `"server"`
-- `data-site-key` -- optional authentication key
+- `data-site-key` -- optional public site key, sent to the facilitator as `Authorization: Bearer <key>`
 - `data-optimistic` -- `"true"` (default) or `"false"`, controls optimistic settlement
 - `data-request-id` -- ID the SDK listens for in `PAPERWALL_PAYMENT_RESULT` messages
+
+An offer has no `payTo` when the page only has a site key. The client then reads the wallet from the facilitator (see [Facilitator API](#facilitator-api)).
 
 ### Extension detection
 
@@ -329,8 +331,12 @@ sequenceDiagram
     Note over SDK,Fac: ... user opens popup,<br/>clicks "Approve" ...
 
     SW->>SW: SIGN_AND_PAY handler
+    opt an offer has no payTo
+        SW->>Fac: GET /supported with the site key
+        Fac->>SW: Publisher's wallet per network
+    end
     SW->>SW: 1. Pre-flight balance check
-    SW->>Fac: 2. GET /supported
+    SW->>Fac: 2. GET /supported<br/>(unless already read)
     SW->>SW: 3. x402Client.createPaymentPayload()<br/>(EIP-712 sign)
     SW->>Fac: 4. POST /verify
     SW->>Fac: 5. POST /settle
@@ -402,13 +408,13 @@ The payment engine (`payment-engine.ts`) is the core of the agent. It handles fo
 
 1. **HTTP 402** -- The initial fetch returns a 402 status. The engine uses the `@x402/fetch` library with `ExactEvmScheme` and budget-checking hooks (`onBeforePaymentCreation`). It intercepts the first fetch to avoid a redundant request and captures payment info via the `onAfterPaymentCreation` hook.
 
-2. **Client mode** (HTTP 200 + meta tag, `mode="client"`) -- The agent calls the facilitator directly: `GET /supported` to get EIP-712 domain info, signs via `x402Client.createPaymentPayload()`, then `POST /settle`. This replicates the extension's behavior in a headless environment.
+2. **Client mode** (HTTP 200 + meta tag, `mode="client"`) -- The agent calls the facilitator directly: `GET /supported` to get EIP-712 domain info, signs via `x402Client.createPaymentPayload()`, then `POST /settle`. When an offer has no `payTo`, `GET /supported` comes first, with the site key, because the wallets are needed before the balances are compared. This replicates the extension's behavior in a headless environment.
 
 3. **Server mode** (HTTP 200 + meta tag, `mode="server"`) -- The agent signs and POSTs the payload to the publisher's `paymentUrl`. The publisher's backend calls the facilitator for settlement and returns the gated content.
 
 4. **No payment** -- The page has no payment signal and returned HTTP 200. Content is returned as-is.
 
-The signal of modes 2 and 3 comes from the `<meta>` tag or, when the page only has the SDK, from its `<script>` tag or `Paperwall.init()` call (`meta-tag.ts`). `accepts` entries inherit the top-level price and `payTo`, as in the SDK.
+The signal of modes 2 and 3 comes from the `<meta>` tag or, when the page only has the SDK, from its `<script>` tag or `Paperwall.init()` call (`meta-tag.ts`). `accepts` entries inherit the top-level price and `payTo`, as in the SDK. In client mode with a site key, `payTo` may be missing.
 
 In all modes, the engine validates the USDC asset address against the expected address for the network, checks the budget before signing, and appends a history record after settlement.
 
@@ -558,8 +564,12 @@ sequenceDiagram
     Note over SW: ... user clicks "Approve Payment" ...
 
     SW->>SW: 8. SIGN_AND_PAY
+    opt an offer has no payTo
+        SW->>Fac: GET /supported with the site key
+        Fac->>SW: Publisher's wallet per network<br/>(offers without one are dropped)
+    end
     SW->>SW: 9. fetchBalance()<br/>(pre-flight check)
-    SW->>Fac: 10. GET /supported
+    SW->>Fac: 10. GET /supported<br/>(unless already read)
     Fac->>SW: 11. Return EIP-712<br/>domain info
     SW->>SW: 12. x402Client.createPaymentPayload()<br/>(EIP-712 via @x402/evm)
     SW->>Fac: 13. POST /settle
@@ -616,6 +626,7 @@ When `data-optimistic="false"`, the standard sequential flow is used (sign → s
 
 | Step | Failure | Result |
 |------|---------|--------|
+| Before 9 | No registered wallet on any network of the page, or site key refused | Error response, red `!` badge, nothing is signed |
 | 9 | Insufficient balance | Error response, red `!` badge |
 | 10 | Facilitator unreachable | Error response, red `!` badge |
 | 12 | Signing fails | Error response, red `!` badge |
@@ -638,6 +649,7 @@ When `data-optimistic="false"`, the standard sequential flow is used (sign → s
 | Facilitator URL SSRF | HTTPS-only + private IP blocklist (10.x, 172.x, 192.168.x, localhost, link-local, fe80, fc00, fd00) |
 | Brute-force password guessing | 5-attempt lockout with 5-minute cooldown |
 | Weak wallet password | Minimum 12 characters, 3-of-4 character categories required |
+| Secret API key pasted in a page | The SDK, the extension and the CLI refuse Kobaru's secret keys as a site key and never send them |
 | Replay attack on payment | Random 32-byte nonce per transaction, 300-second validity window |
 | Wallet file theft (agent) | File permissions 0o600, encryption keyed to machine/password/env var -- wallet is useless without the correct decryption context. Keychain backend delegates protection to the OS credential manager. |
 
@@ -769,6 +781,31 @@ Response:
   ]
 }
 ```
+
+With a public site key in `Authorization: Bearer <key>`, a facilitator can also return the publisher's wallet for each network in `extra.payTo`:
+
+```json
+{
+  "x402Version": 2,
+  "scheme": "exact",
+  "network": "eip155:324705682",
+  "extra": {
+    "asset": "0x2e08028E3C4c2356572E096d8EF835cD5C6030bD",
+    "name": "USD Coin",
+    "version": "2",
+    "payTo": "0x<publisher_address>"
+  }
+}
+```
+
+The client uses it in client mode, for the offers without a `payTo`:
+
+- It pays `extra.payTo` of the entry for the same network. A network without a wallet is never paid, and the wallet of another network is never used.
+- It reads the wallets again for each payment, so a change applies without editing the page.
+- When the page has a `payTo`, the client pays that one, and the facilitator refuses the payment if it isn't the wallet registered for the network.
+- The facilitator refuses a key that was replaced or paused.
+
+Any facilitator can implement this. Without a site key, nothing changes.
 
 **`POST /settle`**
 

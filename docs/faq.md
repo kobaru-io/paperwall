@@ -80,6 +80,22 @@ You can switch to another facilitator by changing `data-facilitator-url`. See th
 
 **Yes.** Paperwall is maintained by [Kobaru](https://www.kobaru.io), and we recommend its facilitator: it is the default and works without an account. But Paperwall is built on the open x402 standard, so any facilitator that meets the [requirements](publisher-guide.md#choosing-a-facilitator) works.
 
+### What is a site key?
+
+A public key that identifies your account with a facilitator. The script carries it in `data-site-key` instead of your wallet address, and the reader's client asks the facilitator which wallet to pay on each network. It is optional and works in client mode only: a script with just `data-pay-to` needs no account.
+
+Any facilitator can support site keys by returning the wallet in `extra.payTo` of `GET /supported`. See [Using a site key](publisher-guide.md#using-a-site-key).
+
+### Is it safe to publish my site key?
+
+**Yes.** It only lets a client find your wallets and pay them. It can't change your wallets or move your money. A secret API key is different: never put one in a page. The SDK refuses Kobaru's secret keys.
+
+### Do I need to edit my site to change my wallet?
+
+**Not with a site key.** Change the wallet in your facilitator account and leave the script as it is. If you replace the key itself, update the script on every page: the old key is refused at once.
+
+With `data-pay-to`, the wallet is in the script, so you need to edit it there.
+
 ### What if I reach my facilitator's monthly limit?
 
 It depends on your plan with the facilitator. It may refuse new payments until the limit resets, or charge you for the extra ones. When it refuses a payment, the reader isn't charged and you don't receive it.
