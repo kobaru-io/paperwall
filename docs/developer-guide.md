@@ -1063,4 +1063,5 @@ Look for issues labeled `good-first-issue` on GitHub. These are typically:
 - [Publisher guide](publisher-guide.md) -- How publishers integrate the SDK
 - [User guide](user-guide.md) -- End-user extension installation and usage
 - [Releasing the extension](releasing-extension.md) -- Build, store submission and one-time setup
+- [Releasing the npm packages](releasing-npm.md) -- SDK and agent, published from a tag
 - [CONTRIBUTING.md](../CONTRIBUTING.md) -- Contribution guidelines
