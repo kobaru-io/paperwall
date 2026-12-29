@@ -617,8 +617,6 @@ async function handle402Fallback(
 
     // Extract settlement info from PAYMENT-RESPONSE or X-PAYMENT-RESPONSE header
     let txHash = '';
-    let payerFromResponse = '';
-    let networkFromResponse = '';
     const paymentResponseHeader =
       retryResponse.headers.get('payment-response') ??
       retryResponse.headers.get('x-payment-response');
@@ -626,18 +624,14 @@ async function handle402Fallback(
       try {
         const decoded = decodePaymentResponseHeader(paymentResponseHeader);
         txHash = decoded.transaction ?? '';
-        payerFromResponse = decoded.payer ?? '';
-        networkFromResponse = decoded.network ?? '';
       } catch {
         // If decode fails, use captured info
       }
     }
 
-    // If we have captured payment info from hooks, build the payment result
+    // The network and payer come from what was signed: the site can report anything
     if (captured.payment) {
-      const finalPayer = payerFromResponse || captured.payment.payer;
       const finalTxHash = txHash || 'unknown';
-      const finalNetwork = networkFromResponse || captured.payment.network;
 
       // Append to history
       appendPayment({
@@ -645,7 +639,7 @@ async function handle402Fallback(
         url,
         amount: captured.payment.amount,
         asset: captured.payment.asset,
-        network: finalNetwork,
+        network: captured.payment.network,
         txHash: finalTxHash,
         mode: '402',
       });
@@ -664,10 +658,10 @@ async function handle402Fallback(
           amount: captured.payment.amount,
           amountFormatted: smallestToUsdc(captured.payment.amount),
           asset: captured.payment.asset,
-          network: finalNetwork,
+          network: captured.payment.network,
           txHash: finalTxHash,
           payTo: captured.payment.payTo,
-          payer: finalPayer,
+          payer: captured.payment.payer,
         },
       };
     }
