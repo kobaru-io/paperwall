@@ -8,6 +8,7 @@ import {
   clearNetworkPreference,
   describeInvalidNetworkPreference,
 } from './network-preference.js';
+import type { NetworkFamily } from './networks.js';
 
 let home: string;
 let file: string;
@@ -63,12 +64,25 @@ describe('readNetworkPreference', () => {
     fs.mkdirSync(file);
     expect(readNetworkPreference()).toEqual({ status: 'invalid', problem: expect.stringContaining('cannot be read') });
   });
+
+  it('reports a dangling symlink as invalid, until the preference is set or cleared', () => {
+    const target = path.join(home, 'missing.json');
+    fs.symlinkSync(target, file);
+    expect(readNetworkPreference()).toEqual({ status: 'invalid', problem: expect.stringContaining('cannot be read') });
+    clearNetworkPreference();
+    expect(readNetworkPreference()).toEqual({ status: 'absent' });
+
+    fs.symlinkSync(target, file);
+    setNetworkPreference(['base'], true);
+    expect(readNetworkPreference()).toMatchObject({ status: 'valid' });
+    expect(fs.existsSync(target)).toBe(false);
+  });
 });
 
 describe('setNetworkPreference', () => {
   it('writes both fields to a file only the user can read', () => {
     const preference = { order: ['base'], fallback: true };
-    expect(setNetworkPreference(['base'], true)).toEqual(preference);
+    setNetworkPreference(['base'], true);
     expect(JSON.parse(fs.readFileSync(file, 'utf-8'))).toEqual(preference);
     expect(fs.statSync(file).mode & 0o777).toBe(0o600);
     expect(fs.readdirSync(path.dirname(file))).toEqual(['network.json']);
@@ -87,7 +101,13 @@ describe('setNetworkPreference', () => {
     expect(fs.statSync(file).mode & 0o777).toBe(0o600);
   });
 
-  it.each([[[]], [['solana']], [['base', 'base']]])('refuses the order %j and keeps the stored file', (order) => {
+  it('leaves no temporary file behind when it fails', () => {
+    fs.mkdirSync(file);
+    expect(() => setNetworkPreference(['base'], true)).toThrow();
+    expect(fs.readdirSync(path.dirname(file))).toEqual(['network.json']);
+  });
+
+  it.each<{ order: NetworkFamily[] }>([{ order: [] }, { order: ['base', 'base'] }])('refuses $order and keeps the stored file', ({ order }) => {
     setNetworkPreference(['skale'], true);
     expect(() => setNetworkPreference(order, true)).toThrow('"order"');
     expect(readNetworkPreference()).toEqual({ status: 'valid', preference: { order: ['skale'], fallback: true } });

@@ -54,10 +54,9 @@ export function rankOffers(
 ): ResolvedPaymentOption[] {
   const order = orderNetworks(preference);
   return accepts
-    .filter((entry) => order.includes(entry.network))
     .flatMap((entry) => {
       const asset = getExpectedAsset(entry.network);
-      if (!asset) return []; // unknown network
+      if (!asset || !order.includes(entry.network)) return []; // unknown, or ruled out by the preference
       if (typeof entry.amount !== 'string' || !ATOMIC_AMOUNT.test(entry.amount)) return [];
       if (entry.asset !== undefined && typeof entry.asset !== 'string') return [];
       if (entry.asset && entry.asset.toLowerCase() !== asset.toLowerCase()) return []; // not USDC

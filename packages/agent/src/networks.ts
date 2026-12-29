@@ -3,6 +3,10 @@ export const NETWORK_FAMILIES = ['skale', 'base'] as const;
 
 export type NetworkFamily = (typeof NETWORK_FAMILIES)[number];
 
+export function isNetworkFamily(value: unknown): value is NetworkFamily {
+  return (NETWORK_FAMILIES as readonly unknown[]).includes(value);
+}
+
 export interface NetworkConfig {
   readonly name: string;
   readonly family: NetworkFamily;

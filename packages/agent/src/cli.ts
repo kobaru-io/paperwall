@@ -7,7 +7,7 @@ import type { BudgetConfig, BudgetLimitKey } from './budget.js';
 import { getRecent, getSpendingTotals } from './history.js';
 import { readJsonFile } from './storage.js';
 import { outputJson, outputError } from './output.js';
-import { getNetwork, getAllNetworks, isTestnet, resolveRequiredNetwork, NETWORK_FAMILIES } from './networks.js';
+import { getNetwork, getAllNetworks, isTestnet, resolveRequiredNetwork, isNetworkFamily, NETWORK_FAMILIES } from './networks.js';
 import { readNetworkPreference, setNetworkPreference, clearNetworkPreference, describeInvalidNetworkPreference } from './network-preference.js';
 import { orderNetworks } from './network-selector.js';
 import { fetchWithPayment, flushPendingSettlements } from './payment-engine.js';
@@ -53,7 +53,7 @@ function runNetworkCommand(failureCode: string, change?: () => void): void {
     required = resolveRequiredNetwork();
   } catch (error: unknown) {
     const reason = error instanceof Error ? error.message : String(error);
-    const message = `PAPERWALL_NETWORK blocks every payment (${reason}). `
+    const message = `PAPERWALL_NETWORK blocks every payment without --network (${reason}). `
       + `Unset it or use one of: ${[...getAllNetworks().keys()].join(', ')}`;
     outputError('unsupported_network', message, getExitCode('unsupported_network'));
     return;
@@ -492,7 +492,7 @@ export function buildProgram(): Command {
     .argument('<family>', `Network family (${NETWORK_FAMILIES.join(', ')})`)
     .option('--no-fallback', 'Never pay on another family')
     .action((family: string, options: { fallback: boolean }) => {
-      if (!(NETWORK_FAMILIES as readonly string[]).includes(family)) {
+      if (!isNetworkFamily(family)) {
         outputError('invalid_args', `Unknown network family "${family}": expected one of ${NETWORK_FAMILIES.join(', ')}`, 1);
         return;
       }

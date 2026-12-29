@@ -179,7 +179,7 @@ describe('formatDemoStep', () => {
     }, true);
 
     expect(output).toContain('DENIED');
-    expect(output).toContain('paperwall network prefer');
+    expect(output).toContain('paperwall network prefer <skale|base>');
     expect(output).toContain('paperwall network reset');
     expect(output).not.toContain('exceeded');
     expect(output).not.toContain('$');
@@ -190,6 +190,12 @@ describe('formatDemoStep', () => {
 
     expect(output).toContain('free');
     expect(output).toContain('AP2 Receipt');
+  });
+
+  it('takes the amount from the authorization when the server sends no decline context', () => {
+    const output = formatDemoStep({ ...DECLINED_RESULT, decline: undefined });
+    expect(output).toContain('requesting $0.50 USDC');
+    expect(output).toContain('DENIED (budget_exceeded)');
   });
 
   it('formats declined step with default error (no decline context)', () => {
