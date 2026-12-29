@@ -77,7 +77,7 @@ Every request through the A2A server produces an AP2 receipt that tracks the pay
 
 - **settled** -- Payment completed on-chain and content was delivered. The receipt includes transaction hash (`txHash`), network identifier (CAIP-2 format), payer and payee addresses, amount paid (both raw smallest-unit and human-readable), and block explorer verification URL.
 
-- **declined** -- A budget check failed, or a stored setting is invalid, before payment was attempted. The receipt includes decline reason (`budget_exceeded`, `max_price_exceeded`, `invalid_budget`, or `invalid_network_preference`), which limit was hit (`per_request`, `daily`, `total`, `max_price`, or the reason itself when the stored budget or [network preference](agent-cli-guide.md#network-commands) is invalid), the limit value that was exceeded, and the requested amount.
+- **declined** -- A budget check failed, or a stored setting is invalid, before payment was attempted. The receipt includes decline reason (`budget_exceeded`, `max_price_exceeded`, `invalid_budget`, or `invalid_network_preference`), which limit was hit (`per_request`, `daily`, `total`, `max_price`, or the reason itself when the stored budget or [network preference](agent-cli-guide.md#network-commands) is invalid), the limit value that was exceeded, and the requested amount. For `invalid_network_preference`, the limit value is always `0.00` and the requested amount is `null`.
 
 Receipts are stored as append-only JSONL at `~/.paperwall/receipts.jsonl`. Each line is a self-contained JSON object, making the file easy to parse, stream, and back up.
 
@@ -745,7 +745,7 @@ Environment-injected encryption stores the wallet file encrypted (at `~/.paperwa
 
 > **Security warning:** Never commit `PAPERWALL_PRIVATE_KEY` or `PAPERWALL_WALLET_KEY` to source control. Use Docker secrets, a secrets manager, or encrypted environment variables in production.
 
-Mount a volume at `/app/.paperwall` to persist receipts and budget configuration across container restarts. Without a volume, receipt history is lost when the container stops.
+Mount a volume at `/app/.paperwall` to persist receipts, budget configuration and the [network preference](agent-cli-guide.md#network-commands) across container restarts. Without a volume, they are lost when the container stops, and the network choice becomes automatic again: without persistent storage, set `PAPERWALL_NETWORK` to allow only one network.
 
 The default `CMD` in the Dockerfile is `serve`, so `paperwall serve` runs automatically. You can override it to run other commands (e.g., `paperwall budget status`).
 

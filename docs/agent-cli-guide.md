@@ -442,6 +442,8 @@ Payments in progress count towards the daily and lifetime limits. So does a paym
 
 By default, the agent chooses the network of each payment. You can say which network family to try first: `skale` or `base`. This is optional. The preference is stored at `~/.paperwall/network.json`.
 
+If `PAPERWALL_NETWORK` is not a supported network, `prefer`, `status` and `reset` fail with `unsupported_network` (exit code 2) and change nothing.
+
 ### Prefer a network
 
 ```bash

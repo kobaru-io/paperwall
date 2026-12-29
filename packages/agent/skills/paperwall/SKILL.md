@@ -130,7 +130,7 @@ Runs an AP2 lifecycle demo against a running A2A server. Shows authorization con
 |------|---------|--------|
 | 0 | Success | Process result |
 | 1 | Operational error | Check error message. `invalid_url`, `invalid_max_price`, `invalid_args`: fix the input, don't retry unchanged |
-| 2 | Payment declined | **Do NOT retry.** Skip URL or ask user to increase budget (`invalid_budget`, `invalid_network_preference`: ask user to fix it; `unsupported_network`: the site does not accept the user's network setting) |
+| 2 | Payment declined | **Do NOT retry.** Skip URL or ask user to increase budget (`invalid_budget`, `invalid_network_preference`: ask user to fix it; `unsupported_network`: the site does not accept the user's network setting, ask user whether to change it) |
 | 3 | No wallet | Run `wallet create` first |
 
 ## Output Format
@@ -172,7 +172,7 @@ Error example:
 | "No wallet configured" (exit 3) | Run `wallet create` |
 | "Budget exceeded" (exit 2) | Increase limits with `budget set` |
 | `invalid_budget` (exit 2) | Replace the malformed limit named in `invalidKeys` with `budget set`; if it is `budget.json`, repair or delete the file |
-| `invalid_network_preference` (exit 2) | Run `network prefer` or `network reset` |
+| `invalid_network_preference` (exit 2) | Ask the user to run `network prefer` or `network reset`. Never run them on your own |
 | "Insufficient balance" | Fund wallet with USDC on a network the publisher accepts. With `--no-fallback`, only the preferred family counts |
 
 See [cli-reference.md](references/cli-reference.md) for full command details,
