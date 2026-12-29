@@ -383,6 +383,9 @@ export async function getAddress(): Promise<string> {
   if (!wallet) {
     throw new Error('No wallet configured. Run: paperwall wallet create');
   }
+  if (typeof wallet.address !== 'string') {
+    throw new Error(`Invalid wallet file (~/.paperwall/${WALLET_FILENAME}): it has no address`);
+  }
   return wallet.address;
 }
 
@@ -455,13 +458,10 @@ export function getWalletEncryptionMode(): EncryptionModeName | undefined {
   return detector.detectMode({ encryptionMode: wallet.encryptionMode });
 }
 
-export async function getBalance(network?: string): Promise<BalanceInfo> {
+export async function getBalance(network: string): Promise<BalanceInfo> {
   // The address that signs: PAPERWALL_PRIVATE_KEY wins over the wallet file
   const address = await getAddress();
-  const networkId = network
-    ?? readJsonFile<WalletFile>(WALLET_FILENAME)?.networkId
-    ?? DEFAULT_NETWORK;
-  const networkConfig = getNetwork(networkId);
+  const networkConfig = getNetwork(network);
 
   // ABI-encode balanceOf(address): selector 0x70a08231 + address padded to 32 bytes
   const addressWithoutPrefix = address.toLowerCase().replace('0x', '');
@@ -505,7 +505,7 @@ export async function getBalance(network?: string): Promise<BalanceInfo> {
     balance: balance.toString(),
     balanceFormatted,
     asset: 'USDC',
-    network: networkId,
+    network,
   };
 }
 

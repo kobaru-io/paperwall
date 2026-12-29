@@ -396,7 +396,7 @@ sequenceDiagram
 
 ## Agent CLI
 
-**Package:** `packages/agent/` | **Key files:** `cli.ts`, `payment-engine.ts`, `wallet.ts`, `budget.ts`, `network-selector.ts`, `network-preference.ts`, `history.ts`, `storage.ts`, `crypto.ts`, `keychain.ts`, `key-cache.ts`
+**Package:** `packages/agent/` | **Key files:** `cli.ts`, `payment-engine.ts`, `wallet.ts`, `budget.ts`, `network-selector.ts`, `network-preference.ts`, `payment-networks.ts`, `balances.ts`, `history.ts`, `storage.ts`, `crypto.ts`, `keychain.ts`, `key-cache.ts`
 
 The Agent CLI replicates the extension's payment capabilities as a headless Node.js tool. It adds budget-based automated payment approval, file-based persistent storage, and support for all payment detection modes including HTTP 402.
 

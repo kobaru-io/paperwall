@@ -151,7 +151,8 @@ paperwall/
         networks.ts         # Network configs
         network-selector.ts # Order of the networks and choice for each payment
         network-preference.ts # Preferred network (network.json)
-        balances.ts         # Networks payments may use now, and the balance of each
+        payment-networks.ts # Networks payments may use now, and why they are refused
+        balances.ts         # Balances of several networks
         output.ts           # JSON stdout output helpers
         logger.ts           # stderr logging
         server/
@@ -692,7 +693,8 @@ This pattern is necessary for any module that holds singleton state. Without `vi
 - `crypto.test.ts` -- Encryption/decryption
 - `storage.test.ts` -- File storage
 - `balance.test.ts` -- Balance query of one network
-- `balances.test.ts` -- Balances of several networks, with some or all of them failing, and the networks payments may use
+- `balances.test.ts` -- Balances of several networks, with some or all of them failing
+- `payment-networks.test.ts` -- Networks payments may use, and when payments are refused
 - `history.test.ts` -- JSONL history
 - `networks.test.ts` -- Network config
 - `network-preference.test.ts` -- Reading, writing and validating `network.json`

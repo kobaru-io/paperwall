@@ -462,13 +462,13 @@ The MCP server exposes 4 read-only resources. All return JSON.
 
 ### `paperwall://wallet/info`
 
-Wallet address and configured network.
+Wallet address, and the network recorded with the wallet. That network does not choose [where payments go](agent-cli-guide.md#how-the-network-is-chosen).
 
 ```json
 {
   "address": "0x742d35Cc6634C0532925a3b844Bc9e7595f2bD28",
   "network": "eip155:324705682",
-  "networkName": "SKALE Base Sepolia"
+  "networkName": "SKALE Testnet"
 }
 ```
 
@@ -494,9 +494,9 @@ Current USDC balance on each network that payments can use. Queries the blockcha
 - **Order:** the one [payments use](agent-cli-guide.md#how-the-network-is-chosen). A payment goes to the first network that the site accepts and that has enough balance.
 - **Networks left out:** with `PAPERWALL_NETWORK` or `mcp --network`, the list has only that network. With `paperwall network prefer --no-fallback`, it has only the preferred family.
 - **`error` instead of `balance`:** the network did not answer. Its balance is unknown, not zero.
-- **`warning`:** present when every payment is refused because `network.json` is invalid or `PAPERWALL_NETWORK` is not supported. It says how to fix it. The list then has every supported network.
+- **`warning`:** present when every payment is refused because `network.json` is invalid. It says how to fix it. The list then has every supported network.
 
-Returns `{"error": "rpc_error", "message": "..."}` if no network answered, `{"error": "no_wallet", "message": "..."}` if no wallet.
+Returns `{"error": "rpc_error", "message": "..."}` if no network answered (with the same `warning` when payments are refused), `{"error": "no_wallet", "message": "..."}` if no wallet.
 
 ### `paperwall://budget/status`
 
@@ -642,6 +642,7 @@ For clients with existing config files, the wizard merges the Paperwall entry in
 |---------|-------|----------|
 | MCP server not starting | No wallet configured | Run `paperwall wallet create` |
 | MCP server not starting | Wrong path in config | Verify the path in your MCP config points to the actual `dist/cli.js` file |
+| MCP server not starting | `PAPERWALL_NETWORK` or `mcp --network` is not a supported network | Use one of the [supported networks](agent-cli-guide.md#supported-networks), or remove the setting |
 | Tool not appearing in AI assistant | MCP config not loaded | Restart your MCP client after editing the config file |
 | `fetch_url` returns `no_wallet` | Wallet missing or env var not set | Run `paperwall wallet create` or set `PAPERWALL_PRIVATE_KEY` |
 | `fetch_url` returns `budget_exceeded` | Spending limit hit | Use `set_budget` tool or run `paperwall budget set` with higher limits |

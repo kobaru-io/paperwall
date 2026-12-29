@@ -160,7 +160,7 @@ paperwall wallet create [--network <caip2>] [--mode <mode>] [--keychain] [--forc
 Generates a fresh private key dedicated to micropayments. The key is encrypted with the selected mode and stored locally, or stored in the OS keychain.
 
 **Options:**
-- `--network <caip2>` -- Default blockchain network in CAIP-2 format (default: `eip155:324705682`, SKALE testnet)
+- `--network <caip2>` -- Network recorded with the wallet, in CAIP-2 format (default: `eip155:324705682`, SKALE Testnet). It does not choose [where payments go](#how-the-network-is-chosen)
 - `--mode <mode>` -- Encryption mode: `machine-bound` (default), `password`, or `env-injected`. Cannot be combined with `--keychain`.
 - `--keychain` -- Store the private key in the OS keychain instead of an encrypted file. Cannot be combined with `--mode`.
 - `--force` -- Overwrite an existing wallet (without this flag, the command refuses to overwrite)
@@ -206,7 +206,7 @@ Imports an existing private key and encrypts it with the selected mode, or store
 
 **Options:**
 - `--key <hex>` -- Private key as hex (with or without `0x` prefix, 64 hex characters). Required.
-- `--network <caip2>` -- Default blockchain network (default: `eip155:324705682`)
+- `--network <caip2>` -- Network recorded with the wallet (default: `eip155:324705682`). It does not choose [where payments go](#how-the-network-is-chosen)
 - `--mode <mode>` -- Encryption mode: `machine-bound` (default), `password`, or `env-injected`. Cannot be combined with `--keychain`.
 - `--keychain` -- Store the private key in the OS keychain. Cannot be combined with `--mode`.
 - `--force` -- Overwrite an existing wallet

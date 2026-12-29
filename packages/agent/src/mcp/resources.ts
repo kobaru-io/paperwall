@@ -1,6 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { getAddress } from '../wallet.js';
-import { getNetworkBalances, readPaymentNetworks } from '../balances.js';
+import { getNetworkBalances } from '../balances.js';
+import { readPaymentNetworks } from '../payment-networks.js';
 import { readStoredBudget, smallestToUsdc, usdcToSmallest, describeInvalidBudget } from '../budget.js';
 import { getTodayTotal, getLifetimeTotal, getRecent } from '../history.js';
 import { getNetwork } from '../networks.js';
@@ -25,7 +26,7 @@ function registerWalletInfo(server: McpServer): void {
     'wallet-info',
     'paperwall://wallet/info',
     {
-      description: 'Paperwall wallet address and configured network',
+      description: 'Paperwall wallet address, and the network recorded with it, which does not choose where payments go',
       mimeType: 'application/json',
     },
     async () => {
@@ -79,14 +80,17 @@ function registerWalletBalance(server: McpServer): void {
     'paperwall://wallet/balance',
     {
       description: 'Current USDC balance on each network that payments can use, in the order they are tried. '
-        + 'A network with "error" did not answer: its balance is unknown, not zero',
+        + 'A network with "error" did not answer: its balance is unknown, not zero. '
+        + '"warning" is present when every payment is refused, and says how to fix it',
       mimeType: 'application/json',
     },
     async () => {
+      let warning: string | undefined;
       try {
         // The address comes first, so that a missing wallet is not reported as a network failure
         const address = await getAddress();
         const { order, refusal } = readPaymentNetworks();
+        if (refusal) warning = `Every payment is refused now. ${refusal.message}`;
         const balances = await getNetworkBalances(order);
 
         return {
@@ -102,7 +106,7 @@ function registerWalletBalance(server: McpServer): void {
                 testnet,
                 ...(result.error ? { error: result.error } : { balance: result.balanceFormatted }),
               })),
-              warning: refusal?.message,
+              warning,
             }),
           }],
         };
@@ -119,6 +123,7 @@ function registerWalletBalance(server: McpServer): void {
               message: errorCode === 'no_wallet'
                 ? 'No wallet configured. Run: paperwall wallet create'
                 : `Failed to query balance: ${message}`,
+              warning,
             }),
           }],
         };

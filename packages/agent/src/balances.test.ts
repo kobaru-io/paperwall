@@ -1,8 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
-import { getNetworkBalances, readPaymentNetworks } from './balances.js';
+import { getNetworkBalances } from './balances.js';
 import { getNetwork } from './networks.js';
-import { setNetworkPreference } from './network-preference.js';
-import { usePaidSite, SKALE_TEST, BASE_TEST, SKALE_REAL, BASE_REAL } from './__tests__/helpers/paid-site.js';
+import { usePaidSite, SKALE_TEST, BASE_REAL } from './__tests__/helpers/paid-site.js';
 
 const site = usePaidSite();
 
@@ -36,42 +35,34 @@ describe('getNetworkBalances', () => {
     expect(unknown).toEqual({ network: BASE_REAL, name: 'Base Mainnet', testnet: false, error: 'unavailable' });
   });
 
-  it('fails when no network answered, with the reason of each one', async () => {
-    site.balances = {};
-    await expect(getNetworkBalances([SKALE_TEST, BASE_REAL]))
-      .rejects.toThrow(/SKALE Testnet: fetch failed; Base Mainnet: fetch failed/);
-  });
-});
-
-describe('readPaymentNetworks', () => {
-  const AUTOMATIC_ORDER = [SKALE_TEST, BASE_TEST, SKALE_REAL, BASE_REAL];
-
-  it('lists only the networks that payments may use', () => {
-    expect(readPaymentNetworks().order).toEqual(AUTOMATIC_ORDER);
-    setNetworkPreference(['base'], false);
-    expect(readPaymentNetworks().order).toEqual([BASE_TEST, BASE_REAL]);
-    vi.stubEnv('PAPERWALL_NETWORK', SKALE_REAL);
-    expect(readPaymentNetworks()).toMatchObject({ order: [SKALE_REAL], required: SKALE_REAL });
-  });
-
-  it('lists every network and says why payments are refused', () => {
-    site.writeNetworkPreference('{');
-    expect(readPaymentNetworks()).toMatchObject({
-      order: AUTOMATIC_ORDER,
-      refusal: { error: 'invalid_network_preference', message: expect.stringContaining('network.json') },
+  it('throws a fixed text when no network answered, and logs each reason in the order of the networks', async () => {
+    const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const first = String(input) === getNetwork(SKALE_TEST).rpcUrl;
+      if (first) await new Promise((resolve) => setTimeout(resolve, 20));
+      return Response.json({ jsonrpc: '2.0', id: 1, error: { message: first ? 'No wallet' : 'forged\nline\u001b[31m' } });
     });
-    vi.stubEnv('PAPERWALL_NETWORK', 'eip155:1');
-    expect(readPaymentNetworks()).toMatchObject({
-      order: AUTOMATIC_ORDER,
-      refusal: { error: 'unsupported_network', message: expect.stringContaining('eip155:1') },
-    });
+    const error: unknown = await getNetworkBalances([SKALE_TEST, BASE_REAL]).catch((reason: unknown) => reason);
+    const logged = stderr.mock.calls.flat().join('');
+    stderr.mockRestore();
+
+    expect(error).toEqual(new Error('No network answered'));
+    expect(logged).toBe(
+      '[paperwall] Balance unavailable on SKALE Testnet: RPC error: No wallet\n'
+      + '[paperwall] Balance unavailable on Base Mainnet: RPC error: forged line [31m\n',
+    );
   });
 
-  it('does not refuse payments on a required network because of an invalid preference', () => {
-    site.writeNetworkPreference('{');
-    vi.stubEnv('PAPERWALL_NETWORK', BASE_REAL);
-    const networks = readPaymentNetworks();
-    expect(networks.refusal).toBeUndefined();
-    expect(networks.warning).toContain('network.json');
+  it('asks every network at the same time', async () => {
+    let started = 0;
+    let release = (): void => {};
+    const allStarted = new Promise<void>((resolve) => { release = resolve; });
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      started += 1;
+      if (started === 2) release();
+      await allStarted;
+      return Response.json({ jsonrpc: '2.0', id: 1, result: '0x0' });
+    });
+    expect(await getNetworkBalances([SKALE_TEST, BASE_REAL])).toHaveLength(2);
   });
 });

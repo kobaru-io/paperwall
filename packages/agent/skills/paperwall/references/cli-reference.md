@@ -114,7 +114,7 @@ paperwall wallet import --key 0x<private-key-hex>
 | Flag | Required | Description |
 |------|----------|-------------|
 | `--key <hex>` | Yes | Private key as 0x-prefixed hex (64 hex chars) |
-| `--network <caip2>` | No | Network (default: `eip155:324705682`) |
+| `--network <caip2>` | No | Network recorded with the wallet (default: `eip155:324705682`). Does not choose where payments go |
 
 ### wallet balance
 

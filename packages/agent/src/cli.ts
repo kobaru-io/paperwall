@@ -9,8 +9,10 @@ import { readJsonFile } from './storage.js';
 import { outputJson, outputError } from './output.js';
 import { getNetwork, getAllNetworks, resolveRequiredNetwork, isNetworkFamily, NETWORK_FAMILIES } from './networks.js';
 import { readNetworkPreference, setNetworkPreference, clearNetworkPreference, describeInvalidNetworkPreference } from './network-preference.js';
-import { getNetworkBalances, readPaymentNetworks } from './balances.js';
-import type { NetworkBalance, PaymentNetworks } from './balances.js';
+import { getNetworkBalances } from './balances.js';
+import { readPaymentNetworks } from './payment-networks.js';
+import type { NetworkBalance } from './balances.js';
+import type { PaymentNetworks } from './payment-networks.js';
 import { fetchWithPayment, flushPendingSettlements } from './payment-engine.js';
 import { VERSION } from './version.js';
 
@@ -37,7 +39,8 @@ function handleError(
   walletCheck?: boolean,
 ): void {
   const message = error instanceof Error ? error.message : String(error);
-  if (walletCheck && message.includes('No wallet')) {
+  // Only at the start: the text of an RPC error can have these words too
+  if (walletCheck && message.startsWith('No wallet')) {
     outputError('no_wallet', message, 3);
   } else {
     outputError(defaultCode, message, exitCode);
@@ -129,7 +132,7 @@ export function buildProgram(): Command {
   wallet
     .command('create')
     .description('Generate a new encrypted wallet')
-    .option('-n, --network <caip2>', 'Default network (CAIP-2)', 'eip155:324705682')
+    .option('-n, --network <caip2>', 'Network recorded with the wallet (CAIP-2). Does not choose where payments go', 'eip155:324705682')
     .option('-f, --force', 'Overwrite existing wallet')
     .option('--keychain', 'Store private key in OS keychain')
     .action(async (options: { network: string; force?: boolean; keychain?: boolean }) => {
@@ -153,7 +156,7 @@ export function buildProgram(): Command {
     .command('import')
     .description('Import an existing private key')
     .requiredOption('-k, --key <hex>', 'Private key (0x-prefixed hex)')
-    .option('-n, --network <caip2>', 'Default network (CAIP-2)', 'eip155:324705682')
+    .option('-n, --network <caip2>', 'Network recorded with the wallet (CAIP-2). Does not choose where payments go', 'eip155:324705682')
     .option('-f, --force', 'Overwrite existing wallet')
     .option('--keychain', 'Store private key in OS keychain')
     .action(async (options: { key: string; network: string; force?: boolean; keychain?: boolean }) => {

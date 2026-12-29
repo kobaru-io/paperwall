@@ -140,7 +140,7 @@ describe('wallet-balance resource', () => {
 
   /** Answer with these balances. A network left out fails. */
   function mockBalances(balances: Readonly<Record<string, string>>): void {
-    vi.mocked(getBalance).mockImplementation(async (network = '') => {
+    vi.mocked(getBalance).mockImplementation(async (network) => {
       const balanceFormatted = balances[network];
       if (balanceFormatted === undefined) throw new Error('RPC error: connection timeout');
       return { address: '0xWallet', balance: '1', balanceFormatted, asset: 'USDC', network };
@@ -194,8 +194,8 @@ describe('wallet-balance resource', () => {
   });
 
   it.each([
-    ['an invalid preference', () => writePreference('not JSON'), /network\.json.*paperwall network reset/],
-    ['an unsupported PAPERWALL_NETWORK', () => vi.stubEnv('PAPERWALL_NETWORK', 'eip155:1'), /PAPERWALL_NETWORK blocks every payment/],
+    ['an invalid preference', () => writePreference('not JSON'), /^Every payment is refused now\. .*network\.json.*paperwall network reset/],
+    ['an unsupported PAPERWALL_NETWORK', () => vi.stubEnv('PAPERWALL_NETWORK', 'eip155:1'), /^Every payment is refused now\. PAPERWALL_NETWORK/],
   ])('lists every network and warns when %s blocks payments', async (_label, block, warning) => {
     mockBalances(ALL_FUNDED);
     block();
@@ -211,15 +211,21 @@ describe('wallet-balance resource', () => {
     const result = await client.readResource({ uri: 'paperwall://wallet/balance' });
     const parsed = JSON.parse(result.contents[0]!.text as string);
     expect(parsed.error).toBe('no_wallet');
+    expect(getBalance).not.toHaveBeenCalled();
   });
 
-  it('returns rpc_error when no network answered', async () => {
-    vi.mocked(getBalance).mockRejectedValue(new Error('RPC error: connection timeout'));
+  it('returns rpc_error when no network answered, whatever the RPC says', async () => {
+    vi.mocked(getBalance).mockRejectedValue(new Error('RPC error: No wallet'));
+    const failure = { error: 'rpc_error', message: 'Failed to query balance: No network answered' };
+    expect(await readBalance()).toEqual(failure);
 
-    const result = await client.readResource({ uri: 'paperwall://wallet/balance' });
-    const parsed = JSON.parse(result.contents[0]!.text as string);
-    expect(parsed.error).toBe('rpc_error');
-    expect(parsed.message).toContain('Failed to query balance');
+    writePreference('not JSON');
+    expect(await readBalance()).toEqual({ ...failure, warning: expect.stringMatching(/^Every payment is refused now\./) });
+  });
+
+  it('explains the warning in its description', async () => {
+    const { resources } = await client.listResources();
+    expect(resources.find(({ name }) => name === 'wallet-balance')?.description).toContain('"warning"');
   });
 });
 

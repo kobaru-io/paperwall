@@ -283,13 +283,13 @@ describe('CLI', () => {
   });
 
   describe('wallet balance with networks that do not answer', () => {
-    /** Answer the lookups in the order of the registry: atomic units, or an error message. */
+    /** Answer the lookups in the order of the registry: atomic units, or the text of an RPC error. */
     async function runBalance(answers: ReadonlyArray<number | string>, ...args: string[]) {
       vi.stubEnv('PAPERWALL_PRIVATE_KEY', TEST_PRIVATE_KEY);
       const networks = [...getAllNetworks().values()];
       vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
         const answer = answers[networks.findIndex(({ rpcUrl }) => rpcUrl === String(input))];
-        if (typeof answer !== 'number') throw new TypeError(answer);
+        if (typeof answer !== 'number') return Response.json({ jsonrpc: '2.0', id: 1, error: { message: answer } });
         return Response.json({ jsonrpc: '2.0', id: 1, result: `0x${answer.toString(16)}` });
       });
       const { logs, exitCodes } = captureExit();
@@ -307,6 +307,11 @@ describe('CLI', () => {
       expect(logs.find((line) => line.includes('Base Mainnet'))).toMatch(/Base Mainnet +unavailable$/);
       expect(logs.find((line) => line.includes('Total'))).toMatch(/Total +\$1\.75 +\(incomplete: 2 networks unavailable\)$/);
       expect(exitCodes).toEqual([]);
+    });
+
+    it('counts a single network that did not answer', async () => {
+      const { logs } = await runBalance([1_500_000, 0, 250_000, 'down']);
+      expect(logs.find((line) => line.includes('Total'))).toMatch(/\(incomplete: 1 network unavailable\)$/);
     });
 
     it('does not call a total incomplete when every network answered', async () => {
@@ -335,10 +340,26 @@ describe('CLI', () => {
       expect(networks.map(({ networkId }) => networkId)).toEqual([...getAllNetworks().keys()]);
     });
 
-    it.each([[[]], [['--json']]])('fails when no network answered, with the options %j', async (args) => {
-      const { logs, exitCodes } = await runBalance(['down', 'down', 'down', 'down'], ...args);
-      expect(JSON.parse(logs.join('\n'))).toMatchObject({ ok: false, error: 'balance_error' });
+    it.each([
+      [[], 'No network answered'],
+      [['--json'], 'No network answered'],
+      [['--network', 'eip155:8453'], 'RPC error: No wallet'],
+    ])('does not blame the wallet for the answer of an RPC, with the options %j', async (args, message) => {
+      const { logs, exitCodes } = await runBalance(Array(4).fill('No wallet'), ...args);
+      expect(JSON.parse(logs.join('\n'))).toEqual({ ok: false, error: 'balance_error', message });
       expect(exitCodes).toEqual([1]);
+    });
+
+    it('asks no network without a wallet', async () => {
+      vi.stubEnv('PAPERWALL_PRIVATE_KEY', undefined);
+      const fetchSpy = vi.spyOn(globalThis, 'fetch');
+      const { logs, exitCodes } = captureExit();
+      await buildProgram().parseAsync(['node', 'test', 'wallet', 'balance']);
+      expect(JSON.parse(logs.join('\n'))).toEqual({
+        ok: false, error: 'no_wallet', message: 'No wallet configured. Run: paperwall wallet create',
+      });
+      expect(exitCodes).toEqual([3]);
+      expect(fetchSpy).not.toHaveBeenCalled();
     });
   });
 
