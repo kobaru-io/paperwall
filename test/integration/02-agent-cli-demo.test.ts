@@ -15,13 +15,14 @@ import { rm, mkdir, writeFile } from 'fs/promises';
 import { join } from 'path';
 import { tmpdir } from 'os';
 import { randomBytes } from 'crypto';
+import { startDemoServer } from './setup';
 
 const execAsync = promisify(exec);
 
 describe('Agent CLI ↔ Demo Website Integration', () => {
   let testDir: string;
   let agentCli: string;
-  let demoServerUrl: string;
+  let demo: Awaited<ReturnType<typeof startDemoServer>>;
   let createdAddress: string;
 
   beforeAll(async () => {
@@ -33,11 +34,11 @@ describe('Agent CLI ↔ Demo Website Integration', () => {
     const rootDir = join(process.cwd(), '../..');
     agentCli = join(rootDir, 'packages/agent/dist/cli.js');
 
-    // Note: In real tests, we'd start a demo server
-    demoServerUrl = 'http://localhost:8080';
+    demo = await startDemoServer();
   });
 
   afterAll(async () => {
+    await demo?.stop();
     await rm(testDir, { recursive: true, force: true });
   });
 
@@ -107,33 +108,19 @@ describe('Agent CLI ↔ Demo Website Integration', () => {
     expect(expectedFetchResponse.payment).toBeUndefined();
   });
 
-  it('detects payment requirement from meta tag', async () => {
-    // This would test fetching a paywalled article
-    // In a real scenario, we'd mock the facilitator or use a test network
-    const testUrl = `${demoServerUrl}/articles/paid-article.html`;
+  it('detects the payment requirement and refuses a price above --max-price', async () => {
+    // With --network the price is checked first, without reading balances from the network
+    const failure = await execAsync(
+      `HOME=${testDir} node ${agentCli} fetch ${demo.url}/articles/article-1.html --max-price 0.001 --network eip155:324705682`,
+      { encoding: 'utf-8' }
+    ).catch((error: unknown) => error as { code: number; stdout: string });
 
-    try {
-      const { stdout } = await execAsync(
-        `HOME=${testDir} node ${agentCli} fetch ${testUrl} --max-price 0.05`,
-        { encoding: 'utf-8' }
-      );
-
-      const result = JSON.parse(stdout);
-
-      if (result.ok && result.payment) {
-        // Payment was made
-        expect(result.payment.mode).toMatch(/^(client|server)$/);
-        expect(result.payment.amountFormatted).toBeDefined();
-        expect(result.content).toBeTruthy();
-      }
-    } catch (error: any) {
-      // Might fail if demo server not running or article doesn't exist
-      // That's ok for this test structure
-      if (error.code === 2) {
-        // Budget exceeded - expected behavior
-        expect(error.code).toBe(2);
-      }
-    }
+    expect(failure).toMatchObject({ code: 2 });
+    expect(JSON.parse(failure.stdout)).toMatchObject({
+      ok: false,
+      error: 'max_price_exceeded',
+      requestedAmount: '10000',
+    });
   });
 
   it('shows payment history', async () => {

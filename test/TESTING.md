@@ -428,7 +428,7 @@ npm test               # unit tests of every workspace, then the integration tes
 `npm test` runs each workspace's `test` script, and `test/integration` is one of the workspaces, so it includes the integration suite. Without extra setup, some integration tests do not exercise live services:
 
 - `05-end-to-end.test.ts` is skipped (`describe.skipIf(!hasE2ECredentials())`) unless `.env.test` at the repo root or the environment provides testnet credentials (see `.env.test.example`). Use a testnet-only key: `PAPERWALL_PRIVATE_KEY` is also the agent's real key variable, so a funded key exported in your shell would be used by test 05. With them, it starts a demo server and an A2A server and settles through the facilitator at `TEST_FACILITATOR_URL`.
-- `03-a2a-server.test.ts` checks for an A2A server on `localhost:4000`; if none is running, each test returns early and is reported as passing.
+- `03-a2a-server.test.ts` starts its own A2A and demo servers and makes no payment.
 - `04-extension-payment-flow.test.ts` mocks `fetch`, so it never contacts the facilitator.
 
 ## Coverage Goals
@@ -492,16 +492,7 @@ testTimeout: 60000, // 60 seconds
 
 ### Port conflicts
 
-Tests use:
-- 8080 (demo server)
-- 4000 (A2A server)
-
-Kill processes:
-
-```bash
-lsof -ti:8080 | xargs kill -9
-lsof -ti:4000 | xargs kill -9
-```
+The demo server takes the first free port from 8080 and the A2A server a free port chosen by the system, so servers you have running do not get in the way.
 
 ### Build errors
 
@@ -532,7 +523,7 @@ beforeEach(() => {
 - **E2E tests**: ~10-20 seconds (6 tests)
 - **Total**: ~1-2 minutes for full suite
 
-Integration test files run one at a time (`fileParallelism: false` in `test/integration/vitest.config.ts`). `05-end-to-end` starts servers on the first free port from 8080 (demo) and 4000 (A2A), while `02-agent-cli-demo` and `03-a2a-server` probe those fixed ports, so overlapping files could reach each other's servers. Vitest picks the file order itself (slowest and previously failed files first), not by the numeric prefix, so each file must set up its own state.
+Integration test files run one at a time (`fileParallelism: false` in `test/integration/vitest.config.ts`). The demo server takes the first free port from 8080, and two files looking for it together could pick the same one. Vitest picks the file order itself (slowest and previously failed files first), not by the numeric prefix, so each file must set up its own state.
 
 ## Resources
 
