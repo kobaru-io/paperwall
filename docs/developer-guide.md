@@ -755,7 +755,7 @@ Paperwall supports four networks. Publishers can accept payment on any or all of
 | SKALE Mainnet | `eip155:1187947933` | Mainnet |
 | Base Mainnet | `eip155:8453` | Mainnet |
 
-**Priority order (extension and agent auto-select):** SKALE Testnet → Base Sepolia → SKALE Mainnet → Base Mainnet. The payer's available balance on each network determines which is selected; priority breaks ties. In the extension, the reader's preferred network goes first among the testnets and among the mainnets, and may be the only one used.
+**Priority order (extension and agent auto-select):** SKALE Testnet → Base Sepolia → SKALE Mainnet → Base Mainnet. The payer's available balance on each network determines which is selected; priority breaks ties.
 
 **SDK: `data-accepts` attribute (multi-network)**
 
