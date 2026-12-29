@@ -305,7 +305,7 @@ The popup is a vanilla TypeScript application with no framework. It programmatic
 5. Otherwise, renders the dashboard.
 
 **Screens:**
-- **Data consent** -- shown before Setup when there is no wallet. Having a wallet means the reader agreed; without one, the service worker ignores pages.
+- **Data consent** -- shown before Setup when there is no wallet. Without a wallet, the service worker ignores pages.
 - **Setup** -- password input (12+ characters, 3-of-4 character categories), confirm, create wallet.
 - **Onboarding** -- first-run spending limits setup after wallet creation. Sets daily limit, monthly limit, and default per-site budget.
 - **Unlock** -- password input with brute-force counter display.

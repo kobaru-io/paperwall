@@ -14,7 +14,7 @@ Comes from `description` in `packages/extension/manifest.json` (132 characters a
 Swap ads for pocket change: pay a few cents, straight to your favorite creators. Paperwall is a wallet for websites that support Paperwall. You pay page by page in USDC, a digital dollar, without a subscription.
 
 PAY FOR CONTENT
-• When a page asks for payment, the Paperwall icon shows a $ badge. Open it to see the site, the price and the network.
+• Once you have a wallet, the Paperwall icon shows a $ badge when a page asks for payment. Open it to see the site, the price and the network.
 • Paperwall picks a network where you have enough balance.
 • Pay once, pay and auto-approve the site, or reject. You can also block a site so it never asks again.
 
@@ -38,7 +38,7 @@ HISTORY AND STATS
 • Open Paperwall in a full browser tab for more space.
 
 SECURITY AND PRIVACY
-• Paperwall asks for your permission before you create a wallet. It stores and sends nothing before that.
+• Paperwall asks for your permission before you create a wallet. It stores and sends none of your data before that.
 • Your private key is encrypted with your password and stays on your device. The wallet locks when you close the browser. After 5 wrong passwords you must wait 5 minutes to try again.
 • Payment history, which includes the address of the pages you paid for, is stored on your device.
 • To make a payment, Paperwall sends the page address, your wallet address and the signed payment to the payment service. The website receives your wallet address. Payments are public on the blockchain.
@@ -53,7 +53,7 @@ Open source, licensed under GPL-3.0: https://github.com/kobaru-io/paperwall
 
 ## Images
 
-In `assets/store/`, made from the real popup with example data. Upload the five screenshots (1280x800) in number order to both stores, and `promo-440x280.png` as the small promo tile in Chrome. Replace a screenshot when its screen changes.
+In `assets/store/`, made from the real popup with example data. Upload the five screenshots (1280x800) in number order to every store, and `promo-440x280.png` as the small promo tile in Chrome and Edge. Replace a screenshot when its screen changes.
 
 ## Permission reasons
 
@@ -74,4 +74,4 @@ Asked in the **Privacy practices** tab of the Chrome dashboard.
 | Edge | **Privacy** page, data usage | Same as Chrome |
 | Firefox | `data_collection_permissions` in the manifest | `browsingActivity` (address of the page paid for), `financialAndPaymentInfo` (wallet address and signed payment) |
 
-Keep both in step with the [privacy page](https://www.paperwall.app/privacy).
+Keep them in step with the [privacy page](https://www.paperwall.app/privacy).

@@ -1228,3 +1228,5 @@ button, input { font-family: inherit; }
   font-size: 13px;
 }
 .consent-details li { margin-bottom: 4px; }
+/* The text is taller than the popup, so keep the button in view */
+.consent-agree { position: sticky; bottom: 16px; box-shadow: 0 0 0 16px var(--color-bg); }

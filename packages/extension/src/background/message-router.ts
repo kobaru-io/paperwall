@@ -419,16 +419,11 @@ async function handlePageHasPaperwall(
     return { success: false, error: 'Payment signal is too large' };
   }
 
-  // The reader agrees to the use of their data before creating a wallet, so
-  // without one no page is remembered
-  const { wallet: walletData } = await chrome.storage.local.get('wallet');
-  if (!walletData) {
+  if (!(await setActivePage(tabId, state))) {
     return { success: false, error: 'No wallet' };
   }
 
   console.log(`[paperwall ${ts()}] Page detected:`, { origin, price, mode: state.mode, optimistic: state.optimistic });
-
-  await setActivePage(tabId, state);
 
   // ── Never charge the same page twice ────────────────────────────
   const payment = await getPagePayment(tabId, state);

@@ -1,13 +1,13 @@
 // ── Data Consent Screen ──────────────────────────────────────────
-// Shown before the reader creates the first wallet. Having a wallet means the
-// reader agreed: without one, the extension stores and sends nothing.
+// Shown before the reader creates the first wallet. Without a wallet, the
+// extension stores and sends none of the reader's data.
 
 const DETAILS: ReadonlyArray<readonly [heading: string, items: readonly string[]]> = [
   ['Kept on this device', [
-    'Your private key, encrypted with your password',
+    'Your private key, encrypted with your password. While the wallet is unlocked, the key is also in browser memory.',
     'Your payments, with the address of each page you paid for',
-    'Your limits, trusted sites, blocked sites and last known balances',
-    'While the browser is open, the address of open pages that ask for payment',
+    'Your limits, auto-pay spending, trusted sites, blocked sites and last known balances',
+    'Until you close the tab, the address of pages that asked for payment and your receipts',
   ]],
   ['Sent when you pay, or when auto-pay pays for you', [
     'To the payment service: the page address, your wallet address and the signed payment. Kobaru runs the service unless the site chooses another.',
@@ -56,7 +56,7 @@ export function renderConsent(container: HTMLElement, onAgree: () => void): void
 
   const agreeBtn = document.createElement('button');
   agreeBtn.type = 'button';
-  agreeBtn.className = 'btn btn-primary';
+  agreeBtn.className = 'btn btn-primary consent-agree';
   agreeBtn.textContent = 'I agree';
   agreeBtn.addEventListener('click', onAgree);
 

@@ -69,7 +69,7 @@ To make Paperwall easy to access:
 
 ## Step 2: Create your wallet
 
-The first time you click the Paperwall icon, it shows what the extension keeps on your device and what it sends. Nothing is stored or sent before you click **"I agree"**. Then you create your wallet.
+The first time you click the Paperwall icon, it shows what the extension keeps on your device and what it sends. None of your data is stored or sent before you click **"I agree"**. Then you create your wallet.
 
 ### Choose a strong password
 
@@ -300,6 +300,7 @@ Your wallet does not have enough USDC to cover the payment.
 ### The Paperwall icon doesn't show a purple $ on a website
 
 This means either:
+- You have not created a wallet yet, or the page was already open when you created it (reload the page)
 - The website does not use Paperwall
 - The page hasn't finished loading yet (wait a moment and check again)
 - The extension is disabled (go to `chrome://extensions` and make sure Paperwall is turned on)
