@@ -290,7 +290,7 @@ The demo accepts payments only on test networks, SKALE Testnet and Base Sepolia 
 | Parameter | Value |
 |-----------|-------|
 | **Chain ID (CAIP-2)** | `eip155:324705682` |
-| **Network Name** | SKALE Base Sepolia Testnet |
+| **Network Name** | SKALE Testnet |
 | **USDC Contract** | `0x2e08028E3C4c2356572E096d8EF835cD5C6030bD` |
 | **Token Name** | Bridged USDC (SKALE Bridge) |
 | **Token Symbol** | USDC |
@@ -306,14 +306,7 @@ The demo accepts payments only on test networks, SKALE Testnet and Base Sepolia 
 - `data-price="100000"` = $0.10 USDC (100,000 micro-USDC)
 - `data-price="1000000"` = $1.00 USDC (1,000,000 micro-USDC)
 
-The demo wallet is a sample address. To receive real payments on your own site, use your wallet address and a mainnet:
-
-```html
-<script src="..."
-  data-pay-to="YOUR_WALLET_ADDRESS"
-  data-network="eip155:8453"
-></script>
-```
+The demo wallet is a sample address. To receive real payments, set up your own site as in the [publisher guide](../docs/publisher-guide.md), with your wallet address and a mainnet.
 
 ## Integration Guide
 
