@@ -1,0 +1,128 @@
+# On an sdk@<version> or agent@<version> tag: build and test the package,
+# publish it to npm, then create the GitHub release.
+# Setup and release steps: docs/releasing-npm.md
+#
+# Gates, in order:
+# - the tag ruleset: only the maintainer can create `*@*` tags;
+# - the build job: the tagged commit must be on main, the tag must match the
+#   package version, and type check and tests must pass;
+# - the `npm` environment: accepts only these tags and waits for the
+#   maintainer's approval.
+#
+# No npm token is stored: npm trusts this workflow file and the `npm`
+# environment (trusted publishing). The publish job installs nothing, so no
+# dependency code runs where npm would accept a package.
+name: Release npm package
+
+on:
+  push:
+    tags: ['sdk@*', 'agent@*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-npm-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Tagged commit is on main
+        run: |
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::Tag '$GITHUB_REF_NAME' points to $GITHUB_SHA, which is not on main. Tag a commit from main."
+            exit 1
+          fi
+
+      - name: Tag matches the package version
+        run: |
+          package="packages/${GITHUB_REF_NAME%%@*}"
+          version="$(jq -r .version "$package/package.json")"
+          if [ "${GITHUB_REF_NAME#*@}" != "$version" ]; then
+            echo "::error::Tag '$GITHUB_REF_NAME' does not match version '$version' in $package/package.json."
+            exit 1
+          fi
+          echo "PACKAGE=$package" >> "$GITHUB_ENV"
+
+      # No npm cache: a release never reuses files written by another run.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Build
+        run: npm run build --workspace="$PACKAGE"
+
+      - name: Type check
+        run: npx --no-install tsc --noEmit --project "$PACKAGE/tsconfig.json"
+
+      - name: Unit tests
+        run: npm test --workspace="$PACKAGE"
+
+      - name: Package
+        run: |
+          mkdir release
+          npm pack --ignore-scripts --workspace="$PACKAGE" --pack-destination release
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package
+          path: release/
+          if-no-files-found: error
+
+  publish:
+    name: Publish to npm
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: npm
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package
+          path: release
+
+      - name: Publish
+        run: npm publish ./release/*.tgz --access public --ignore-scripts
+
+  github-release:
+    name: GitHub release
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        # Packages share these releases, so notes start at the previous release
+        # of the same package. The extension stays the "latest" one: it is what
+        # readers look for.
+        run: |
+          name="${GITHUB_REF_NAME%%@*}"
+          args=(--verify-tag --title "$name ${GITHUB_REF_NAME#*@}" --generate-notes --latest=false)
+          previous="$(gh release list --limit 200 --json tagName \
+            --jq "[.[].tagName | select(startswith(\"$name@\"))][0] // empty")"
+          [ -z "$previous" ] || args+=(--notes-start-tag "$previous")
+          gh release create "$GITHUB_REF_NAME" "${args[@]}"

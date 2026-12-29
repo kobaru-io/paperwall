@@ -3,6 +3,11 @@
   "version": "0.3.0",
   "description": "Paperwall publisher SDK - micropayment toolkit for the web",
   "license": "GPL-3.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kobaru-io/paperwall.git",
+    "directory": "packages/sdk"
+  },
   "type": "module",
   "exports": {
     ".": {
