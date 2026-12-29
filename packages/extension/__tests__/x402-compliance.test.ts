@@ -306,8 +306,7 @@ describe('x402 wire format compliance', () => {
       const response = await sendMessage({ type: 'SIGN_AND_PAY', tabId: 1 });
 
       expect(response.success).toBe(false);
-      expect(response.error).toContain('verification failed');
-      expect(response.error).toContain('test-reason');
+      expect(response.error).toBe('The payment could not be completed. You were not charged.');
       expect(vi.mocked(settle)).not.toHaveBeenCalled();
     });
   });
