@@ -120,7 +120,7 @@
     "q10": "Como adiciono o Paperwall ao meu site?",
     "a10": "Adicione uma única tag de script ao seu HTML. Leva menos de 60 segundos. Confira a seção 'Para Editores' acima para detalhes.",
     "q11": "Posso usar um facilitador que não seja a Kobaru?",
-    "a11": "Sim. O facilitador é o serviço que processa os pagamentos, e cada site escolhe o seu. A Kobaru é o padrão. Outro funciona se for compatível com x402 v2 e atender aos requisitos do Paperwall, o que nem todos fazem ainda. Nosso guia para editores no GitHub traz a lista. Cada facilitador pode ter seus próprios limites e taxas."
+    "a11": "Sim. O Paperwall é um projeto aberto, baseado no padrão x402, e funciona com qualquer facilitador que atenda aos requisitos, listados no nosso guia para editores no GitHub. O facilitador é o serviço que processa os pagamentos. A Kobaru mantém o Paperwall, e recomendamos o facilitador dela: já vem como padrão e funciona sem criar conta. Cada facilitador pode ter seus próprios limites e taxas."
   },
   "demo": {
     "title": "Experimente o Paperwall",

@@ -78,7 +78,7 @@ You can switch to another facilitator by changing `data-facilitator-url`. See th
 
 ### Can I use a facilitator other than Kobaru's?
 
-**Yes, if it meets Paperwall's requirements.** Not every x402 facilitator does. The [publisher guide](publisher-guide.md#choosing-a-facilitator) lists the requirements and how to check them.
+**Yes.** Paperwall is maintained by [Kobaru](https://www.kobaru.io), and we recommend its facilitator: it is the default and works without an account. But Paperwall is built on the open x402 standard, so any facilitator that meets the [requirements](publisher-guide.md#choosing-a-facilitator) works.
 
 ### What if I reach my facilitator's monthly limit?
 
@@ -321,7 +321,7 @@ See [Developer Guide](developer-guide.md) for full details.
 
 ### Can I self-host a facilitator?
 
-**Yes.** Set `data-facilitator-url` to its address. It must meet the [facilitator requirements](publisher-guide.md#choosing-a-facilitator). We don't provide a ready-made one yet.
+**Yes.** Set `data-facilitator-url` to its address. It must meet the [facilitator requirements](publisher-guide.md#choosing-a-facilitator). If you don't want to run one, we recommend Kobaru's, the default.
 
 ### Does Paperwall work with other x402 tools?
 

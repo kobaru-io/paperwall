@@ -143,7 +143,7 @@ Q: How do I add Paperwall to my website?
 A: Add a single script tag to your HTML. It takes less than 60 seconds.
 
 Q: Can I use a facilitator other than Kobaru?
-A: Yes. The facilitator is the service that processes the payments, and each site chooses its own. Kobaru is the default. Another one works if it supports x402 v2 and meets Paperwall's requirements, which not all of them do yet. Our publisher guide on GitHub lists them. Each facilitator may have its own limits and fees. https://github.com/kobaru-io/paperwall/blob/main/docs/publisher-guide.md#choosing-a-facilitator
+A: Yes. Paperwall is an open project built on the x402 standard, so it works with any facilitator that meets its requirements, listed in our publisher guide on GitHub. The facilitator is the service that processes the payments. Kobaru maintains Paperwall, and we recommend its facilitator: it's the default and works without an account. Each facilitator may have its own limits and fees. https://github.com/kobaru-io/paperwall/blob/main/docs/publisher-guide.md#choosing-a-facilitator
 
 ## Technical Overview
 - Protocol: x402 (HTTP native payments)

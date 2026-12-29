@@ -133,7 +133,9 @@ The reader's client (browser extension or agent) automatically picks the best ne
 
 The facilitator is the service that checks each payment and submits it to the blockchain. It never holds your money: USDC goes from the reader's wallet to yours.
 
-The examples in this guide use Kobaru's facilitator, `https://gateway.kobaru.io`, which works without an account. To use another one, or your own, change `data-facilitator-url`. The facilitator must:
+Paperwall is an open-source project maintained by [Kobaru](https://www.kobaru.io), and **we recommend Kobaru's facilitator**, `https://gateway.kobaru.io`. It works without an account, it is the one we test Paperwall with, and it is already set in every example of this guide.
+
+You aren't tied to it. Paperwall is built on the open x402 standard, so it works with any facilitator that meets the requirements below, including your own. To switch, change `data-facilitator-url` and make a test payment with the extension. The facilitator must:
 
 - Implement x402 v2, with the `exact` scheme on the networks you accept.
 - Have a public HTTPS address. The reader's client refuses private IP addresses.
@@ -152,8 +154,6 @@ The examples in this guide use Kobaru's facilitator, `https://gateway.kobaru.io`
   }
 }
 ```
-
-> **Not every x402 facilitator meets these requirements yet.** Before you switch, make a test payment with the extension.
 
 **Limits and fees.** Paperwall is free, but each facilitator may have monthly limits and charge for processing. For Kobaru, see [Plans and limits](https://docs.kobaru.io/concepts/plans-limits). When a facilitator refuses a payment, the reader isn't charged and you don't receive that payment. With `data-optimistic="true"`, an AI agent may already have received the content by then.
 
@@ -693,7 +693,7 @@ The reader's private key never leaves their device. Payments are signed locally 
 Payments cannot be processed while the facilitator is unavailable. The reader's funds remain in their wallet. No money is lost.
 
 **Can I use a facilitator other than Kobaru's?**
-Yes, if it meets the requirements in [Choosing a facilitator](#choosing-a-facilitator).
+Yes. We recommend the one from Kobaru, the company that maintains Paperwall, but any facilitator that meets the requirements in [Choosing a facilitator](#choosing-a-facilitator) works.
 
 **Can readers pay from a phone?**
 Paperwall supports Chrome, Firefox, and Edge browsers on desktop. Firefox Android is also supported. Full mobile support for other browsers is planned for the future.
