@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { beforeEach, describe, it, expect, vi } from 'vitest';
 import {
   BASE,
   REFUSED,
@@ -73,7 +73,7 @@ describe('site key refusals', () => {
 
     expect(await pay()).toMatchObject({
       success: false,
-      error: 'Insufficient balance: have 0.00, need 0.01',
+      error: 'Insufficient balance: have $0.00 USDC, need $0.01 USDC',
       needed: '0.01',
       networkBalances: { [SKALE]: { formatted: '0.00' } },
     });
@@ -142,7 +142,7 @@ describe('site key refusals', () => {
 
       expect(await pay()).toEqual({
         success: false,
-        error: 'Insufficient balance: have 0.00, need 0.01',
+        error: 'Insufficient balance: have $0.00 USDC, need $0.01 USDC',
         needed: '0.01',
         networkBalances: { [SKALE]: { network: SKALE, formatted: '0.00' } },
       });
@@ -154,7 +154,7 @@ describe('site key refusals', () => {
       await announce([offer(SKALE)]);
       answers['/verify'] = reports[0]![1];
 
-      expect(await pay()).toEqual({ success: false, error: 'Insufficient balance: need 0.01' });
+      expect(await pay()).toEqual({ success: false, error: 'Insufficient balance: need $0.01 USDC' });
     });
 
     it('explains it in the history after an optimistic unlock', async () => {
@@ -163,8 +163,36 @@ describe('site key refusals', () => {
       await pay();
 
       await vi.waitFor(async () => expect(await history()).toEqual([
-        expect.objectContaining({ status: 'failed', error: 'Insufficient balance: need 0.01' }),
+        expect.objectContaining({ status: 'failed', error: 'Insufficient balance: need $0.01 USDC' }),
       ]));
+    });
+  });
+
+  describe('insufficient funds after an earlier unknown payment', () => {
+    const warning = 'An earlier payment for this page may still go through.';
+
+    beforeEach(async () => {
+      answers['/settle'] = () => json({}, 500);
+      await announce([offer(SKALE)]);
+      await pay();
+      expect(await popup()).toMatchObject({ payment: 'unknown' });
+    });
+
+    it('keeps the warning when the local check finds them', async () => {
+      const before = toPage();
+      setBalances({});
+
+      expect((await pay()).error).toBe(`Insufficient balance: have $0.00 USDC, need $0.01 USDC. ${warning}`);
+      await flush();
+      expect(toPage()).toEqual(before);
+    });
+
+    it('keeps the warning when the facilitator reports them', async () => {
+      answers['/verify'] = () => json({ isValid: false, invalidReason: 'insufficient_funds' });
+
+      expect((await pay()).error).toBe(`Insufficient balance: need $0.01 USDC. ${warning}`);
+      await flush();
+      expect(toPage().at(-1)).toMatchObject({ error: `This payment could not be completed. ${warning}` });
     });
   });
 

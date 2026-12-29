@@ -661,7 +661,7 @@ async function handleSignAndPay(tabId: number, options: PayOptions): Promise<Mes
 
     if (viableNetworks.length === 0) {
       setBadgeError(tabId);
-      return insufficientBalance(balances, pageState.price);
+      return insufficientBalance(balances, pageState.price, await getPagePayment(tabId, pageState));
     }
 
     // 4. Try each viable network in priority order
@@ -694,7 +694,8 @@ async function handleSignAndPay(tabId: number, options: PayOptions): Promise<Mes
 
     // The cached balance was wrong, so read it again
     clearBalanceCache();
-    return insufficientBalance(await fetchBalances(wallet.address, withoutFunds), pageState.price);
+    const current = await fetchBalances(wallet.address, withoutFunds);
+    return insufficientBalance(current, pageState.price, await getPagePayment(tabId, pageState));
   } catch (err) {
     const errorMessage =
       err instanceof Error ? err.message : 'Unknown payment error';
@@ -740,8 +741,9 @@ async function reasonToRefuse(
 /** What the reader is told about any refusal. The reason goes to the console. */
 const PAYMENT_REFUSED_MESSAGE = 'The payment could not be completed. You were not charged.';
 
-const REFUSED_AFTER_UNKNOWN_MESSAGE =
-  'This payment could not be completed. An earlier payment for this page may still go through.';
+const EARLIER_PAYMENT_WARNING = 'An earlier payment for this page may still go through.';
+
+const REFUSED_AFTER_UNKNOWN_MESSAGE = `This payment could not be completed. ${EARLIER_PAYMENT_WARNING}`;
 
 /** An earlier payment without a clear outcome may still charge the reader. */
 function refusalMessage(earlier: PagePayment | null | undefined): string {
@@ -764,19 +766,24 @@ function isInsufficientFunds(reason: string): boolean {
 
 /**
  * Explains a balance that is too low. A facilitator may report one that the
- * networks do not confirm: the balances are then left out.
+ * networks do not confirm: the balances are then left out. The reader is also
+ * warned about an earlier payment without a clear outcome.
  */
 function insufficientBalance(
   balances: ReadonlyMap<string, { readonly raw: string; readonly formatted: string }>,
   price: string,
+  earlier?: PagePayment | null,
 ): MessageResponse & { readonly error: string } {
   const needed = formatUsdcFromString(price);
   const short = [...balances].filter(([, balance]) => BigInt(balance.raw) < BigInt(price));
   const have = short[0]?.[1].formatted;
-  if (have === undefined) return { success: false, error: `Insufficient balance: need ${needed}` };
+  const amounts = have === undefined ? `need $${needed} USDC` : `have $${have} USDC, need $${needed} USDC`;
+  const warning = earlier?.status === 'unknown' ? `. ${EARLIER_PAYMENT_WARNING}` : '';
+  const error = `Insufficient balance: ${amounts}${warning}`;
+  if (have === undefined) return { success: false, error };
   return {
     success: false,
-    error: `Insufficient balance: have ${have}, need ${needed}`,
+    error,
     networkBalances: Object.fromEntries(
       short.map(([network, { formatted }]) => [network, { network, formatted }]),
     ),

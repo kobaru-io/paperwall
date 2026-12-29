@@ -96,7 +96,7 @@ describe('site key wallets', () => {
       await announce([offer(SKALE), offer(BASE_MAINNET)]);
 
       expect(await popup()).toMatchObject({ network: BASE_MAINNET, canAfford: false });
-      expect((await pay()).error).toBe('Insufficient balance: have 0.00, need 0.01');
+      expect((await pay()).error).toBe('Insufficient balance: have $0.00 USDC, need $0.01 USDC');
     });
 
     it('cannot be paid when the site key has no wallets left', async () => {
@@ -186,7 +186,7 @@ describe('site key wallets', () => {
       answers['/supported'] = () => json({ kinds: [kind(SKALE), kind(BASE, { payTo: WALLET_B })] });
       await announce([offer(SKALE), offer(BASE)]);
 
-      expect(await pay()).toMatchObject({ success: false, error: 'Insufficient balance: have 0.00, need 0.01' });
+      expect(await pay()).toMatchObject({ success: false, error: 'Insufficient balance: have $0.00 USDC, need $0.01 USDC' });
       expect(signed()).toEqual([]);
     });
 
