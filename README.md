@@ -7,7 +7,7 @@
 
 </div>
 
-Paperwall is an open-source micropayment system that makes it easy for readers (humans and agents) to unlock content for just pennies. By using crypto (currently USDC on SKALE and Base), payments can be as low as $0.01. It works for everyone: publishers get a single script tag, readers get a quick browser extension, AI agents use a batteries-included CLI tool or A2A server. It's that simple.
+Paperwall is an open-source micropayment system that makes it easy for readers (humans and agents) to unlock content for just pennies. By using USDC, a digital dollar, on low-fee blockchain networks, payments can be as low as $0.01. It works for everyone: publishers get a single script tag, readers get a quick browser extension, AI agents use a batteries-included CLI tool or A2A server. It's that simple.
 
 > **Status:** v0.3.0. Paperwall supports SKALE Testnet and Base Sepolia for testing, and SKALE Mainnet and Base Mainnet for production. Start with testnet funds before going live.
 >
@@ -36,7 +36,7 @@ The existing alternatives have critical flaws:
 
 Three enablers now make micropayments viable:
 
-1. **SKALE and Base Networks** -- EVM-compatible chains with ultra-low fees, making $0.01 transactions economically viable
+1. **Low-fee blockchain networks** -- a transaction costs a fraction of a cent, making $0.01 payments economically viable
 2. **x402 protocol** -- standardized HTTP 402 Payment Required flow for web-native micropayments
 3. **Kobaru facilitator** -- the engine that handles verification and settlement, hiding all the blockchain complexity from users and publishers.
 
@@ -60,14 +60,14 @@ sequenceDiagram
     participant E as Extension
     participant R as Reader
     participant F as Facilitator
-    participant B as SKALE Blockchain
+    participant B as Blockchain
 
     P->>P: 1. Page loads SDK<br/>(single script tag)
     P->>E: 2. Extension detects<br/>payment signal
     R->>E: 3. Reader clicks "Pay"<br/>($0.01 USDC)
     E->>E: 4. Extension signs<br/>EIP-712 authorization
     E->>F: 5. Send signed authorization
-    F->>B: 6. Settle payment on-chain<br/>(zero gas fees)
+    F->>B: 6. Settle payment on-chain<br/>(facilitator pays the network fee)
     B-->>F: Transaction confirmed
     F-->>E: Payment success
     E-->>P: 7. Payment complete
@@ -76,7 +76,7 @@ sequenceDiagram
 
 **Key features:**
 
-- **Ultra-low fees** -- SKALE and Base networks have low transaction costs
+- **No network fees for readers** -- the facilitator pays them
 - **True micropayments** -- charge as little as $0.001 per article
 - **No account signup** -- readers just install the extension and set a password
 - **Auto-pay with budget controls** -- trust sites for automatic payments within daily, monthly, and per-site spending limits
@@ -276,7 +276,7 @@ paperwall/
 **We’re still in the early stages. Here’s what you need to know:**
 
 - **USDC only** -- no support for ETH or other tokens
-- **SKALE and Base only** -- other L2s are not yet supported
+- **Four networks so far** -- SKALE and Base, each with a testnet; others are not yet supported
 - **Use testnet first** -- SKALE Testnet and Base Sepolia are available for testing; SKALE Mainnet and Base Mainnet are available for production
 
 ---

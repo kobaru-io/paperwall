@@ -56,7 +56,7 @@ The MCP server runs as a subprocess of your AI assistant, communicating over std
 
 4. **Resources** -- The assistant can read wallet balance, budget status, and payment history at any time as live context, without requiring a tool call.
 
-All payments settle on the SKALE network with ultra-low fees. The full payment amount goes to the publisher.
+On pages with a Paperwall tag, the payment settles on a network that the publisher accepts and your wallet has funds on. For HTTP 402 responses, it settles on the first supported option the publisher lists. The facilitator pays the network fee, so the reader pays exactly the listed price and the publisher receives all of it.
 
 ---
 
@@ -113,7 +113,7 @@ This generates a fresh keypair. The CLI prompts you to choose how the private ke
 
 The key is stored at `~/.paperwall/wallet.json` (encrypted file modes) or in the OS credential store (keychain mode).
 
-Fund the wallet by sending USDC to its address on the SKALE network:
+Fund the wallet by sending USDC to its address on a [supported network](agent-cli-guide.md#supported-networks). The wallet balance resource shows only the wallet's configured network (by default, SKALE Testnet); `wallet balance` shows all of them:
 
 ```bash
 node packages/agent/dist/cli.js wallet address   # get your address
@@ -631,7 +631,7 @@ For clients with existing config files, the wizard merges the Paperwall entry in
 | `fetch_url` returns `budget_exceeded` | Spending limit hit | Use `set_budget` tool or run `paperwall budget set` with higher limits |
 | `fetch_url` returns `no_budget` | No budget set and no `maxPrice` | Either set a budget first or pass `maxPrice` in the tool call |
 | `fetch_url` returns `invalid_budget` | `budget.json` has a malformed limit (e.g. written by an older version), or cannot be parsed | Replace the limit named in `invalidKeys` with `set_budget` or `paperwall budget set`; if `invalidKeys` is `["budget.json"]`, repair or delete the file |
-| Balance resource shows error | RPC node unreachable | Check internet connection; SKALE RPC may be temporarily down |
+| Balance resource shows error | RPC node unreachable | Check internet connection; the network's RPC may be temporarily down |
 | Codex shows "invalid TOML" | Syntax error in `config.toml` | Check for mismatched quotes or brackets in `~/.codex/config.toml` |
 | OpenCode ignores the server | Wrong JSON structure | Ensure you use `"mcp"` key (not `"mcpServers"`) and `"command"` as array |
 | Gemini CLI ignores the server | Config not in right file | Ensure `~/.gemini/settings.json` has `"mcpServers"` key (not `"mcp"`) |

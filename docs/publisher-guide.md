@@ -18,7 +18,7 @@ Paperwall lets your readers pay tiny amounts of money (as little as one cent) to
 4. They see the price (for example, "$0.01 USDC") and click "Approve Payment"
 5. The payment happens instantly, and they can read your content
 
-Payments use USDC, a digital dollar (1 USDC = 1 US dollar) on supported blockchain networks including SKALE and Base. These networks have very low transaction fees, which means virtually every cent you charge goes to you. You can accept payments on one or more networks -- Paperwall handles the details.
+Payments use USDC, a digital dollar (1 USDC = 1 US dollar) on low-fee blockchain networks. The facilitator pays the network fee, so every cent you charge goes to you. You can accept payments on one or more networks -- Paperwall handles the details.
 
 ---
 
@@ -43,7 +43,7 @@ Paperwall supports four blockchain networks. Each network has its own USDC token
 | SKALE Mainnet | `eip155:1187947933` | `0x85889c8c714505E0c94b30fcfcF64fE3Ac8FCb20` | Production |
 | Base Mainnet | `eip155:8453` | `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913` | Production |
 
-**About SKALE on Base:** Paperwall uses [SKALE on Base](https://docs.skale.space/get-started/quick-start/skale-on-base), not SKALE Calypso or Europa. This is a dedicated SKALE chain bridged through Base, with very low gas fees that settle to Ethereum via Base.
+**About SKALE on Base:** Paperwall uses [SKALE on Base](https://docs.skale.space/get-started/quick-start/skale-on-base), not SKALE Calypso or Europa. This is a dedicated SKALE chain bridged through Base.
 
 **Testnet vs. mainnet:** Testnet networks use play money and are perfect for trying things out. Mainnet networks use real USDC. We recommend starting with a testnet (SKALE Testnet or Base Sepolia) to verify your setup before switching to mainnet.
 
@@ -126,7 +126,7 @@ The reader's client (browser extension or agent) automatically picks the best ne
 **Priority order:** SKALE Testnet → Base Sepolia → SKALE Mainnet → Base Mainnet.
 
 - **Testnets first:** During development and testing, testnets are preferred to avoid accidentally spending real money. If a reader has funds on both testnet and mainnet, testnet wins.
-- **SKALE before Base within each tier:** SKALE has lower per-transaction fees than Base. All else equal, the cheaper network is preferred.
+- **Fixed order within each tier:** When both networks have enough funds, SKALE is used before Base.
 - **Priority is a tiebreaker, not a veto:** If the reader only has enough funds on Base Mainnet, that network is used -- regardless of priority.
 
 ### Choosing a facilitator
@@ -678,7 +678,7 @@ The Paperwall extension provides the same user experience in all three tiers:
 ## Frequently asked questions
 
 **How much does Paperwall cost me as a publisher?**
-Nothing. Paperwall has no setup fees, no monthly fees, and no percentage cuts. The facilitator that processes your payments may have its own limits and fees (see [Choosing a facilitator](#choosing-a-facilitator)). All supported networks (SKALE and Base) have very low gas fees, so readers pay virtually exactly what you charge and you receive nearly that amount. Fees vary slightly by network but are minimal on all of them.
+Nothing. Paperwall has no setup fees, no monthly fees, and no percentage cuts. The facilitator that processes your payments may have its own limits and fees (see [Choosing a facilitator](#choosing-a-facilitator)). The facilitator also pays the network fee, so readers pay exactly what you charge and you receive all of it.
 
 **What if a reader doesn't have the extension?**
 They see your page normally, without any paywall. Paperwall is non-blocking by default -- the SDK emits a signal, but if no extension is listening, nothing happens. You can add custom logic (using the JavaScript API) to show a message or gate content for non-paying readers.

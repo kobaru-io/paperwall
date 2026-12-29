@@ -2,7 +2,7 @@
 
 Paperwall's A2A (Agent-to-Agent) server enables autonomous AI agents to discover and pay for paywalled web content using the [A2A protocol](https://a2a-protocol.org/). It wraps the existing `fetchWithPayment()` engine behind a standard A2A interface -- JSON-RPC 2.0 over HTTP, with structured [AP2 payment receipts](https://ap2-protocol.org/).
 
-The server follows an operator-funded wallet model: you (the operator) fund a wallet with USDC on SKALE, configure spending limits, and start the server. Other AI agents make requests against your wallet's budget.
+The server follows an operator-funded wallet model: you (the operator) fund a wallet with USDC, configure spending limits, and start the server. Other AI agents make requests against your wallet's budget.
 
 ---
 
@@ -14,7 +14,7 @@ The server follows an operator-funded wallet model: you (the operator) fund a wa
 - [Getting started (Local)](#getting-started-local)
   - [1. Install the CLI](#1-install-the-cli)
   - [2. Create a wallet](#2-create-a-wallet)
-  - [3. Fund the wallet with USDC on SKALE](#3-fund-the-wallet-with-usdc-on-skale)
+  - [3. Fund the wallet with USDC](#3-fund-the-wallet-with-usdc)
   - [4. Set spending limits](#4-set-spending-limits)
   - [5. Start the server](#5-start-the-server)
   - [6. (Optional) Set access keys](#6-optional-set-access-keys)
@@ -60,7 +60,7 @@ The [A2A protocol](https://a2a-protocol.org/) defines a standard way for AI agen
 
 4. **Response** -- The server returns the fetched content (or a decline reason) along with the structured receipt.
 
-All payments settle on the SKALE network, which has ultra-low fees. This makes sub-cent micropayments economically viable -- nearly the full payment amount goes to the publisher.
+On pages with a Paperwall tag, the payment settles on a network that the publisher accepts and your wallet has funds on. For HTTP 402 responses, it settles on the first supported option the publisher lists. The facilitator pays the network fee, so the reader pays exactly the listed price and the publisher receives all of it.
 
 ---
 
@@ -167,7 +167,7 @@ This generates an Ethereum keypair, encrypts the private key with machine-bound 
 
 **Note for Docker/K8s:** If you plan to containerize the server, see [Docker deployment](#docker-deployment) for how to use environment-injected encryption instead.
 
-### 3. Fund the wallet with USDC on SKALE
+### 3. Fund the wallet with USDC
 
 Get your wallet address:
 
@@ -175,7 +175,7 @@ Get your wallet address:
 paperwall wallet address
 ```
 
-Transfer USDC to this address on the SKALE network. SKALE has ultra-low fees, so the wallet does not need native tokens for gas.
+Transfer USDC to this address on any [supported network](agent-cli-guide.md#supported-networks). The wallet does not need native tokens for gas, because the facilitator pays the network fee.
 
 ### 4. Set spending limits
 

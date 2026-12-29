@@ -34,18 +34,16 @@ This document outlines development priorities for Paperwall, organized by timeli
 
 ✅ **Multi-Network Support**
 
-- SKALE Mainnet — gasless USDC transfers
-- Base (Coinbase L2) — alternative network option
+- SKALE and Base, each with a testnet
 - Multi-network publisher SDK (`data-accepts` array)
 - Automatic network selection based on reader funds
 
 ✅ **Payment Flow**
 
-- Gasless USDC transfers via SKALE
+- USDC transfers without gas for the reader
 - EIP-3009 TransferWithAuthorization
 - Real on-chain settlement
 - Sub-$0.01 viable payments
-- Ultra-low fees (SKALE network)
 - Optimistic (delayed) settlement for instant UX
 
 ✅ **Agent CLI + A2A Server**
@@ -259,7 +257,7 @@ Every feature ships with:
 
 This covers Paperwall itself: the protocol, SDK, extension, CLI and A2A server. The facilitator that processes payments is a separate service, chosen by the publisher, and may charge for processing.
 
-**Gasless for readers:**
+**No network fees for readers:**
 
 - Readers pay exactly the listed price
 - No gas surprises

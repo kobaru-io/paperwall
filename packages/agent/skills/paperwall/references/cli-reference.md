@@ -112,21 +112,26 @@ paperwall wallet import --key 0x<private-key-hex>
 
 ### wallet balance
 
-Check USDC balance on SKALE network.
+Check USDC balance on all supported networks. Add `--network <caip2>` to check only one.
 
 ```bash
-paperwall wallet balance
+paperwall wallet balance --json
 ```
 
-Response:
+Response, with one entry per network:
 ```json
 {
   "ok": true,
   "address": "0x1234...abcd",
-  "balance": "1500000",
-  "balanceFormatted": "1.50",
-  "asset": "USDC",
-  "network": "eip155:324705682"
+  "networks": [
+    {
+      "networkId": "eip155:8453",
+      "name": "Base Mainnet",
+      "balanceFormatted": "1.50",
+      "balance": "1500000",
+      "testnet": false
+    }
+  ]
 }
 ```
 
@@ -389,20 +394,16 @@ All data stored at `~/.paperwall/` with `0o600` permissions:
 
 ---
 
-## SKALE Network
+## Supported networks
 
-### Testnet (SKALE Base Sepolia)
+| Network | CAIP-2 ID | USDC contract |
+|---------|-----------|---------------|
+| SKALE Testnet (default) | `eip155:324705682` | `0x2e08028E3C4c2356572E096d8EF835cD5C6030bD` |
+| Base Sepolia | `eip155:84532` | `0x036CbD53842c5426634e7929541eC2318f3dCF7e` |
+| SKALE Mainnet | `eip155:1187947933` | `0x85889c8c714505E0c94b30fcfcF64fE3Ac8FCb20` |
+| Base Mainnet | `eip155:8453` | `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913` |
 
-- Chain ID: `eip155:324705682`
-- USDC Contract: `0x2e08028E3C4c2356572E096d8EF835cD5C6030bD`
-- Token: Bridged USDC (SKALE Bridge), 6 decimals
-- Gas: Ultra-low
-
-### Mainnet
-
-- Chain ID: `eip155:1187947933`
-- Gas: Ultra-low
-- Asset: USDC (6 decimals)
+USDC has 6 decimals on all of them. The facilitator pays the network fee.
 
 ---
 
@@ -496,10 +497,10 @@ async function fetchPaywalledContent(url: string, maxPrice: string) {
 |-------|-----------|----------|
 | "No wallet configured" | 3 | Run `wallet create` |
 | "Budget exceeded" | 2 | Increase limits with `budget set` or use higher `--max-price` |
-| "Insufficient balance" | 1 | Fund wallet with USDC on SKALE network |
+| "Insufficient balance" | 1 | Fund wallet with USDC on a network the publisher accepts |
 | "Failed to start server" | 1 | Check port availability, wallet exists, and env vars |
 | 401 on `/rpc` or `/receipts` | - | Add `Authorization: Bearer <key>` header matching `PAPERWALL_ACCESS_KEYS` |
-| Network errors | 1 | Check internet connection and SKALE RPC availability |
+| Network errors | 1 | Check internet connection and the network's RPC availability |
 
 ## Architecture
 
