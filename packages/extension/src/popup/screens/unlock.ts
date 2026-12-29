@@ -5,7 +5,7 @@ import { buildFieldGroup } from '../components/field-group.js';
 
 export function renderUnlock(
   container: HTMLElement,
-  onComplete: () => void,
+  onComplete: () => void | Promise<void>,
 ): void {
   container.innerHTML = '';
   // Inside a tab, the tab content already has padding
@@ -81,7 +81,7 @@ export function renderUnlock(
       });
 
       if (response.success) {
-        onComplete();
+        await onComplete();
       } else {
         showError(
           (response.error as string) || 'Failed to unlock wallet.',

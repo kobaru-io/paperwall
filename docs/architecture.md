@@ -251,10 +251,11 @@ Delegates EIP-712 signing to the `@x402/evm` library (`ExactEvmScheme` via `x402
 > **Note:** The main payment flow uses the x402 library via `payment-client.ts` to ensure wire-format compatibility with the facilitator.
 
 **Facilitator client** (`facilitator.ts`):
-- `getSupported(url, siteKey)` -- `GET /supported`, returns EIP-712 domain info
+- `getSupported(url, siteKey)` -- `GET /supported`, returns EIP-712 domain info. With a site key, also the publisher's wallet per network. When a page has only a site key, the popup calls it before any approval, to pick the network it shows
 - `settle(url, siteKey, payload, requirements)` -- `POST /settle`, submits signed authorization
 - `verify(url, siteKey, payload, requirements)` -- `POST /verify`, verifies a signature
-- All requests have a 30-second timeout
+- All requests have a 30-second timeout, except the popup's `getSupported` read, which has 5 seconds
+- Redirects are refused
 - URL validation: HTTPS only, blocks private IPs (SSRF protection)
 
 **Balance** (`balance.ts`):
@@ -297,13 +298,14 @@ Delegates EIP-712 signing to the `@x402/evm` library (`ExactEvmScheme` via `x402
 The popup is a vanilla TypeScript application with no framework. It programmatically creates DOM elements.
 
 **Routing** (`index.ts`):
-1. Sends `GET_WALLET_STATE` -- if no wallet exists, renders the setup screen.
+1. Sends `GET_WALLET_STATE` -- if no wallet exists, renders the data consent and then the setup screen.
 2. If a wallet exists but is locked, renders the unlock screen.
 3. If unlocked, queries the active tab for `GET_PAGE_STATE`.
 4. If a Paperwall page is detected, renders the payment prompt.
 5. Otherwise, renders the dashboard.
 
 **Screens:**
+- **Data consent** -- shown before Setup when there is no wallet. Without a wallet, the service worker ignores pages.
 - **Setup** -- password input (12+ characters, 3-of-4 character categories), confirm, create wallet.
 - **Onboarding** -- first-run spending limits setup after wallet creation. Sets daily limit, monthly limit, and default per-site budget.
 - **Unlock** -- password input with brute-force counter display.
@@ -326,7 +328,14 @@ sequenceDiagram
     CS->>SW: chrome.runtime.sendMessage<br/>PAGE_HAS_PAPERWALL
     SW->>SW: stores page state in session storage<br/>sets badge
 
-    Note over SDK,Fac: ... user opens popup,<br/>clicks "Approve" ...
+    Note over SDK,Fac: ... user opens popup ...
+
+    opt page has only a site key, wallet unlocked
+        SW->>Fac: Popup: GET /supported with the site key<br/>(5 s limit, before approval)
+        Fac->>SW: Publisher's wallet per network
+    end
+
+    Note over SDK,Fac: ... user clicks "Approve" ...
 
     SW->>SW: SIGN_AND_PAY handler
     SW->>SW: 1. Pre-flight balance check
@@ -553,6 +562,10 @@ sequenceDiagram
     Note over SW: ... user clicks Paperwall icon ...
 
     SW->>SW: 6. Popup: GET_PAGE_STATE<br/>→ detected = true
+    opt page has only a site key, wallet unlocked
+        SW->>Fac: Popup: GET /supported with the site key<br/>(5 s limit, before approval)
+        Fac->>SW: Publisher's wallet per network
+    end
     SW->>SW: 7. Render payment prompt<br/>(origin, price, network)
 
     Note over SW: ... user clicks "Approve Payment" ...

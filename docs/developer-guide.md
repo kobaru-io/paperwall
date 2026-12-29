@@ -58,7 +58,7 @@ graph LR
 
 **Service Worker** (background.js): The core of the extension. Manages the encrypted wallet, handles message routing, creates signed payment payloads via the x402 library (`@x402/evm`), communicates with the facilitator service, and tracks payment history.
 
-**Popup UI**: Renders screens based on wallet state -- setup (create wallet), onboarding (spending limits), unlock (enter password), or the main tabbed shell. The tabbed shell has five tabs: Home (dashboard with balance, address, recent history), History (full payment list with domain filter and date buckets), Budget (auto-pay limits, trusted sites, denylist), Stats (spending charts and top sites), and Settings (export/import key, create new wallet, payment history controls, about). A payment prompt (Pay & Auto-approve / Pay once / Reject / Block) takes priority over the tabs when a payment signal is detected. An "Open in Tab" button lets you expand the popup into a full browser tab.
+**Popup UI**: Renders screens based on wallet state -- data consent and setup (create wallet), onboarding (spending limits), unlock (enter password), or the main tabbed shell. The tabbed shell has five tabs: Home (dashboard with balance, address, recent history), History (full payment list with domain filter and date buckets), Budget (auto-pay limits, trusted sites, denylist), Stats (spending charts and top sites), and Settings (export/import key, create new wallet, payment history controls, about). A payment prompt (Pay & Auto-approve / Pay once / Reject / Block) takes priority over the tabs when a payment signal is detected. An "Open in Tab" button lets you expand the popup into a full browser tab.
 
 **Facilitator Service**: External service at `https://gateway.kobaru.io`. Provides EIP-712 domain info (`/supported`), verifies signatures (`/verify`), and submits on-chain transactions (`/settle`). Not part of this repo.
 
@@ -117,6 +117,7 @@ paperwall/
             tab-bar.ts      # Tab bar with Home/History/Stats/Budget/Settings + Open in Tab
             action-button.ts # Action button builder used by the Settings screens
           screens/
+            consent.ts      # Data consent, before the first wallet
             setup.ts        # Wallet creation screen
             onboarding.ts   # First-run spending limits setup
             unlock.ts       # Password entry screen
@@ -280,10 +281,10 @@ The extension only runs on `https://` pages and never on `localhost`, so start t
 
 **4. Test the payment flow:**
 
-- Click any article to view it
+- Open the extension, agree to the use of your data and create a wallet (first time), or unlock it with your password
+- Click any article to view it, or reload it if it was already open
 - The Paperwall extension detects the payment signal
 - Extension popup appears: "Pay $0.01 USDC to remove ads?"
-- Create wallet (first time) or unlock with password
 - Approve payment → ads are removed and thank-you banner appears
 - Decline payment → ads remain, no charge
 

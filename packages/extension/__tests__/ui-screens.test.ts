@@ -107,7 +107,7 @@ describe('Payment screen — network display', () => {
   it('shows per-network breakdown on insufficient balance', async () => {
     chromeMock.runtime.sendMessage.mockResolvedValueOnce({
       success: false,
-      error: 'Insufficient balance: have 0.01, need 0.05',
+      error: 'Insufficient balance: have $0.01 USDC, need $0.05 USDC',
       networkBalances: {
         'eip155:324705682': { network: 'eip155:324705682', formatted: '0.01' },
         'eip155:84532': { network: 'eip155:84532', formatted: '0.00' },

@@ -27,7 +27,11 @@ vi.mock('../src/background/facilitator.js', () => ({
   settle: vi.fn(),
   verify: vi.fn(),
 }));
-vi.mock('../src/background/balance.js', () => ({ fetchBalance: vi.fn(), fetchBalances: vi.fn() }));
+vi.mock('../src/background/balance.js', () => ({
+  fetchBalance: vi.fn(),
+  fetchBalances: vi.fn(),
+  clearBalanceCache: vi.fn(),
+}));
 vi.mock('../src/background/payment-client.js', () => ({
   initializePaymentClient: vi.fn(),
   createSignedPayload: vi.fn(async () => ({})),
@@ -139,6 +143,16 @@ describe('repeat payments', () => {
     expect(settle).toHaveBeenCalledTimes(1);
   });
 
+  it('does not keep a page open when the reader leaves while it is being announced', async () => {
+    await trust();
+
+    await Promise.all([announce(), send({ type: 'PAGE_LEFT', pageId: 'doc-1', url: URL_A })]);
+    await flush();
+
+    expect((await pageState())['detected']).toBe(false);
+    expect(settle).not.toHaveBeenCalled();
+  });
+
   it('asks for payment again on a new load of the page', async () => {
     await announce();
     await pay();
@@ -227,7 +241,7 @@ describe('repeat payments', () => {
     await flush();
 
     expect(sentToTab('PAYMENT_SETTLE_FAILED')).toEqual([
-      { type: 'PAYMENT_SETTLE_FAILED', success: false, error: 'Settlement rejected', pageId: 'doc-1', url: URL_A, requestId: 'sdk-1' },
+      { type: 'PAYMENT_SETTLE_FAILED', success: false, error: 'The payment could not be completed. You were not charged.', pageId: 'doc-1', url: URL_A, requestId: 'sdk-1' },
     ]);
   });
 
