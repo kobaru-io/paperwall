@@ -429,6 +429,8 @@ Then it checks limits in this order:
 
 If any check fails, the payment is declined with exit code 2. If no budget is configured and no `--max-price` flag is provided, the payment is also declined.
 
+Payments in progress count towards the daily and lifetime limits. So does a payment that was signed but not confirmed, because the site can still collect it.
+
 ---
 
 ## Fetch command
@@ -636,6 +638,7 @@ All data is stored in `~/.paperwall/` with restrictive file permissions:
 |------|-------------|--------|---------|
 | `wallet.json` | `0o600` | JSON | Wallet metadata (address, network, encryption mode, key storage). When `keyStorage` is `"file"`, also contains the encrypted private key. When `keyStorage` is `"keychain"`, the key lives in the OS credential store. |
 | `budget.json` | `0o600` | JSON | Budget limits (per-request, daily, total) |
+| `reservations/` | `0o700` | Empty files | Payments in progress, counted towards the budget |
 | `history.jsonl` | `0o600` | JSONL (append-only) | Payment history |
 | `receipts.jsonl` | `0o600` | JSONL (append-only) | A2A server receipts ([AP2](https://ap2-protocol.org/) lifecycle) |
 | `server.json` | `0o600` | JSON | Server config (port, host, network, access keys) |

@@ -392,6 +392,7 @@ All data stored at `~/.paperwall/` with `0o600` permissions:
 | `wallet.json` | Machine-bound encrypted wallet (PBKDF2 600k iterations + AES-256-GCM, keyed to hostname+uid) |
 | `history.jsonl` | Payment history (append-only) |
 | `budget.json` | Budget configuration and spend tracking |
+| `reservations/` | Payments in progress, counted towards the budget |
 | `receipts.jsonl` | AP2 receipt lifecycle (intent, settled, declined) |
 | `server.json` | Server configuration defaults |
 
