@@ -447,6 +447,8 @@ export function buildProgram(): Command {
           network: entry.network,
           txHash: entry.txHash,
           mode: entry.mode,
+          status: entry.status,
+          error: entry.error,
         }));
 
         outputJson({
@@ -560,8 +562,11 @@ export function buildProgram(): Command {
           const shutdown = () => {
             console.error('\n[paperwall] Shutting down...');
             httpServer.close(() => {
-              console.error('[paperwall] Server stopped.');
-              process.exit(0);
+              // A payment still being settled must reach the history
+              void flushPendingSettlements().then(() => {
+                console.error('[paperwall] Server stopped.');
+                process.exit(0);
+              });
             });
             setTimeout(() => process.exit(1), 30000).unref();
           };

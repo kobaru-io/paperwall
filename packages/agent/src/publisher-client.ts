@@ -7,6 +7,7 @@
  */
 
 import type { PaymentPayload } from './facilitator.js';
+import { PAYMENT_ANSWER_DEADLINE_MS } from './budget-reservation.js';
 import { assertAllowedUrl } from './url-validation.js';
 
 export interface PublisherPaymentResponse {
@@ -27,7 +28,7 @@ interface PublisherErrorResponse {
  * @param paymentUrl - The publisher's payment endpoint URL
  * @param paymentPayload - The signed payment payload (same format as /settle)
  * @returns Parsed success response with content and txHash
- * @throws Error if the request fails, HTTP status is not ok, or publisher returns error
+ * @throws Error if the request fails or does not end in time, HTTP status is not ok, or publisher returns error
  */
 export async function submitPayment(
   paymentUrl: string,
@@ -40,6 +41,8 @@ export async function submitPayment(
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({ paymentPayload }),
+    // Covers the body too
+    signal: AbortSignal.timeout(PAYMENT_ANSWER_DEADLINE_MS),
   });
 
   if (!response.ok) {

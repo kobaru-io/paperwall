@@ -415,7 +415,7 @@ The Agent CLI replicates the extension's payment capabilities as a headless Node
 
 The payment engine (`payment-engine.ts`) is the core of the agent. It handles four detection modes in priority order:
 
-1. **HTTP 402** -- The initial fetch returns a 402 status. The engine uses the `@x402/fetch` library with `ExactEvmScheme` and budget-checking hooks (`onBeforePaymentCreation`). It intercepts the first fetch to avoid a redundant request and captures payment info via the `onAfterPaymentCreation` hook.
+1. **HTTP 402** -- The initial fetch returns a 402 status. The engine checks the budget, then uses the `@x402/fetch` library with `ExactEvmScheme`. It intercepts the first fetch to avoid a redundant request and captures payment info via the `onAfterPaymentCreation` hook.
 
 2. **Client mode** (HTTP 200 + meta tag, `mode="client"`) -- The agent calls the facilitator directly: `GET /supported` to get EIP-712 domain info, signs via `x402Client.createPaymentPayload()`, then `POST /settle`. When an offer has no `payTo`, `GET /supported` comes first, with the publisher key, because the wallets are needed before the balances are compared. This replicates the extension's behavior in a headless environment.
 
@@ -425,7 +425,7 @@ The payment engine (`payment-engine.ts`) is the core of the agent. It handles fo
 
 The signal of modes 2 and 3 comes from the `<meta>` tag or, when the page only has the SDK, from its `<script>` tag or `Paperwall.init()` call (`meta-tag.ts`). `accepts` entries inherit the top-level price and `payTo`, as in the SDK. In client mode with a publisher key, `payTo` may be missing.
 
-In all modes, the engine validates the USDC asset address against the expected address for the network, checks the budget before signing, and appends a history record after settlement.
+In all modes, the engine validates the USDC asset address against the expected address for the network, reserves the amount in the budget before signing, and appends a history record after settlement. A signed payment without confirmation is recorded as `failed` and counts as spent.
 
 ### Budget system
 
@@ -433,8 +433,8 @@ The budget system (`budget.ts`) replaces the extension's manual user confirmatio
 
 Three configurable limits (all stored in `~/.paperwall/budget.json`):
 - **Per-request** -- Maximum amount for a single payment.
-- **Daily** -- Rolling 24-hour spending cap. Checked by summing `history.jsonl` entries from the current day.
-- **Lifetime** -- Total spending cap across all time.
+- **Daily** -- Rolling 24-hour spending cap. Checked by summing `history.jsonl` entries from the current day, plus payments in progress.
+- **Lifetime** -- Total spending cap across all time. Payments in progress count too.
 
 Budget checks are **hard gates**, not advisory. If any limit is exceeded, the payment is declined and the process exits with code 2. The `--max-price` CLI flag acts as an additional per-request cap that overrides the budget's per-request limit when more restrictive. All arithmetic uses `BigInt` to avoid floating-point precision issues.
 

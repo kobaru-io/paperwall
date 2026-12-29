@@ -228,6 +228,8 @@ function registerPaymentHistory(server: McpServer): void {
         network: entry.network,
         txHash: entry.txHash,
         mode: entry.mode,
+        status: entry.status,
+        error: entry.error,
       }));
 
       return {

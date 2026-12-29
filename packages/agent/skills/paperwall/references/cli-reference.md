@@ -252,6 +252,8 @@ Response:
 }
 ```
 
+Entries can also have `status` (`confirmed` or `failed`) and `error`. A `failed` entry has an empty `txHash`: the payment was signed but not confirmed. It counts as spent, because the site can still collect it.
+
 ---
 
 ## serve
@@ -392,6 +394,7 @@ All data stored at `~/.paperwall/` with `0o600` permissions:
 | `wallet.json` | Machine-bound encrypted wallet (PBKDF2 600k iterations + AES-256-GCM, keyed to hostname+uid) |
 | `history.jsonl` | Payment history (append-only) |
 | `budget.json` | Budget configuration and spend tracking |
+| `reservations/` | Payments in progress, counted towards the budget |
 | `receipts.jsonl` | AP2 receipt lifecycle (intent, settled, declined) |
 | `server.json` | Server configuration defaults |
 

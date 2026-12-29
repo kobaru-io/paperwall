@@ -13,6 +13,7 @@ import type {
   SupportedResponse as X402SupportedResponse,
 } from '@x402/core/types';
 import { getAddress } from 'viem';
+import { PAYMENT_ANSWER_DEADLINE_MS } from './budget-reservation.js';
 import { assertAllowedUrl } from './url-validation.js';
 
 export type {
@@ -84,6 +85,8 @@ export async function fetchSupported(
   const response = await fetch(url, {
     method: 'GET',
     headers,
+    // Covers the body too
+    signal: AbortSignal.timeout(PAYMENT_ANSWER_DEADLINE_MS),
   });
 
   if (!response.ok) {
@@ -174,7 +177,7 @@ export async function getSupported(
  * @param paymentRequirements - The payment requirements for settlement
  * @returns Settlement result with txHash
  * @throws PaymentNotAcceptedError if the facilitator refused and nothing was charged
- * @throws Error if settlement fails or server returns any other error
+ * @throws Error if settlement fails, does not end in time or server returns any other error
  */
 export async function settle(
   facilitatorUrl: string,
@@ -192,14 +195,19 @@ export async function settle(
     settleHeaders['Authorization'] = `Bearer ${publisherKey}`;
   }
 
+  // Covers the body too
+  const signal = AbortSignal.timeout(PAYMENT_ANSWER_DEADLINE_MS);
   const response = await fetch(url, {
     method: 'POST',
     headers: settleHeaders,
     body: JSON.stringify({ paymentPayload, paymentRequirements }),
+    signal,
   });
 
   if (!response.ok) {
     const body = await readBody(response);
+    // An unfinished answer is not a refusal
+    signal.throwIfAborted();
     // A failure that names a transaction, or says it is pending, was broadcast
     const broadcast = Boolean(body['transaction']) ||
       [body['errorReason'], body['error']].includes('settlement_pending');

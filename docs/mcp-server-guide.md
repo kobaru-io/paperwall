@@ -548,6 +548,8 @@ Last 20 payment transactions.
 
 The `mode` field indicates the payment flow: `client` (facilitator direct), `server` (publisher endpoint), or `402` (HTTP 402 flow).
 
+Entries can also have `status` (`confirmed` or `failed`) and `error`. A `failed` entry has an empty `txHash`: the payment was signed but not confirmed. It counts as spent, because the site can still collect it.
+
 ---
 
 ## Error codes
