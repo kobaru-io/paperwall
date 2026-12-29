@@ -564,6 +564,7 @@ All tool errors set `isError: true` on the MCP result and return a JSON payload 
 | `settle_failed` | The facilitator did not confirm the settlement; the payment may have gone through | No | Do not pay again before checking the wallet's balance or transactions |
 | `payment_not_accepted` | The facilitator refused the payment and reported that nothing was charged | Not automatically | Read the reason, supplied by the facilitator, in stderr; a later attempt only helps with a temporary refusal |
 | `no_viable_network` | No offered network can be used, or the publisher has no wallet there | No | Skip the URL |
+| `unsupported_network` | The site does not accept the network set with `--network` or `PAPERWALL_NETWORK` | No | Skip the URL, or change the network setting |
 | `network_error` | HTTP fetch or RPC failed | Maybe | Check connectivity |
 | `invalid_input` | Invalid `set_budget` parameters (missing, or not a valid amount; the message names the parameter) | No | Fix the input |
 | `invalid_url` | `fetch_url` URL is not an absolute `http://` or `https://` URL | No | Fix the input |
@@ -585,7 +586,7 @@ paperwall mcp [--network <caip2>]
 
 | Option | Description | Default |
 |--------|-------------|---------|
-| `-n, --network <caip2>` | Blockchain network in CAIP-2 format | Network from wallet (or `eip155:324705682`) |
+| `-n, --network <caip2>` | Pay only on this network (CAIP-2) | Automatic |
 
 The command validates that a wallet exists before starting. If no wallet is found, it exits with code 3.
 
@@ -594,7 +595,7 @@ The command validates that a wallet exists before starting. If no wallet is foun
 | Variable | Purpose |
 |----------|---------|
 | `PAPERWALL_PRIVATE_KEY` | Private key (bypasses wallet file, for CI/automation) |
-| `PAPERWALL_NETWORK` | Default network (overridden by `--network` flag) |
+| `PAPERWALL_NETWORK` | Pay only on this network (CAIP-2). Unset or empty: chosen automatically for each payment. `--network` wins |
 | `PAPERWALL_OPTIMISTIC` | `"false"` or `"0"` (case-insensitive) makes `fetch_url` wait for on-chain settlement before returning. Any other value, or unset, keeps optimistic settlement (default). |
 
 ---

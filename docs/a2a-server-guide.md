@@ -199,7 +199,7 @@ The server logs its status to stderr:
 [paperwall]   Discovery: http://localhost:4000/.well-known/agent-card.json
 [paperwall]   Receipts: http://localhost:4000/receipts
 [paperwall]   Wallet: 0x1234...abcd
-[paperwall]   Network: eip155:324705682
+[paperwall]   Network: automatic
 [paperwall]   Auth TTL: 300s
 [paperwall]   Access control: open
 ```
@@ -252,7 +252,7 @@ PAPERWALL_WALLET_KEY=base64-32bytes   # 32-byte encryption key for wallet (recom
 # Common variables
 PAPERWALL_ACCESS_KEYS=key1,key2       # Bearer tokens for auth (optional)
 PAPERWALL_AUTH_TTL=600                # Authorization TTL in seconds (default: 300)
-PAPERWALL_NETWORK=eip155:324705682    # Network (default: SKALE testnet)
+PAPERWALL_NETWORK=eip155:324705682    # Pay only on this network (default: automatic)
 PAPERWALL_OPTIMISTIC=false            # Wait for on-chain settlement before returning content (default: optimistic)
 ```
 
@@ -335,7 +335,7 @@ Config values are resolved with the following precedence (highest to lowest):
 |---------|----------|---------------------|-------------|---------|
 | Port | `--port` | `PAPERWALL_PORT` | `server.json` | `4000` |
 | Host | `--host` | `PAPERWALL_HOST` | `server.json` | `0.0.0.0` |
-| Network | `--network` | `PAPERWALL_NETWORK` | `server.json` | `eip155:324705682` |
+| Network | `--network` | `PAPERWALL_NETWORK` | `server.json` | automatic |
 | Auth TTL | `--auth-ttl` | `PAPERWALL_AUTH_TTL` | `server.json` | `300` (5 minutes) |
 | Access keys | -- | `PAPERWALL_ACCESS_KEYS` (comma-separated) | `server.json` | none (open access) |
 | Optimistic settlement | -- | `PAPERWALL_OPTIMISTIC` (`false` or `0`, case-insensitive, disables it; any other value keeps it on) | -- | enabled |
@@ -360,6 +360,8 @@ The config file is located at `~/.paperwall/server.json`. Example:
   "accessKeys": ["my-secret-key-1", "my-secret-key-2"]
 }
 ```
+
+Remove `network` to let the server choose for each payment.
 
 ---
 
