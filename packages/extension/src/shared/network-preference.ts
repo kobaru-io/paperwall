@@ -71,6 +71,10 @@ export function isSamePreference(value: unknown, current: NetworkPreference | un
     && result.preference.order.join() === current.order.join();
 }
 
+/** What the reader is told when the prompt no longer matches what would be paid. */
+export const PAGE_CHANGED_MESSAGE =
+  'This page changed. Open Paperwall again to see what you are paying for.';
+
 /** What the reader is told when the preference leaves nothing to pay with. */
 export function describeNetworkProblem(problem: NetworkProblem, preference?: NetworkPreference): string {
   if (problem === 'invalid_preference' || !preference) {

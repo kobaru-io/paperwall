@@ -233,14 +233,15 @@ A payment belongs to one document and URL. While it is `settling` or `paid`, the
 
 When the facilitator gives no clear answer (a timeout, a dropped connection, a 409 `settlement_pending`, a 5xx other than 503, or a service worker restart), the payment is `unknown`: it may still settle. The extension does not try another network, keeps the auto-pay budget deducted, never pays again by itself, and warns the reader before a manual retry.
 
-Only offers with the announced price can be paid, one per network. Offers on networks Paperwall does not know are ignored. The popup shows the network that would be charged and sends back the page, price and network the reader approved. The approved network is tried first. The other networks follow in priority order if its balance is too low or cannot be read, or if the facilitator does not support it. After a test network refuses a payment before the page unlocks, the next test network is tried. After a real one refuses, see **Second real network** below. The `SIGN_AND_PAY` response has the `network` the payment was signed for, and the popup names it. Auto-pay shows no network, so it always uses the priority order. A payment approved on a testnet never falls back to a mainnet. On a page that takes both, auto-pay only uses testnets and leaves real money to the popup. If the page changed in the meantime, the payment is refused. Results carry the `pageId` and URL, and the content script drops the ones that belong to another page.
+Only offers with the announced price can be paid, one per network. Offers on networks Paperwall does not know are ignored. The popup shows the network that would be charged and sends back the page, price and network the reader approved. An approval that showed a real network covers only that one: see **One approval, one real network** below. An approval that showed a testnet covers the testnets of the page and never a mainnet. The one shown is tried first, and the others follow in priority order if it can't pay or refuses the payment before the page unlocks. The `SIGN_AND_PAY` response has the `network` the payment was signed for, and the popup names it. Auto-pay shows no network, so it always uses the priority order. On a page that takes both, auto-pay only uses testnets and leaves real money to the popup. If the page changed in the meantime, the payment is refused. Results carry the `pageId` and URL, and the content script drops the ones that belong to another page.
 
-**Second real network.** One approval signs for one real network at most. A signed payment stays valid for some minutes (10 at most), even after a refusal, so when `/verify` or `/settle` refuses one, another real network needs a new approval. Networks skipped before signing don't count, and test networks can still be tried.
+**One approval, one real network.** A signed payment stays valid for some minutes (10 at most), even after a refusal. So when the approved real network can't be paid, for any reason, no other network is signed for under that approval.
 
-- If another real network can be paid, `SIGN_AND_PAY` returns `approvalNeeded: true`. The refused network is kept in `refusedNetworks` in the page state, and left out of the next prompts and payments of that page. The popup asks `GET_PAGE_STATE` again, which returns `refusedNetworks`, and shows the prompt for the next network.
-- If none is left, the reader gets the final refusal and the list is cleared, so that all of them can be tried again. A reload also starts clean.
-- In the optimistic flow, a refusal arrives after the page unlocked. The next network is shown when the popup is opened again.
-- Auto-pay signs for one real network per page at most. `autoPayStopped` is saved in the page state before the signature. If the payment is refused, the budget is refunded and the popup offers the next network.
+- If another real network can be paid, `SIGN_AND_PAY` returns `approvalNeeded: true` and the popup shows the prompt for it. Both choose with the same code: the preference, the wallets, the balances and what the facilitator supports. The new prompt takes no payment for 1 second, so that a double click doesn't approve it. If the page or its price changed, there is no new prompt.
+- Real networks that refused a signed payment are kept in `refusedNetworks` in the page state. A prompt leaves them out only while another real network can be paid. When none can, the list is cleared and all of them can be tried again. A reload also starts clean.
+- In the optimistic flow, a refusal arrives after the page unlocked. The prompt for the other network is shown when the popup is opened again.
+- Auto-pay skips the real networks that can't be used and signs for one per page at most. `autoPayStopped` is saved in the page state before the signature. If the payment is refused, the budget is refunded and the popup offers the other network. Auto-pay on testnets goes on.
+- After a payment was signed for a real network, no message says that the reader was not charged.
 
 **Preferred network.** `shared/network-preference.ts` reads and writes the reader's choice, and `network-selector.ts` applies it to the badge, the popup and every payment. It moves the preferred family (SKALE or Base) to the front of the test networks and of the real ones, so test networks still come first. With `fallback` off, networks of the other family are never used, even if that leaves only a real network on a page that also takes a test one. Auto-pay checks everything the page accepts, so it still doesn't use real money there. The preference is checked again before each signature and before settling: if it no longer allows the network, the payment stops.
 
@@ -266,7 +267,7 @@ Delegates EIP-712 signing to the `@x402/evm` library (`ExactEvmScheme` via `x402
 > **Note:** The main payment flow uses the x402 library via `payment-client.ts` to ensure wire-format compatibility with the facilitator.
 
 **Facilitator client** (`facilitator.ts`):
-- `getSupported(url, publisherKey)` -- `GET /supported`, returns EIP-712 domain info. With a publisher key, also the publisher's wallet per network. When a page has only a publisher key, the popup calls it before any approval, to pick the network it shows
+- `getSupported(url, publisherKey)` -- `GET /supported`, returns EIP-712 domain info. With a publisher key, also the publisher's wallet per network. When a page has only a publisher key, the popup calls it before any approval, to pick the network it shows. After an approval that can't be paid, it is also read to pick the next one
 - `settle(url, publisherKey, payload, requirements)` -- `POST /settle`, submits signed authorization
 - `verify(url, publisherKey, payload, requirements)` -- `POST /verify`, verifies a signature
 - All requests have a 30-second timeout, except the popup's `getSupported` read, which has 5 seconds
@@ -657,7 +658,7 @@ When `data-optimistic="false"`, the standard sequential flow is used (sign → s
 | 9 | Insufficient balance | Error response, red `!` badge |
 | 10 | Facilitator unreachable | Error response, red `!` badge |
 | 12 | Signing fails | Error response, red `!` badge |
-| After 12 | A real network refuses the signed payment and another one can be paid | `approvalNeeded: true`, red `!` badge, and the popup asks to approve the next network |
+| 9 to 13 | The approved real network can't be paid and another one can | `approvalNeeded: true`, and the popup asks to approve the other one. Red `!` badge if a signed payment was refused |
 | 13 | Settlement fails | Error response, red `!` badge, failed payment recorded |
 | Any | Concurrent payment for same tab | "Payment already in progress" error |
 

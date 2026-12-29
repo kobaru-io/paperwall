@@ -127,7 +127,7 @@ The reader's client (browser extension or agent) automatically picks the best ne
 
 In the extension, a reader can prefer SKALE or Base, and may use only that one. Accepting both reaches every reader.
 
-- **Testnets first:** During development and testing, testnets are preferred to avoid accidentally spending real money. If a reader has funds on both testnet and mainnet, testnet wins. In the extension, a payment approved in the popup tries the network shown there first.
+- **Testnets first:** During development and testing, testnets are preferred to avoid accidentally spending real money. If a reader has funds on both testnet and mainnet, testnet wins. In the extension, a payment approved in the popup uses the network shown there. If that is a real one and it can't be used, the reader is asked again before paying on another.
 - **Fixed order within each tier:** When both networks have enough funds, SKALE is used before Base.
 - **Priority is a tiebreaker, not a veto:** If the reader only has enough funds on Base Mainnet, that network is used -- regardless of priority.
 
@@ -165,7 +165,7 @@ Any facilitator can also support [publisher keys](#using-a-publisher-key). This 
 - Refuse a payment to a wallet that isn't the one registered for the network.
 - Refuse a key that was replaced or paused.
 
-**Limits and fees.** Paperwall is free, but each facilitator may have monthly limits and charge for processing. For Kobaru, see [Plans and limits](https://docs.kobaru.io/concepts/plans-limits). When a facilitator refuses a payment, the reader isn't charged and you don't receive that payment. With `data-optimistic="true"`, an AI agent may already have received the content by then.
+**Limits and fees.** Paperwall is free, but each facilitator may have monthly limits and charge for processing. For Kobaru, see [Plans and limits](https://docs.kobaru.io/concepts/plans-limits). When a facilitator refuses a payment, the reader normally isn't charged and you don't receive that payment. With `data-optimistic="true"`, an AI agent may already have received the content by then.
 
 ### Using a publisher key
 
@@ -386,7 +386,7 @@ When using `accepts`, the reader's client automatically selects the best network
 
 This callback fires immediately after the reader approves payment, before blockchain confirmation. Use it to unlock content instantly. The `onPaymentSuccess` callback will fire later when settlement confirms, or `onPaymentError` if settlement fails. If you don't provide `onOptimisticAccess`, the SDK falls back to waiting for `onPaymentSuccess`.
 
-**`onPaymentError` callback** receives an error object with:
+**`onPaymentError` callback** may be followed by `onPaymentSuccess`: after a refusal, the reader can pay again, for example on another network. Keep the page ready for it. The callback receives an error object with:
 
 | Field | Description |
 |-------|-------------|

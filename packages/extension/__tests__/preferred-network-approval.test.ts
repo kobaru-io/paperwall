@@ -97,16 +97,15 @@ describe('approval under a preferred network', () => {
     });
 
     it('stops at a network that was ruled out instead of trying the one after it', async () => {
-      setBalances({ [SKALE_MAINNET]: '1000000' });
+      setBalances(RICH);
       answers['/verify'] = () => json({ isValid: false });
       await prefer(BASE_FIRST);
       await announceOn(...NETWORKS);
       const shown = await popup();
-      setBalances(RICH);
-      changeDuring('/verify', () => prefer({ order: ['skale'], fallback: false }));
+      changeDuring('/verify', () => prefer(BASE_ONLY));
 
       expect(await approve(shown)).toEqual({ success: false, error: PAGE_CHANGED });
-      expect(signedOn()).toEqual([SKALE_MAINNET]);
+      expect(signedOn()).toEqual([BASE]);
     });
   });
 });

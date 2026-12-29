@@ -594,7 +594,7 @@ All packages use **Vitest**. Tests are co-located with source files (agent) or i
 - `signal.test.ts` -- Meta tag emission and removal
 - `badge.test.ts` -- Badge DOM insertion and removal
 
-**Extension tests** -- 998 tests across 49 files:
+**Extension tests** -- 1040 tests across 49 files:
 
 Background tests (`packages/extension/__tests__/`):
 - `message-router.test.ts` -- All message types, auth checks, error paths
@@ -610,7 +610,7 @@ Background tests (`packages/extension/__tests__/`):
 - `network-preference.test.ts` -- The stored preferred network: validation, writing, going back to automatic, and the messages for the reader
 - `preferred-network.test.ts` -- Paying with a preferred network: its messages, fallback on and off, a preference changed while the prompt is open, auto-pay, and an invalid stored value
 - `preferred-network-approval.test.ts` -- What an approval still allows when the preference changes, before or during the payment, or cannot be read
-- `second-network-approval.test.ts` -- A second real network needs a new approval: refusals at `/verify` and `/settle`, the prompt that follows, networks skipped before signing, test networks, auto-pay, insufficient balance, and starting over after a reload or when every network refused
+- `second-network-approval.test.ts` -- An approval covers only the real network shown: refusals and skipped networks, the prompt that follows, offering a refused network again, prompts still open, unknown outcomes, storage failures, auto-pay, and the texts
 - `repeat-payment.test.ts` -- Never charging a page twice: repeated announcements, unclear answers, storage failures, changed prices, shared budgets, and paying on the network the popup showed
 - `publisher-key-wallets.test.ts` -- Pages with only a publisher key: the wallet read from `/supported` for each payment, networks without a wallet, a wallet changed between two payments, unknown networks, and the network shown in the popup
 - `publisher-key-refusals.test.ts` -- The neutral message for each facilitator refusal, and the cases that keep their own text (insufficient balance, unknown outcome). Both files, the two `preferred-network` ones and `second-network-approval.test.ts` share `helpers/publisher-key-setup.ts`
@@ -979,10 +979,10 @@ The payment prompt uses the preference too:
 - **`GET_PAGE_STATE`** returns `networkPreference` (`NetworkPreference | null`). It adds `networkProblem` (`'not_accepted' | 'invalid_preference'`) when the preference leaves nothing to pay with.
 - **`SIGN_AND_PAY`** takes the same `networkPreference` back. A value that differs from the stored one is refused with "This page changed. Open Paperwall again to see what you are paying for." A missing value means automatic. The answer is the same when a preference saved during the payment rules the network out.
 
-Two more fields handle a second real network (see [Architecture](architecture.md#browser-extension)):
+An approval for a real network covers only that one (see [Architecture](architecture.md#browser-extension)):
 
-- **`SIGN_AND_PAY`** returns `approvalNeeded: true`, with `success: false`, when a real network refused a signed payment and another one can be paid. Ask for `GET_PAGE_STATE` again and show the prompt for the network it returns.
-- **`GET_PAGE_STATE`** returns `refusedNetworks` (`string[]`), the real networks left out because they refused a payment for this page.
+- **`SIGN_AND_PAY`** returns `approvalNeeded: true`, with `success: false`, when the approved real network can't be paid and another one can. Send `GET_PAGE_STATE` with `checkSupport: true`, which leaves out networks the facilitator doesn't support, and show the prompt for the network it returns.
+- **`GET_PAGE_STATE`** returns `refusedNetworks` (`string[]`), the real networks that refused a signed payment for this page. `network` is one of them only when no other real network can be paid.
 
 ### Popup tab shell architecture
 

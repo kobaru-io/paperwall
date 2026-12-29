@@ -6,12 +6,12 @@ import {
 import { clearBalanceCache, fetchBalance, fetchBalances } from './balance.js';
 import { evaluateRules } from './auto-pay-rules.js';
 import {
-  PAGE_CHANGED_MESSAGE,
   applyPreference,
   isNetworkAllowed,
+  otherRealOffers,
   planPayment,
-  refusedAfter,
   selectNetwork,
+  selectNetworkToOffer,
   type PaymentPlan,
   type ResolvedPaymentOption,
 } from './network-selector.js';
@@ -59,6 +59,7 @@ import { getAddress } from 'viem';
 import { formatUsdcFromString } from '../shared/format.js';
 import { getExpectedAsset, getAllNetworks, isTestnet } from '../shared/constants.js';
 import {
+  PAGE_CHANGED_MESSAGE,
   readNetworkPreference,
   setNetworkPreference,
   type NetworkPreference,
@@ -507,22 +508,12 @@ async function handlePageHasPaperwall(
     const wallet = localData['wallet'] as WalletData | undefined;
     if (wallet && state.signal.accepts.length > 0) {
       try {
-        const { offers, preference } = applyPreference(
-          state.signal.accepts,
-          await readNetworkPreference(),
-          // Read again: auto-pay may have been refused just now
-          (await getActivePage(tabId))?.refusedNetworks,
-        );
+        const { offers, preference } = applyPreference(state.signal.accepts, await readNetworkPreference());
         const balances = await fetchBalances(wallet.address, offers.map((a) => a.network));
-        const resolved = selectNetwork(offers, balances, state.price, preference);
-        if (!resolved) {
+        if (!selectNetwork(offers, balances, state.price, preference)) {
           // No network that may be used has sufficient balance
           setBadge(tabId, '$', BADGE_COLORS.amber);
           return { success: true };
-        }
-        // With a wallet missing, the popup picks the network after it reads the wallets
-        if (offers.every((a) => a.payTo !== undefined)) {
-          await updateActivePage(tabId, state, { network: resolved.network });
         }
       } catch {
         // Fall through to default purple badge
@@ -572,7 +563,7 @@ async function handleGetPageState(
   const mayPay = !payment || payment.status === 'unknown';
   const { refusedNetworks = [] } = pageState;
   const { offers: allowed, preference, problem } =
-    applyPreference(pageState.signal.accepts, await readNetworkPreference(), refusedNetworks);
+    applyPreference(pageState.signal.accepts, await readNetworkPreference());
 
   // Pick the network now, so the popup shows the one that would be charged.
   // `statusOnly` skips it: only the payment prompt may contact the facilitator.
@@ -583,15 +574,9 @@ async function handleGetPageState(
     const localData = await chrome.storage.local.get('wallet');
     const wallet = localData['wallet'] as WalletData | undefined;
     if (wallet) {
-      let offers = allowed;
-      try {
-        ({ offers } = await findPayableOffers(pageState, allowed, POPUP_READ_TIMEOUT_MS));
-      } catch (err) {
-        // The payment reads the wallets again, and refuses without them
-        console.warn(`[paperwall ${ts()}] Could not read the wallets of the page:`, err);
-      }
-      const balances = await fetchBalances(wallet.address, offers.map((a) => a.network));
-      const resolved = selectNetwork(offers, balances, pageState.price, preference);
+      const { offers, balances } =
+        await findOffersToShow(pageState, allowed, wallet.address, message['checkSupport'] === true);
+      const resolved = selectNetworkToOffer(offers, balances, pageState.price, preference, refusedNetworks);
       // Without any balance the networks did not answer, so nothing is known
       if (offers.length === 0 || balances.size > 0) canAfford = resolved !== null;
 
@@ -599,10 +584,7 @@ async function handleGetPageState(
       const shown = resolved ?? (preference
         ? offers[0] ?? allowed[0]
         : offers.find((a) => a.network === network) ?? offers[0]);
-      if (shown && shown.network !== network) {
-        network = shown.network;
-        await updateActivePage(tabId, pageState, { network });
-      }
+      if (shown) network = shown.network;
     }
   }
 
@@ -653,11 +635,11 @@ async function handleSignAndPay(tabId: number, options: PayOptions): Promise<Mes
   try {
     pageState = await getActivePage(tabId);
     if (pageState?.active) {
-      // The order stays the same for the whole payment. Each attempt only checks
+      // The plan stays the same for the whole payment. Each attempt only checks
       // again that its network is still allowed.
       plan = planPayment(pageState.signal.accepts, await readNetworkPreference(), {
         ...options,
-        refused: pageState.refusedNetworks,
+        autoPayStopped: pageState.autoPayStopped,
       });
       refusal = await reasonToRefuse(tabId, pageState, options) ?? plan.refusal;
     } else {
@@ -672,6 +654,11 @@ async function handleSignAndPay(tabId: number, options: PayOptions): Promise<Mes
     return { success: false, error: refusal };
   }
 
+  // Set when the reader approved a real network, which is then the only one that may be used
+  const approvedReal = options.autoPay || isTestnet(options.approved.network) ? undefined : options.approved.network;
+  let signedReal = pageState.autoPayStopped === true;
+  let wallet: WalletData | undefined;
+
   try {
     // 1. Check wallet is unlocked
     const sessionData = await chrome.storage.session.get('privateKey');
@@ -682,21 +669,16 @@ async function handleSignAndPay(tabId: number, options: PayOptions): Promise<Mes
     }
 
     const localData = await chrome.storage.local.get('wallet');
-    const wallet = localData['wallet'] as WalletData | undefined;
+    wallet = localData['wallet'] as WalletData | undefined;
 
     if (!wallet) {
       return { success: false, error: 'No wallet found' };
     }
 
     const { offers, supported: announced } = await findPayableOffers(pageState, plan.offers);
-    if (offers.length === 0) {
-      await forgetRefusedNetworks(tabId, pageState, options);
-      return await refusePayment(tabId, pageState, 'The facilitator announced no wallet for the networks of this page');
-    }
 
-    // 2. Fetch balances for all advertised networks in parallel
-    const acceptNetworks = offers.map((a) => a.network);
-    const balances = await fetchBalances(wallet.address, acceptNetworks);
+    // 2. Fetch balances for the networks that may be used, in parallel
+    const balances = await fetchBalances(wallet.address, offers.map((a) => a.network));
 
     // 3. Build the priority list of viable networks, for retry support
     const byPriority = buildViableNetworkList(offers, balances, pageState.price, plan.preference);
@@ -706,7 +688,11 @@ async function handleSignAndPay(tabId: number, options: PayOptions): Promise<Mes
       : putNetworkFirst(byPriority, options.approved.network);
 
     if (viableNetworks.length === 0) {
-      await forgetRefusedNetworks(tabId, pageState, options);
+      if (approvedReal && await canOfferAnother(tabId, pageState, wallet.address, approvedReal)) return APPROVAL_NEEDED;
+      if (offers.length === 0) {
+        const reason = 'The facilitator announced no wallet for the networks of this page';
+        return await refusePayment(tabId, pageState, reason, signedReal);
+      }
       setBadgeError(tabId);
       return insufficientBalance(balances, pageState.price, await getPagePayment(tabId, pageState));
     }
@@ -715,19 +701,13 @@ async function handleSignAndPay(tabId: number, options: PayOptions): Promise<Mes
     const supported = announced ?? await getSupported(pageState.facilitatorUrl, pageState.publisherKey);
     const requestId = crypto.randomUUID();
     let lastReason = '';
+    let refusedReal: string | undefined;
     const withoutFunds: string[] = [];
-    const payable = viableNetworks.map(({ network }) => network)
-      .filter((network) => findSupportedKind(supported, network));
-    // Set once a real network refused a signed payment, which stays valid for a
-    // while. From then on, another real network needs a new approval.
-    let refusedNetworks: readonly string[] | undefined;
 
     for (const resolved of viableNetworks) {
-      if (refusedNetworks && !isTestnet(resolved.network)) continue;
-      const ifRefused = refusedAfter(resolved.network, payable, pageState.refusedNetworks ?? []);
       const attemptResult = await attemptPaymentOnNetwork(
         tabId, pageState, wallet, privateKey, resolved, supported, requestId,
-        { autoPay: options.autoPay, ifRefused },
+        { autoPay: options.autoPay, onRealSignature: () => { signedReal = true; } },
       );
 
       if (attemptResult.success) {
@@ -739,23 +719,35 @@ async function handleSignAndPay(tabId: number, options: PayOptions): Promise<Mes
 
       if (attemptResult.stopped) return { success: false, error: attemptResult.reason };
 
-      if (attemptResult.refused && ifRefused) {
-        refusedNetworks = ifRefused;
-        await rememberRefusedNetworks(tabId, pageState, ifRefused);
-      }
-
-      // Network failed — log and try next
       lastReason = attemptResult.reason;
       if (isInsufficientFunds(lastReason)) withoutFunds.push(resolved.network);
-      console.log(`[paperwall ${ts()}] Payment failed on ${resolved.network}, trying next network:`, lastReason);
+      console.log(`[paperwall ${ts()}] Payment failed on ${resolved.network}:`, lastReason);
+      // The refused payment may still go through, so no other real network is signed for
+      if (attemptResult.refused && !isTestnet(resolved.network)) {
+        refusedReal = resolved.network;
+        break;
+      }
     }
 
-    // No network is left for this approval. The page never learns about the balance.
-    const refused = await refusePayment(tabId, pageState, lastReason);
-    if (!refusedNetworks) await forgetRefusedNetworks(tabId, pageState, options);
     // The cached balance was wrong, so read it again, here or in the next prompt
     if (withoutFunds.length > 0) clearBalanceCache();
-    if (refusedNetworks?.length) return { ...refused, approvalNeeded: true };
+
+    // 5. No network is left for this approval. The page never learns about the balance.
+    if (!refusedReal && approvedReal && await canOfferAnother(tabId, pageState, wallet.address, approvedReal)) {
+      return APPROVAL_NEEDED;
+    }
+    const refused = await refusePayment(tabId, pageState, lastReason, signedReal);
+    if (refusedReal) {
+      try {
+        await saveRefusal(tabId, pageState, refusedReal);
+        if (await canOfferAnother(tabId, pageState, wallet.address, refusedReal)) {
+          return { ...refused, approvalNeeded: true };
+        }
+      } catch (err) {
+        // The next prompt would show the refused network again, so there is none to ask for
+        console.error(`[paperwall ${ts()}] Could not save refused networks:`, err);
+      }
+    }
     if (withoutFunds.length < viableNetworks.length) return refused;
 
     const current = await fetchBalances(wallet.address, withoutFunds);
@@ -763,8 +755,13 @@ async function handleSignAndPay(tabId: number, options: PayOptions): Promise<Mes
   } catch (err) {
     const errorMessage =
       err instanceof Error ? err.message : 'Unknown payment error';
-    if (isFacilitatorRefusal(err)) {
-      return await refusePayment(tabId, pageState, errorMessage);
+    if (isFacilitatorRefusal(err) || (signedReal && !isOutcomeUnknown(err))) {
+      if (wallet && approvedReal && pageState.refusedNetworks?.length) {
+        // Lets the refused networks be tried again when this one was the last
+        const [page, { address }] = [pageState, wallet];
+        await bestEffort('refused networks', () => canOfferAnother(tabId, page, address, approvedReal));
+      }
+      return await refusePayment(tabId, pageState, errorMessage, signedReal);
     }
     console.error(`[paperwall ${ts()}] Payment failed:`, { error: errorMessage });
 
@@ -791,10 +788,7 @@ async function reasonToRefuse(
   page: ActivePageState,
   { autoPay, approved }: PayOptions,
 ): Promise<string | undefined> {
-  if (!isSamePage(approved, page) || approved.price !== page.price || approved.network !== page.network) {
-    return PAGE_CHANGED_MESSAGE;
-  }
-  if (autoPay && page.autoPayStopped) return 'An earlier payment for this page was signed on a real network';
+  if (!isSamePage(approved, page) || approved.price !== page.price) return PAGE_CHANGED_MESSAGE;
   const payment = await getPagePayment(tabId, page);
   if (!payment) return undefined;
   if (payment.status !== 'unknown') return 'This page is already paid';
@@ -806,45 +800,79 @@ async function reasonToRefuse(
 /** What the reader is told about any refusal. The reason goes to the console. */
 const PAYMENT_REFUSED_MESSAGE = 'The payment could not be completed. You were not charged.';
 
+/** For a page with a payment signed for a real network, which stays valid for some minutes. */
+const REAL_PAYMENT_REFUSED_MESSAGE =
+  'The payment was refused, but it may still go through for up to 10 minutes. Check your balance before paying again.';
+
 const EARLIER_PAYMENT_WARNING = 'An earlier payment for this page may still go through.';
 
 const REFUSED_AFTER_UNKNOWN_MESSAGE = `This payment could not be completed. ${EARLIER_PAYMENT_WARNING}`;
 
-/** An earlier payment without a clear outcome may still charge the reader. */
-function refusalMessage(earlier: PagePayment | null | undefined): string {
+/** `signedReal`: a payment of this page was signed for a real network, now or before. */
+function refusalMessage(signedReal: boolean, earlier?: PagePayment | null): string {
+  if (signedReal) return REAL_PAYMENT_REFUSED_MESSAGE;
   return earlier?.status === 'unknown' ? REFUSED_AFTER_UNKNOWN_MESSAGE : PAYMENT_REFUSED_MESSAGE;
 }
 
-/** Ends a payment that was refused before it could charge the reader. */
-async function refusePayment(tabId: number, page: ActivePageState, reason: string): Promise<MessageResponse> {
+/** Ends a payment that was refused. */
+async function refusePayment(
+  tabId: number,
+  page: ActivePageState,
+  reason: string,
+  signedReal: boolean,
+): Promise<MessageResponse> {
   console.error(`[paperwall ${ts()}] Payment refused:`, { reason });
   setBadgeError(tabId);
   // Without the record, an earlier payment cannot be ruled out
   const earlier = await getPagePayment(tabId, page).catch(() => ({ status: 'unknown' as const }));
-  const error = refusalMessage(earlier);
+  const error = refusalMessage(signedReal, earlier);
   void postToPage(tabId, page, { type: 'PAYMENT_COMPLETE', success: false, error });
   return { success: false, error };
 }
 
-/** Leaves these networks out of the next prompts of the page. */
-function rememberRefusedNetworks(tabId: number, page: ActivePageState, refusedNetworks: readonly string[]): Promise<void> {
-  return bestEffort('refused networks', () => updateActivePage(tabId, page, { refusedNetworks }));
-}
+// ── Another Real Network ──────────────────────────────────────────
+
+/** Nothing was signed, so the page is not told: the popup shows the next prompt. */
+const APPROVAL_NEEDED = {
+  success: false,
+  approvalNeeded: true,
+  error: 'The approved network cannot be used now. Another one needs your approval.',
+};
 
 /**
- * The approved real network cannot be paid and nothing was sent, so the refused
- * ones may be tried again. The network changes with it: the prompt on screen
- * showed another one, and must not pay on these.
+ * Whether the reader can be asked to approve a real network other than
+ * `failed`. If not, the refused ones may be tried again. It reads the same as
+ * the next prompt, so both choose from the same networks.
  */
-async function forgetRefusedNetworks(
+async function canOfferAnother(
   tabId: number,
-  page: ActivePageState,
-  { approved }: PayOptions,
-): Promise<void> {
-  const [network] = page.refusedNetworks ?? [];
-  if (!network || isTestnet(approved.network)) return;
-  await bestEffort('refused networks', () => updateActivePage(tabId, page, { refusedNetworks: [], network }));
+  page: PageIdentity,
+  address: string,
+  failed: string,
+): Promise<boolean> {
+  const current = await getActivePage(tabId);
+  if (!current || !isSamePage(current, page)) return false;
+
+  const { refusedNetworks = [] } = current;
+  const { offers: allowed } = applyPreference(current.signal.accepts, await readNetworkPreference());
+  const others = otherRealOffers(allowed, [...refusedNetworks, failed]);
+  if (others.length > 0) {
+    const { offers, balances } = await findOffersToShow(current, others, address, true);
+    if (selectNetwork(offers, balances, current.price)) return true;
+  }
+  if (refusedNetworks.length > 0) {
+    await bestEffort('refused networks', () => updateActivePage(tabId, page, { refusedNetworks: [] }));
+  }
+  return false;
 }
+
+/** Leaves a real network that refused a signed payment out of the next prompts. */
+function saveRefusal(tabId: number, page: ActivePageState, network: string): Promise<void> {
+  const refusedNetworks = [...new Set([...(page.refusedNetworks ?? []), network])];
+  return updateActivePage(tabId, page, { refusedNetworks });
+}
+
+// ── Balance Messages ──────────────────────────────────────────────
 
 /** True for the x402 reasons that mean the reader's balance is too low. */
 function isInsufficientFunds(reason: string): boolean {
@@ -899,6 +927,33 @@ async function findPayableOffers(
     ? await getSupported(page.facilitatorUrl, page.publisherKey, timeoutMs)
     : undefined;
   return { offers: resolveRecipients(offers, supported), supported };
+}
+
+/**
+ * The offers a prompt chooses from, with their balances. With `checkSupport`,
+ * the ones the facilitator does not support are left out: only after an
+ * approval, because a first prompt does not contact it without need.
+ */
+async function findOffersToShow(
+  page: ActivePageState,
+  allowed: ReadonlyArray<PageOffer>,
+  address: string,
+  checkSupport: boolean,
+): Promise<{ offers: ReadonlyArray<PageOffer>; balances: Awaited<ReturnType<typeof fetchBalances>> }> {
+  let offers = allowed;
+  try {
+    const payable = await findPayableOffers(page, allowed, POPUP_READ_TIMEOUT_MS);
+    offers = payable.offers;
+    if (checkSupport) {
+      const supported = payable.supported
+        ?? await getSupported(page.facilitatorUrl, page.publisherKey, POPUP_READ_TIMEOUT_MS);
+      offers = offers.filter(({ network }) => findSupportedKind(supported, network));
+    }
+  } catch (err) {
+    // The payment reads the facilitator again, and refuses without it
+    console.warn(`[paperwall ${ts()}] Could not read what the facilitator supports:`, err);
+  }
+  return { offers, balances: await fetchBalances(address, offers.map((a) => a.network)) };
 }
 
 /**
@@ -980,8 +1035,8 @@ const PREFERENCE_CHANGED = { success: false, stopped: true, reason: PAGE_CHANGED
 
 interface AttemptOptions {
   readonly autoPay: boolean;
-  /** The refused networks to remember if this one refuses too. Undefined for a test network. */
-  readonly ifRefused: readonly string[] | undefined;
+  /** Called before a payment is signed for a real network. */
+  readonly onRealSignature: () => void;
 }
 
 async function attemptPaymentOnNetwork(
@@ -992,7 +1047,7 @@ async function attemptPaymentOnNetwork(
   resolved: ResolvedPaymentOption,
   supported: SupportedResponse,
   requestId: string,
-  { autoPay, ifRefused }: AttemptOptions,
+  { autoPay, onRealSignature }: AttemptOptions,
 ): Promise<
   | { success: true; response: MessageResponse; optimisticReturned?: boolean }
   /** `refused` means that the facilitator already had the signed payment. */
@@ -1060,7 +1115,10 @@ async function attemptPaymentOnNetwork(
   };
 
   // Saved before anything is signed, so that auto-pay stops whatever the answer is
-  if (!isTestnet(offer.network)) await updateActivePage(tabId, pageState, { autoPayStopped: true });
+  if (!isTestnet(offer.network)) {
+    await updateActivePage(tabId, pageState, { autoPayStopped: true });
+    onRealSignature();
+  }
 
   // Create signed payment payload via x402 library (EIP-3009)
   const paymentPayload = await createSignedPayload(
@@ -1140,7 +1198,7 @@ async function attemptPaymentOnNetwork(
     setBadge(tabId, '\u23F3', BADGE_COLORS.detected);
 
     // Settle in background (don't await before returning)
-    void settleInBackground(tabId, pageState, record, paymentPayload, paymentRequirements, { autoPay, ifRefused, earlier });
+    void settleInBackground(tabId, pageState, record, paymentPayload, paymentRequirements, { autoPay, earlier });
 
     return {
       success: true,
@@ -1222,9 +1280,11 @@ async function settleInBackground(
   record: PaymentRecord,
   paymentPayload: PaymentPayload,
   paymentRequirements: PaymentRequirements,
-  { autoPay, ifRefused, earlier }: AttemptOptions & { readonly earlier: PagePayment | null },
+  { autoPay, earlier }: { readonly autoPay: boolean; readonly earlier: PagePayment | null },
 ): Promise<void> {
   const { requestId } = record;
+  const isReal = !isTestnet(record.network);
+  let refused = false;
   console.log(`[paperwall ${ts()}] Background settlement started for request:`, requestId);
 
   try {
@@ -1250,17 +1310,20 @@ async function settleInBackground(
     console.error(`[paperwall ${ts()}] Settlement failed:`, { requestId, error: reason });
 
     const outcomeUnknown = isOutcomeUnknown(outcome.error);
-    const errorMessage = outcomeUnknown ? reason : refusalMessage(earlier);
+    const errorMessage = outcomeUnknown
+      ? reason
+      : refusalMessage(isReal || page.autoPayStopped === true, earlier);
     if (outcomeUnknown) {
       // The history record stays pending, and the budget stays deducted
       await bestEffort('page payment', () => setPagePayment(tabId, page, { status: 'unknown' }));
     } else {
+      refused = true;
       // Before the page can be paid again, so that the popup never shows the refused network
-      if (ifRefused) await rememberRefusedNetworks(tabId, page, ifRefused);
+      if (isReal) await bestEffort('refused networks', () => saveRefusal(tabId, page, record.network));
       await bestEffort('page payment', () => setPagePayment(tabId, page, earlier));
       const error = isInsufficientFunds(reason)
         ? insufficientBalance(new Map(), page.price).error
-        : PAYMENT_REFUSED_MESSAGE;
+        : refusalMessage(isReal);
       await bestEffort('history', () => updatePaymentStatus(requestId, 'failed', { error }));
       if (autoPay) await bestEffort('budget refund', () => refundSpending(page.origin, page.price));
     }
@@ -1269,6 +1332,10 @@ async function settleInBackground(
   } finally {
     paymentsInProgress.delete(tabId);
     await bestEffort('pending payment', () => removePendingPayment(requestId));
+  }
+  // Last, because it waits for the networks: it lets the refused ones be tried again when no other is left
+  if (refused && isReal) {
+    await bestEffort('refused networks', () => canOfferAnother(tabId, page, record.from, record.network));
   }
 }
 

@@ -1554,7 +1554,7 @@ describe('payment-flow', () => {
         .mockRejectedValueOnce(new Error('refused'))
         .mockResolvedValueOnce({ success: true, transaction: '0xsecond', network: SKALE });
 
-      const response = await sendMessage({ type: 'SIGN_AND_PAY', tabId: 1 });
+      const response = await sendMessage({ type: 'SIGN_AND_PAY', tabId: 1, network: BASE });
 
       expect(vi.mocked(settle).mock.calls.map((call) => call[3].network)).toEqual([BASE, SKALE]);
       expect(response).toMatchObject({ success: true, transaction: '0xsecond', network: SKALE });

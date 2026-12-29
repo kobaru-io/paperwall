@@ -64,9 +64,12 @@ export interface ActivePageState extends PageIdentity {
     }>;
   };
   readonly optimistic: boolean;
-  /** Real networks that refused a signed payment, while another one can still be offered. */
+  /** Real networks that refused a signed payment. Cleared when no other real one can be paid. */
   readonly refusedNetworks?: readonly string[];
-  /** Set once a payment was signed for a real network: from then on only the reader may pay. */
+  /**
+   * Set before a payment is signed for a real network. From then on only the reader
+   * may use real money, and that payment may go through even after a refusal.
+   */
   readonly autoPayStopped?: boolean;
 }
 

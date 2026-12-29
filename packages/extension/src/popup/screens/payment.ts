@@ -5,12 +5,16 @@
 import { formatUsdcFromString } from '../../shared/format.js';
 import { getNetwork, isTestnet } from '../../shared/constants.js';
 import {
+  PAGE_CHANGED_MESSAGE,
   describeNetworkProblem,
   type NetworkPreference,
   type NetworkProblem,
 } from '../../shared/network-preference.js';
 
-interface PageState {
+/** The buttons of a prompt drawn by an approval wait this long, so that a double click does not reach them. */
+const APPROVAL_DELAY_MS = 1_000;
+
+export interface PageState {
   origin: string;
   price: string;
   network: string;
@@ -29,6 +33,8 @@ interface PageState {
   refusedNetworks?: readonly string[];
   /** False when the balance is too low, missing when it is not known. */
   canAfford?: boolean;
+  /** The network just approved, which could not be paid. Set when that approval drew this prompt. */
+  approvedNetwork?: string;
 }
 
 export function renderPaymentPrompt(
@@ -37,8 +43,8 @@ export function renderPaymentPrompt(
   onComplete: () => void,
   onChangeLimits: () => void,
   onOpenSettings: () => void,
-  /** Draws the prompt again, for a network the reader did not approve yet. */
-  onApprovalNeeded?: () => Promise<void>,
+  /** Draws the prompt for another network. Returns false, and draws nothing, when the page changed. */
+  onApprovalNeeded: () => Promise<boolean>,
 ): void {
   container.innerHTML = '';
   container.style.padding = '16px';
@@ -58,25 +64,25 @@ export function renderPaymentPrompt(
   const isBudgetExceeded = !networkProblem && reason.includes('budget');
   const isPriceIncreased = !networkProblem && reason.includes('max amount');
 
-  const refusal = networkProblem ? '' : describeRefusal(pageState);
+  const alternative = networkProblem ? '' : describeAlternative(pageState);
+  const alertParts = networkProblem
+    ? [describeNetworkProblem(networkProblem, pageState.networkPreference ?? undefined)]
+    : [describeFailedNetworks(pageState), alternative, describePause()].filter(Boolean);
+
+  function describePause(): string {
+    if (pageState.paymentUnknown) {
+      return 'An earlier payment for this page may still go through. Check your balance before paying again.';
+    }
+    if (isBudgetExceeded) return 'Auto-pay paused: spending limit reached for this period.';
+    return isPriceIncreased ? 'Auto-pay paused: price exceeds your approved amount.' : '';
+  }
 
   let alertBanner: HTMLElement | null = null;
-  if (networkProblem || refusal || pageState.paymentUnknown || isBudgetExceeded || isPriceIncreased) {
+  if (alertParts.length > 0) {
     alertBanner = document.createElement('div');
     alertBanner.className = 'payment-alert';
     alertBanner.setAttribute('role', 'alert');
-    if (networkProblem) {
-      alertBanner.textContent =
-        describeNetworkProblem(networkProblem, pageState.networkPreference ?? undefined);
-    } else if (pageState.paymentUnknown) {
-      alertBanner.textContent =
-        'An earlier payment for this page may still go through. Check your balance before paying again.';
-    } else if (isBudgetExceeded) {
-      alertBanner.textContent = 'Auto-pay paused: spending limit reached for this period.';
-    } else if (isPriceIncreased) {
-      alertBanner.textContent = 'Auto-pay paused: price exceeds your approved amount.';
-    }
-    if (refusal) alertBanner.textContent = `${refusal} ${alertBanner.textContent}`.trim();
+    alertBanner.textContent = alertParts.join(' ');
   }
 
   // ── Site Info ────────────────────────────────────────────────
@@ -154,11 +160,6 @@ export function renderPaymentPrompt(
   openSettingsButton.textContent = 'Open Settings';
   openSettingsButton.addEventListener('click', onOpenSettings);
 
-  // A key held down since the last prompt must not approve this one
-  buttonStack.addEventListener('keydown', (event) => {
-    if (event.repeat && event.key === 'Enter') event.preventDefault();
-  });
-
   // Text links: Reject + Block this site
   const linksRow = document.createElement('div');
   linksRow.className = 'payment-links';
@@ -175,9 +176,13 @@ export function renderPaymentPrompt(
 
   linksRow.append(rejectLink, blockLink);
 
+  function disablePayments(disabled: boolean): void {
+    autoApproveButton.disabled = disabled;
+    payOnceButton.disabled = disabled;
+  }
+
   if (networkProblem) {
-    autoApproveButton.disabled = true;
-    payOnceButton.disabled = true;
+    disablePayments(true);
     buttonStack.append(autoApproveButton, payOnceButton, openSettingsButton, linksRow);
   } else if (isBudgetExceeded) {
     buttonStack.append(payOnceButton, changeLimitsButton, linksRow);
@@ -208,8 +213,7 @@ export function renderPaymentPrompt(
 
   // ── Loading / Status helpers ─────────────────────────────────
   function setLoading(loading: boolean): void {
-    autoApproveButton.disabled = loading;
-    payOnceButton.disabled = loading;
+    disablePayments(loading);
     rejectLink.disabled = loading;
     blockLink.disabled = loading;
     if (loading) {
@@ -223,6 +227,13 @@ export function renderPaymentPrompt(
     statusDisplay.className = isError
       ? 'payment-status payment-status--error'
       : 'payment-status payment-status--success';
+  }
+
+  /** After an error, the network on screen is no longer a way out. The warnings still hold. */
+  function withdrawAlternative(): void {
+    if (alertBanner && alternative) {
+      alertBanner.textContent = alertParts.filter((part) => part !== alternative).join(' ');
+    }
   }
 
   // ── Core payment handler ─────────────────────────────────────
@@ -279,12 +290,15 @@ export function renderPaymentPrompt(
         );
 
         setTimeout(() => onComplete(), 2000);
-      } else if (response.approvalNeeded && onApprovalNeeded) {
-        await onApprovalNeeded();
+      } else if (response.approvalNeeded) {
+        if (await onApprovalNeeded()) return;
+        withdrawAlternative();
+        showStatus(PAGE_CHANGED_MESSAGE, true);
+        setLoading(false);
+        disablePayments(true);
       } else {
         const errorMsg = (response.error as string) || 'Payment failed.';
-        // It no longer holds that the network on screen can be paid instead
-        if (refusal) alertBanner?.remove();
+        withdrawAlternative();
         showStatus(errorMsg, true);
 
         if (response.networkBalances && response.needed) {
@@ -336,7 +350,14 @@ export function renderPaymentPrompt(
   if (alertBanner) container.appendChild(alertBanner);
   container.append(siteSection, statusDisplay, buttonStack, blockConfirm);
 
-  if (networkProblem) openSettingsButton.focus();
+  if (pageState.approvedNetwork !== undefined) {
+    // The click or key that approved the last prompt must not approve this one too
+    disablePayments(true);
+    setTimeout(() => disablePayments(networkProblem !== undefined), APPROVAL_DELAY_MS);
+    const start = alertBanner ?? heading;
+    start.tabIndex = -1;
+    start.focus();
+  } else if (networkProblem) openSettingsButton.focus();
   else (isBudgetExceeded ? payOnceButton : autoApproveButton).focus();
 }
 
@@ -401,16 +422,20 @@ function formatNetworkName(caip2: string): string {
   }
 }
 
-/**
- * Which networks refused, and what can be paid instead. It does not say that
- * nothing was charged: a signed payment stays valid for some minutes.
- */
-function describeRefusal({ refusedNetworks = [], network, canAfford }: PageState): string {
-  if (refusedNetworks.length === 0) return '';
-  const refused = `The payment on ${refusedNetworks.map(formatNetworkName).join(' and ')} was refused.`;
-  return canAfford && !refusedNetworks.includes(network)
-    ? `${refused} You can pay on ${formatNetworkName(network)} instead.`
-    : refused;
+/** Why a real network is not offered: it refused a signed payment, or it was only skipped. */
+function describeFailedNetworks({ refusedNetworks = [], approvedNetwork, network }: PageState): string {
+  if (refusedNetworks.length > 0) {
+    const names = refusedNetworks.map(formatNetworkName).join(' and ');
+    return `The payment on ${names} was refused, but it may still go through for up to 10 minutes.`;
+  }
+  return approvedNetwork !== undefined && approvedNetwork !== network
+    ? `${formatNetworkName(approvedNetwork)} can't be used now.`
+    : '';
+}
+
+function describeAlternative(page: PageState): string {
+  const isAlternative = describeFailedNetworks(page) !== '' && !page.refusedNetworks?.includes(page.network);
+  return isAlternative && page.canAfford ? `You can pay on ${formatNetworkName(page.network)} instead.` : '';
 }
 
 function showBalanceBreakdown(

@@ -557,7 +557,7 @@ describe('repeat payments', () => {
         expect(charged()).toEqual([SKALE]);
       });
 
-      it('is followed by the others in priority order when it is refused', async () => {
+      it('is the only one signed for when it is a real one and is refused', async () => {
         fund(MAINNET);
         await announce({ signal: signal(offer(BASE, '10000'), offer(MAINNET, '10000'), offer(SKALE, '10000')) });
         expect(await pageState()).toMatchObject({ network: MAINNET });
@@ -565,7 +565,7 @@ describe('repeat payments', () => {
         vi.mocked(verify).mockResolvedValue({ isValid: false } as Awaited<ReturnType<typeof verify>>);
 
         expect((await approve(MAINNET)).success).toBe(false);
-        expect(vi.mocked(verify).mock.calls.map((call) => call[3].network)).toEqual([MAINNET, SKALE, BASE]);
+        expect(vi.mocked(verify).mock.calls.map((call) => call[3].network)).toEqual([MAINNET]);
       });
 
       it('does not change the order of auto-pay, which shows nothing', async () => {

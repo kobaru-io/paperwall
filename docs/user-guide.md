@@ -222,7 +222,7 @@ The **Preferred network** section is optional. With **Automatic**, the default, 
 
 Choose **SKALE** or **Base** to use that network first. Test networks still come before real ones. A switch then appears: **"Use the other network when this one can't pay"**.
 
-- **On** (default) -- Paperwall uses the other network when the site doesn't accept your preferred one, or when you don't have enough balance on it. If a payment with real USDC is refused, Paperwall asks you before it uses the other network.
+- **On** (default) -- Paperwall uses the other network when the site doesn't accept your preferred one, or when you don't have enough balance on it. When you approve a payment with real USDC, it covers only the network shown: Paperwall asks you again before it uses the other one.
 - **Off** -- Paperwall only pays on your preferred network. You can't pay on sites that don't accept it.
 
 > **Warning:** With the switch off, you may be asked for **real USDC** on a site that also accepts test money. For example, this happens if you prefer Base and the site accepts SKALE Testnet and Base Mainnet. Check the network on the payment screen before you pay.
@@ -318,11 +318,13 @@ You chose a preferred network that this site doesn't accept, and the other netwo
 
 **What to do:** In **Settings**, turn on **"Use the other network when this one can't pay"** or choose **Automatic**. Then open Paperwall on the page again.
 
-### "The payment on SKALE Mainnet was refused. You can pay on Base Mainnet instead."
+### "The payment on SKALE Mainnet was refused, but it may still go through for up to 10 minutes. You can pay on Base Mainnet instead."
 
-The payment service refused your payment on the first network, and you have enough USDC on another one that the site accepts. The message names both networks. Paperwall never pays with real USDC on the second one without asking you.
+The payment service refused your payment on the first network, and you have enough USDC on another one that the site accepts. Your approval covered only the network you saw, so Paperwall asks you again. The pay buttons work after 1 second.
 
-**What to do:** Click a pay button to pay on the network shown, or **"Reject"** to stop. The refused payment may still go through for up to 10 minutes. To be sure that you don't pay twice, wait and check your balance first.
+**What to do:** To be sure that you don't pay twice, wait and check your balance first. Then click a pay button to pay on the network shown, or **"Reject"** to stop.
+
+If the message says **"SKALE Mainnet can't be used now"**, nothing was paid there. You can approve the network shown right away.
 
 ### The Paperwall icon doesn't show a purple $ on a website
 
