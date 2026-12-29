@@ -5,7 +5,7 @@ description: >-
   micropayments. Use when encountering paywalled articles, HTTP 402 responses,
   x402-payment-required meta tags, or when the user wants to access paid content.
   Also runs an A2A (Agent-to-Agent) server for multi-agent payment workflows.
-compatibility: Requires Node.js 22.13+ or 23.5+, npm, and internet access for SKALE RPC.
+compatibility: Requires Node.js 22.13+ or 23.5+, npm, and internet access.
 metadata:
   author: kobaru
   version: "1.0"
@@ -14,7 +14,7 @@ metadata:
 # Paperwall Agent
 
 `paperwall` is a CLI tool and A2A server that enables AI agents to pay for
-access to x402-paywalled web content using USDC micropayments on the SKALE network.
+access to x402-paywalled web content using USDC micropayments.
 
 ## When to Use
 
@@ -157,7 +157,7 @@ Error example:
 | "No wallet configured" (exit 3) | Run `wallet create` |
 | "Budget exceeded" (exit 2) | Increase limits with `budget set` |
 | `invalid_budget` (exit 2) | Replace the malformed limit named in `invalidKeys` with `budget set`; if it is `budget.json`, repair or delete the file |
-| "Insufficient balance" | Fund wallet with USDC on SKALE |
+| "Insufficient balance" | Fund wallet with USDC on a network the publisher accepts |
 
 See [cli-reference.md](references/cli-reference.md) for full command details,
 all flags, complete JSON schemas, payment modes, and Docker usage.

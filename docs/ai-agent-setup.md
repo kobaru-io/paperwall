@@ -59,7 +59,7 @@ Generates a fresh Ethereum keypair dedicated to micropayments. After choosing to
 - **Machine-bound encryption (recommended when keychain unavailable)** -- Encrypts with PBKDF2 600k iterations + AES-256-GCM keyed to your hostname and user ID, stored at `~/.paperwall/wallet.json`. No password needed -- the wallet auto-decrypts on the same machine for the same user.
 - **Password encryption** -- Encrypts with AES-256-GCM using a password you choose. Portable across machines; requires entering the password at the start of each session.
 
-After creation, you need to fund the wallet by sending USDC to its address on the SKALE network:
+After creation, you need to fund the wallet by sending USDC to its address on a [supported network](agent-cli-guide.md#supported-networks):
 
 ```bash
 paperwall wallet address   # get your address

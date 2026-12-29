@@ -124,7 +124,7 @@ Each article page includes two script tags:
 **With Paperwall Extension:**
 - SDK emits payment signal detected by extension
 - Extension shows popup: "Pay $0.01 USDC to remove ads?"
-- User approves → payment settles on SKALE → ads removed
+- User approves → payment settles on-chain → ads removed
 - User declines → ads remain, no charge
 
 ## Testing with the Agent CLI
@@ -295,7 +295,7 @@ The demo uses SKALE Base Sepolia testnet:
 | **Token Name** | Bridged USDC (SKALE Bridge) |
 | **Token Symbol** | USDC |
 | **Decimals** | 6 |
-| **Gas Fees** | Ultra-low (SKALE has ultra-low fees) |
+| **Gas Fees** | Paid by the facilitator |
 | **Facilitator** | `https://gateway.kobaru.io` |
 | **Demo Publisher Wallet** | `0x742d35Cc6634C0532925a3b844Bc9e7595f0bEb7` |
 

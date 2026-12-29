@@ -35,7 +35,7 @@ Before you start, make sure you have:
 - **A supported browser:** Chrome 120+, Firefox 140+, or Microsoft Edge 120+ on Windows, Mac, or Linux
 - Firefox for Android (version 142+) is also supported. iOS Safari and Android Chrome are not yet supported.
 
-That's all you need to install the extension. To actually pay for content, you will also need some USDC on the SKALE testnet, which we cover in a later section.
+That's all you need to install the extension. To actually pay for content, you will also need some USDC on a test network, which we cover in a later section.
 
 ---
 
@@ -112,7 +112,7 @@ Your wallet has been created and is ready to receive funds.
 
 ## Step 3: Add money to your wallet (USDC)
 
-To pay for content, you need USDC (a digital dollar) on the SKALE testnet.
+To pay for content, you need USDC (a digital dollar) on a test network. Paperwall supports two: SKALE Testnet and Base Sepolia. Use one that the site you want to pay accepts.
 
 > **Since Paperwall is in testnet phase, you use test money that has no real value.** This lets you try everything without spending real money.
 
@@ -122,7 +122,9 @@ To get testnet USDC for your wallet:
 
 1. **Copy your wallet address.** Click the Paperwall icon, then click the **"Copy"** button next to your address. You will see "Copied!" confirming it worked.
 
-2. **Get testnet funds.** Visit the [SKALE Testnet Faucet](https://www.sfuelstation.com/) and select the Paperwall testnet chain. Paste your wallet address and request test USDC. If that faucet is unavailable, check the [SKALE documentation](https://docs.skale.network/) for alternative testnet faucet URLs.
+2. **Get testnet funds.** A faucet is a site that gives away test money. Paste your wallet address and request test USDC:
+   - **Base Sepolia:** use the Coinbase or Alchemy Base Sepolia faucet.
+   - **SKALE Testnet:** use the [SKALE Testnet Faucet](https://www.sfuelstation.com/) and select the Paperwall testnet chain. If it is unavailable, check the [SKALE documentation](https://docs.skale.network/).
 
 3. **Wait a moment.** After requesting funds, it may take a few seconds for them to appear. Click the **"Refresh"** button on your Paperwall dashboard to check.
 
@@ -144,7 +146,7 @@ A payment screen appears showing:
 
 - **Site** -- the website asking for payment (for example, `https://example.com`)
 - **Price** -- how much it costs (for example, `$0.01 USDC`)
-- **Network** -- the payment network (SKALE Testnet)
+- **Network** -- the payment network (for example, `Base Sepolia`)
 
 ### Choose how to pay
 
@@ -353,7 +355,7 @@ If you run into a problem not covered here:
 | **Wallet** | A secure place on your computer that holds your USDC |
 | **Wallet address** | Your unique account number (starts with `0x`), like a bank account number that people can send money to |
 | **Private key** | A secret code that lets you spend your USDC -- Paperwall keeps this encrypted and never shares it |
-| **SKALE** | The blockchain network that Paperwall uses -- it has zero transaction fees |
+| **Network** | The blockchain where a payment happens. Paperwall supports SKALE and Base. You don't pay network fees |
 | **Testnet** | A practice version of the blockchain that uses fake money for testing |
 | **Micropayment** | A very small payment, usually less than $1 |
 | **Extension** | A small program that adds features to your browser (Chrome, Firefox, or Edge) |

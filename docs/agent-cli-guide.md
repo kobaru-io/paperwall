@@ -112,7 +112,7 @@ Set up your wallet, configure a budget, and fetch your first article in under a 
 # 1. Create a wallet (setup wizard prompts for storage backend)
 paperwall wallet create
 
-# 2. Fund your wallet with USDC on SKALE testnet
+# 2. Fund your wallet with USDC on a testnet (SKALE Testnet or Base Sepolia)
 #    (copy your address from the output above, then use a faucet or transfer)
 
 # 3. Check your balance
@@ -606,10 +606,12 @@ paperwall fetch https://example.com/article --max-price 0.05
 
 | Network | CAIP-2 ID | Use |
 |---------|-----------|-----|
-| SKALE Base Sepolia (testnet) | `eip155:324705682` | Development and testing (default) |
-| SKALE Base (mainnet) | `eip155:1187947933` | Production |
+| SKALE Testnet | `eip155:324705682` | Development and testing (default) |
+| Base Sepolia | `eip155:84532` | Development and testing |
+| SKALE Mainnet | `eip155:1187947933` | Production |
+| Base Mainnet | `eip155:8453` | Production |
 
-Both networks use USDC (6 decimals) with ultra-low gas fees.
+All of them use USDC (6 decimals). The facilitator pays the network fee.
 
 ---
 
@@ -657,7 +659,7 @@ Your wallet does not have enough USDC. Check your balance:
 paperwall wallet balance
 ```
 
-Fund your wallet by sending USDC to your wallet address on the SKALE network.
+Fund your wallet by sending USDC to your wallet address on a [supported network](#supported-networks) that the publisher accepts.
 
 ### "Wallet already exists"
 
@@ -678,7 +680,7 @@ paperwall wallet import --key 0x... --force
 ### Network or facilitator errors
 
 - Check your internet connection
-- Verify the SKALE RPC endpoint is responding: `curl https://base-sepolia-testnet.skalenodes.com/v1/jubilant-horrible-ancha`
+- Run `paperwall wallet balance` to see which networks are responding
 - If the facilitator is down, payments will fail but free content still works
 
 > For A2A server troubleshooting (port conflicts, authentication errors, receipt issues), see the [A2A server guide](a2a-server-guide.md#troubleshooting).
