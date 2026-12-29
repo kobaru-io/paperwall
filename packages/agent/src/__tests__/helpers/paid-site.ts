@@ -1,7 +1,8 @@
-import { vi, beforeEach, afterEach } from 'vitest';
+import { vi, beforeEach, afterEach, expect } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
+import { verifyTypedData } from 'viem';
 import { getAllNetworks, getNetwork } from '../../networks.js';
 
 // -- Constants ---
@@ -17,7 +18,33 @@ const TEST_PRIVATE_KEY = '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae78
 const PUBLISHER = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8';
 const SITE = 'https://site.example';
 
+/** EIP-3009 message that moves the money: the USDC contract checks its signature. */
+const TRANSFER_TYPES = {
+  TransferWithAuthorization: [
+    { name: 'from', type: 'address' },
+    { name: 'to', type: 'address' },
+    { name: 'value', type: 'uint256' },
+    { name: 'validAfter', type: 'uint256' },
+    { name: 'validBefore', type: 'uint256' },
+    { name: 'nonce', type: 'bytes32' },
+  ],
+} as const;
+
 // -- Types ---
+
+interface SignedPayment {
+  readonly accepted: { readonly network: string };
+  readonly payload: {
+    readonly signature: `0x${string}`;
+    readonly authorization: {
+      readonly to: `0x${string}`;
+      readonly value: string;
+      readonly validAfter: string;
+      readonly validBefore: string;
+      readonly nonce: `0x${string}`;
+    };
+  };
+}
 
 /** What the fake site, facilitator and RPC do. Reset before each test. */
 export interface PaidSite {
@@ -44,10 +71,14 @@ export const PAGES = {
 
 // -- Public API ---
 
-/** Install a fake paid site for every test of the current describe or file. */
+/**
+ * Install a fake paid site for every test of the current describe or file.
+ * A test fails if any payment it sent was not signed for an offer of the page.
+ */
 export function usePaidSite(): PaidSite {
   let home: string;
   const signed: string[] = [];
+  const checks: Array<Promise<string | undefined>> = [];
   const configFile = (name: string): string => path.join(home, '.paperwall', name);
 
   const site: PaidSite = {
@@ -71,18 +102,22 @@ export function usePaidSite(): PaidSite {
     vi.stubEnv('PAPERWALL_PRIVATE_KEY', TEST_PRIVATE_KEY);
     vi.stubEnv('PAPERWALL_NETWORK', undefined);
     vi.stubEnv('PAPERWALL_OPTIMISTIC', 'false');
-    vi.stubGlobal('fetch', (input: string | URL | Request, init?: RequestInit) => answer(site, new Request(input, init)));
+    vi.stubGlobal('fetch', (input: string | URL | Request, init?: RequestInit) => answer(site, checks, new Request(input, init)));
     signed.length = 0;
+    checks.length = 0;
     site.offers = [{ network: SKALE_TEST, amount: '10000' }];
     site.balances = Object.fromEntries([...getAllNetworks().keys()].map((network) => [network, 5_000_000]));
     site.onPayment = async () => {};
     site.claimed = {};
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
     fs.rmSync(home, { recursive: true, force: true });
+    // Checked here because the agent turns an error of the site into a normal result
+    const problems = (await Promise.all(checks)).filter((problem) => problem !== undefined);
+    expect(problems, 'payments that do not match an offer of the page').toEqual([]);
   });
 
   return site;
@@ -92,7 +127,7 @@ export function usePaidSite(): PaidSite {
 
 const encode = (value: unknown): string => Buffer.from(JSON.stringify(value)).toString('base64');
 
-async function answer(site: PaidSite, request: Request): Promise<Response> {
+async function answer(site: PaidSite, checks: Array<Promise<string | undefined>>, request: Request): Promise<Response> {
   for (const [network, { rpcUrl }] of getAllNetworks()) {
     if (request.url === new URL(rpcUrl).href) return answerBalance(site, network, request);
   }
@@ -112,7 +147,7 @@ async function answer(site: PaidSite, request: Request): Promise<Response> {
       if (!header) {
         return new Response('{}', { status: 402, headers: { 'PAYMENT-REQUIRED': encode({ x402Version: 2, resource: { url: request.url }, accepts }) } });
       }
-      const network = await receivePayment(site, JSON.parse(Buffer.from(header, 'base64').toString()));
+      const network = await receivePayment(site, checks, JSON.parse(Buffer.from(header, 'base64').toString()) as SignedPayment);
       return new Response('paid', { headers: { 'PAYMENT-RESPONSE': encode({ success: true, transaction: '0xtx', network, payer: PAYER, ...site.claimed }) } });
     }
     case '/client':
@@ -125,8 +160,8 @@ async function answer(site: PaidSite, request: Request): Promise<Response> {
       return Response.json({ kinds: accepts.map(({ network, asset }) => ({ scheme: 'exact', network, extra: { name: 'USDC', version: '2', asset } })) });
     case '/settle':
     case '/pay': {
-      const body = (await request.json()) as { paymentPayload: unknown };
-      const network = await receivePayment(site, body.paymentPayload);
+      const body = (await request.json()) as { paymentPayload: SignedPayment };
+      const network = await receivePayment(site, checks, body.paymentPayload);
       return Response.json({ success: true, transaction: '0xtx', txHash: '0xtx', network, content: 'paid', contentType: 'text/html' });
     }
     default:
@@ -134,11 +169,31 @@ async function answer(site: PaidSite, request: Request): Promise<Response> {
   }
 }
 
-async function receivePayment(site: PaidSite, payload: unknown): Promise<string> {
-  const { network } = (payload as { accepted: { network: string } }).accepted;
+async function receivePayment(site: PaidSite, checks: Array<Promise<string | undefined>>, payment: SignedPayment): Promise<string> {
+  const { network } = payment.accepted;
   (site.signed as string[]).push(network);
+  checks.push(findProblem(site.offers, payment).catch((error: unknown) => `unreadable payment: ${String(error)}`));
   await site.onPayment();
   return network;
+}
+
+/** Say what is wrong with a payment, judging only by what was signed. */
+async function findProblem(offers: PaidSite['offers'], { accepted, payload }: SignedPayment): Promise<string | undefined> {
+  const { chainId, usdcAddress } = getNetwork(accepted.network);
+  const { to, value, validAfter, validBefore, nonce } = payload.authorization;
+  const valid = await verifyTypedData({
+    address: PAYER,
+    domain: { name: 'USDC', version: '2', chainId, verifyingContract: usdcAddress },
+    types: TRANSFER_TYPES,
+    primaryType: 'TransferWithAuthorization',
+    message: { from: PAYER, to, value: BigInt(value), validAfter: BigInt(validAfter), validBefore: BigInt(validBefore), nonce },
+    signature: payload.signature,
+  });
+  if (!valid) return `invalid signature for USDC on ${accepted.network}`;
+
+  const offered = offers.some((offer) => offer.network === accepted.network && offer.amount === value);
+  if (!offered || to.toLowerCase() !== PUBLISHER.toLowerCase()) return `signed ${value} to ${to} on ${accepted.network}`;
+  return undefined;
 }
 
 async function answerBalance(site: PaidSite, network: string, request: Request): Promise<Response> {

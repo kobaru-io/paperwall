@@ -1,32 +1,53 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import type { ExecutionEventBus, RequestContext } from '@a2a-js/sdk/server';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { buildProgram } from './cli.js';
 import { fetchWithPayment } from './payment-engine.js';
 import { resolveRequiredNetwork } from './networks.js';
+import { startMcpServer } from './mcp/index.js';
 import { registerTools } from './mcp/tools.js';
-import { PaperwallExecutor } from './server/executor.js';
+import { createServer } from './server/index.js';
 import { resolveServerConfig } from './server/config.js';
-import { usePaidSite, PAGES, SKALE_TEST, BASE_REAL } from './__tests__/helpers/paid-site.js';
+import { usePaidSite, PAGES, SKALE_TEST, SKALE_REAL, BASE_REAL } from './__tests__/helpers/paid-site.js';
+
+// `mcp` must not take over stdin; `serve` runs for real, observed to close its server
+vi.mock('./mcp/index.js', () => ({ startMcpServer: vi.fn() }));
+vi.mock('./server/index.js', { spy: true });
 
 type FetchTool = (args: { url: string; maxPrice: string }) => Promise<unknown>;
 
 const site = usePaidSite();
+const realFetch = globalThis.fetch; // usePaidSite replaces it during each test
 const REAL_ONLY = [{ network: BASE_REAL, amount: '10000' }];
 const REAL_FIRST = [...REAL_ONLY, { network: SKALE_TEST, amount: '10000' }];
 
+afterEach(() => {
+  for (const result of vi.mocked(createServer).mock.settledResults) {
+    if (result.type === 'fulfilled') result.value.httpServer.close();
+  }
+  process.exitCode = undefined;
+  vi.clearAllMocks();
+});
+
+async function sendToA2A(serverUrl: string, url: string): Promise<void> {
+  const response = await realFetch(`${serverUrl}/rpc`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'message/send',
+      params: { message: { kind: 'message', messageId: 'm', role: 'user', parts: [{ kind: 'data', data: { url, maxPrice: '1' } }] } },
+    }),
+  });
+  expect(await response.json()).toMatchObject({ result: { kind: 'task' } });
+}
+
 async function payWithA2A(url: string): Promise<void> {
-  const { authTtl, network } = resolveServerConfig({});
-  const context = {
-    taskId: 't',
-    contextId: 'c',
-    userMessage: { messageId: 'm', role: 1, parts: [{ content: { $case: 'data', value: { url, maxPrice: '1' } } }] },
-  };
-  await new PaperwallExecutor({ authTtl, network }).execute(
-    context as unknown as RequestContext,
-    { publish: () => {}, finished: () => {} } as unknown as ExecutionEventBus,
-  );
+  const { network } = resolveServerConfig({});
+  const server = await createServer({ port: 0, host: '127.0.0.1', networks: [], network });
+  await sendToA2A(server.url, url);
 }
 
 async function payWithMcp(url: string): Promise<void> {
@@ -39,6 +60,27 @@ async function payWithMcp(url: string): Promise<void> {
 const payWithFetch = async (url: string): Promise<void> => {
   await fetchWithPayment(url, { maxPrice: '1' });
 };
+
+function writeServerConfig(config: Record<string, unknown>): void {
+  const dir = path.join(process.env['HOME'] ?? '', '.paperwall');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'server.json'), JSON.stringify(config));
+}
+
+/** Run a paperwall command. Returns its stdout and the codes it exited with. */
+async function runCli(...args: string[]): Promise<{ stdout: string; exitCodes: unknown[] }> {
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+  const logError = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+  const exit = vi.spyOn(process, 'exit').mockImplementation((() => {}) as unknown as typeof process.exit);
+  const onSignal = vi.spyOn(process, 'on').mockReturnThis();
+  try {
+    await buildProgram().parseAsync(['node', 'paperwall', ...args]);
+    return { stdout: log.mock.calls.flat().join('\n'), exitCodes: exit.mock.calls.flat() };
+  } finally {
+    for (const spy of [log, logError, stderr, exit, onSignal]) spy.mockRestore();
+  }
+}
 
 describe.each([
   ['fetch', payWithFetch],
@@ -72,12 +114,28 @@ describe('required network', () => {
   });
 
   it('uses the network of server.json', async () => {
-    const dir = path.join(process.env['HOME'] ?? '', '.paperwall');
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, 'server.json'), JSON.stringify({ network: SKALE_TEST }));
+    writeServerConfig({ network: SKALE_TEST });
     site.offers = REAL_ONLY;
     await payWithA2A(PAGES['402']);
     expect(site.signed).toEqual([]);
+  });
+
+  it('prefers the flag, then PAPERWALL_NETWORK, then server.json', () => {
+    writeServerConfig({ network: BASE_REAL });
+    expect(resolveServerConfig({}).network).toBe(BASE_REAL);
+    vi.stubEnv('PAPERWALL_NETWORK', SKALE_REAL);
+    expect(resolveServerConfig({}).network).toBe(SKALE_REAL);
+    expect(resolveServerConfig({ network: SKALE_TEST }).network).toBe(SKALE_TEST);
+  });
+
+  it.each([8453, '', ' ', null])('rejects %j as the network of server.json', (network) => {
+    writeServerConfig({ network });
+    expect(() => resolveServerConfig({})).toThrow(/"network" in server\.json/);
+  });
+
+  it('is unset when server.json leaves it out', () => {
+    writeServerConfig({ port: 4000 });
+    expect(resolveServerConfig({}).network).toBeUndefined();
   });
 
   it('is unset by default and when PAPERWALL_NETWORK is empty', () => {
@@ -97,5 +155,53 @@ describe('required network', () => {
     const result = await fetchWithPayment(PAGES['402'], { maxPrice: '1' });
     expect(result).toMatchObject({ ok: false, error: 'unsupported_network' });
     expect(site.signed).toEqual([]);
+  });
+});
+
+describe('--network', () => {
+  // PAPERWALL_NETWORK would pay with real money: the flag has to win
+  it('fetch pays only on it', async () => {
+    vi.stubEnv('PAPERWALL_NETWORK', BASE_REAL);
+    site.offers = REAL_FIRST;
+    await runCli('fetch', PAGES['402'], '--max-price', '1', '--network', SKALE_TEST);
+    expect(site.signed).toEqual([SKALE_TEST]);
+  });
+
+  it('serve pays only on it', async () => {
+    vi.stubEnv('PAPERWALL_NETWORK', BASE_REAL);
+    site.offers = REAL_FIRST;
+    await runCli('serve', '--port', '0', '--host', '127.0.0.1', '--network', SKALE_TEST);
+    const server = await vi.mocked(createServer).mock.results[0]?.value;
+    await sendToA2A(server.url, PAGES['402']);
+    expect(site.signed).toEqual([SKALE_TEST]);
+  });
+
+  it('mcp pays only on it', async () => {
+    vi.stubEnv('PAPERWALL_NETWORK', BASE_REAL);
+    site.offers = REAL_FIRST;
+    await runCli('mcp', '--network', SKALE_TEST);
+    expect(startMcpServer).toHaveBeenCalledOnce();
+    await payWithMcp(PAGES['402']);
+    expect(site.signed).toEqual([SKALE_TEST]);
+  });
+
+  it('fetch refuses an unknown one before any request', async () => {
+    const request = vi.spyOn(globalThis, 'fetch');
+    const { stdout } = await runCli('fetch', PAGES['402'], '--network', 'eip155:1');
+    expect(JSON.parse(stdout)).toMatchObject({ ok: false, error: 'unsupported_network' });
+    expect(process.exitCode).toBe(2);
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['serve', createServer],
+    ['mcp', startMcpServer],
+  ])('%s does not start with an unknown one, from the flag or PAPERWALL_NETWORK', async (command, start) => {
+    expect((await runCli(command, '--network', 'eip155:1')).exitCodes).toEqual([1]);
+    vi.stubEnv('PAPERWALL_NETWORK', 'eip155:1');
+    const { stdout, exitCodes } = await runCli(command);
+    expect(JSON.parse(stdout)).toMatchObject({ ok: false, message: 'unsupported network: eip155:1' });
+    expect(exitCodes).toEqual([1]);
+    expect(start).not.toHaveBeenCalled();
   });
 });

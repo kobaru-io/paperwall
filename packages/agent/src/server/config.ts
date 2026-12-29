@@ -30,7 +30,7 @@ export function resolveServerConfig(cli: CliOptions): ServerConfig {
   // Undefined means the network is chosen automatically for each payment
   const network =
     resolveRequiredNetwork(cli.network) ??
-    (file?.network ? resolveRequiredNetwork(file.network) : undefined);
+    resolveRequiredNetwork(readFileNetwork(file?.network));
 
   const rawAuthTtl = parseInt(
     cli.authTtl ??
@@ -45,4 +45,22 @@ export function resolveServerConfig(cli: CliOptions): ServerConfig {
     envKeys.length > 0 ? envKeys : (file?.accessKeys ?? []);
 
   return { port, host, network, accessKeys, authTtl };
+}
+
+// -- Internal Helpers ---
+
+/**
+ * Check the network of server.json, which can hold any JSON value. Leaving it
+ * out means automatic; anything else that is not a network name is an error,
+ * so a mistake never widens the choice.
+ */
+function readFileNetwork(network: unknown): string | undefined {
+  if (network === undefined) return undefined;
+  if (typeof network !== 'string' || network.trim() === '') {
+    throw new Error(
+      `invalid "network" in ${SERVER_CONFIG_FILENAME}: expected a CAIP-2 network such as "eip155:8453", ` +
+      `got ${JSON.stringify(network)}. Remove it to choose the network automatically`,
+    );
+  }
+  return network;
 }
