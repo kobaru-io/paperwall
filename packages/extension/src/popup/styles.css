@@ -515,7 +515,7 @@ button, input { font-family: inherit; }
 .history-detail-value {
   font-family: var(--font-mono);
   font-size: 11px;
-  word-break: break-all;
+  overflow-wrap: anywhere;
   flex: 1;
 }
 

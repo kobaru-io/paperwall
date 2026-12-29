@@ -3,9 +3,9 @@ import {
   encryptKey,
   decryptKey,
 } from './key-manager.js';
-import { fetchBalance, fetchBalances } from './balance.js';
+import { clearBalanceCache, fetchBalance, fetchBalances } from './balance.js';
 import { evaluateRules } from './auto-pay-rules.js';
-import { selectNetwork, type AcceptEntry, type ResolvedPaymentOption } from './network-selector.js';
+import { selectNetwork, type ResolvedPaymentOption } from './network-selector.js';
 import {
   getSupported,
   verify,
@@ -14,6 +14,7 @@ import {
   type PaymentRequirements,
   type PaymentPayload,
   type SettleResponse,
+  type VerifyResponse,
   type FacilitatorError,
 } from './facilitator.js';
 import { initializePaymentClient, createSignedPayload } from './payment-client.js';
@@ -379,14 +380,19 @@ async function handlePageHasPaperwall(
   }
 
   const siteKey =
-    typeof message['siteKey'] === 'string' && message['siteKey'] ? message['siteKey'] : undefined;
+    typeof message['siteKey'] === 'string' ? message['siteKey'].trim() || undefined : undefined;
+  if (siteKey && isSecretApiKey(siteKey)) {
+    return { success: false, error: 'This page publishes a secret API key instead of a site key' };
+  }
 
-  // S7: Validate payTo addresses with EIP-55 checksum. Only a page with a site
-  // key may leave one out: the facilitator then names the publisher's wallet.
+  // S7: Validate payTo addresses with EIP-55 checksum. Only a client mode page
+  // with a site key may leave one out: the facilitator then names the wallet.
+  const mode = (message['mode'] as string | null | undefined) ?? 'client';
+  const mayOmitWallet = siteKey !== undefined && mode === 'client';
   let accepts: ActivePageState['signal']['accepts'];
   try {
     accepts = samePrice.map((accept) =>
-      accept.payTo === undefined && siteKey
+      accept.payTo === undefined && mayOmitWallet
         ? accept
         : { ...accept, payTo: getAddress(accept.payTo as string) });
   } catch {
@@ -402,7 +408,7 @@ async function handlePageHasPaperwall(
     facilitatorUrl,
     price,
     network,
-    mode: (message['mode'] as string) ?? 'client',
+    mode,
     siteKey,
     signal: { ...signal, accepts },
     optimistic: (message['optimistic'] as string) !== 'false',
@@ -546,15 +552,22 @@ async function handleGetPageState(
     const wallet = localData['wallet'] as WalletData | undefined;
     if (wallet) {
       const { accepts } = pageState.signal;
-      const balances = await fetchBalances(wallet.address, accepts.map((a) => a.network));
+      let offers: ReadonlyArray<PageOffer> = accepts;
+      try {
+        ({ offers } = await findPayableOffers(pageState, accepts, POPUP_READ_TIMEOUT_MS));
+      } catch (err) {
+        // The payment reads the wallets again, and refuses without them
+        console.warn(`[paperwall ${ts()}] Could not read the wallets of the page:`, err);
+      }
+      const balances = await fetchBalances(wallet.address, offers.map((a) => a.network));
+      const resolved = selectNetwork(offers, balances, pageState.price);
       // Without any balance the networks did not answer, so nothing is known
-      if (balances.size > 0) {
-        const resolved = selectNetwork(accepts, balances, pageState.price);
-        canAfford = resolved !== null;
-        if (resolved && resolved.network !== network) {
-          network = resolved.network;
-          await updateActivePage(tabId, pageState, { network });
-        }
+      if (offers.length === 0 || balances.size > 0) canAfford = resolved !== null;
+
+      const shown = resolved ?? offers.find((a) => a.network === network) ?? offers[0];
+      if (shown && shown.network !== network) {
+        network = shown.network;
+        await updateActivePage(tabId, pageState, { network });
       }
     }
   }
@@ -634,52 +647,28 @@ async function handleSignAndPay(tabId: number, options: PayOptions): Promise<Mes
       : isTestnet(options.approved.network);
     const allowed = testnetOnly ? accepts.filter((a) => isTestnet(a.network)) : accepts;
 
-    // A page that only publishes a site key gets its wallets from the
-    // facilitator. An offer whose network has no wallet is never paid.
-    let supported: SupportedResponse | undefined;
-    if (allowed.some((a) => a.payTo === undefined)) {
-      supported = await getSupported(pageState.facilitatorUrl, pageState.siteKey);
-    }
-    const offers = resolveRecipients(allowed, supported);
+    const { offers, supported: announced } = await findPayableOffers(pageState, allowed);
     if (offers.length === 0) {
-      return refusePayment(tabId, pageState, 'The facilitator announced no wallet for the networks of this page');
+      return await refusePayment(tabId, pageState, 'The facilitator announced no wallet for the networks of this page');
     }
 
     // 2. Fetch balances for all advertised networks in parallel
     const acceptNetworks = offers.map((a) => a.network);
     const balances = await fetchBalances(wallet.address, acceptNetworks);
 
-    // 3. Build priority list of viable networks using selectNetwork
-    // Build full sorted priority list for retry support
+    // 3. Build the priority list of viable networks, for retry support
     const viableNetworks = buildViableNetworkList(offers, balances, pageState.price);
 
     if (viableNetworks.length === 0) {
       setBadgeError(tabId);
-      // Find best balance for error message
-      let bestFormatted = '0.00';
-      for (const bal of balances.values()) {
-        bestFormatted = bal.formatted;
-        break;
-      }
-
-      // Build per-network breakdown for the UI
-      const networkBalances: Record<string, { network: string; formatted: string }> = {};
-      for (const [caip2, bal] of balances.entries()) {
-        networkBalances[caip2] = { network: caip2, formatted: bal.formatted };
-      }
-
-      return {
-        success: false,
-        error: `Insufficient balance: have ${bestFormatted}, need ${formatUsdcFromString(pageState.price)}`,
-        networkBalances,
-        needed: formatUsdcFromString(pageState.price),
-      };
+      return insufficientBalance(balances, pageState.price);
     }
 
     // 4. Try each viable network in priority order
-    supported ??= await getSupported(pageState.facilitatorUrl, pageState.siteKey);
+    const supported = announced ?? await getSupported(pageState.facilitatorUrl, pageState.siteKey);
     const requestId = crypto.randomUUID();
     let lastReason = '';
+    const withoutFunds: string[] = [];
 
     for (const resolved of viableNetworks) {
       const attemptResult = await attemptPaymentOnNetwork(
@@ -695,16 +684,22 @@ async function handleSignAndPay(tabId: number, options: PayOptions): Promise<Mes
 
       // Network failed — log and try next
       lastReason = attemptResult.reason;
+      if (isInsufficientFunds(lastReason)) withoutFunds.push(resolved.network);
       console.log(`[paperwall ${ts()}] Payment failed on ${resolved.network}, trying next network:`, lastReason);
     }
 
-    // All networks exhausted
-    return refusePayment(tabId, pageState, lastReason);
+    // All networks exhausted. The page never learns about the balance.
+    const refused = await refusePayment(tabId, pageState, lastReason);
+    if (withoutFunds.length === 0) return refused;
+
+    // The cached balance was wrong, so read it again
+    clearBalanceCache();
+    return insufficientBalance(await fetchBalances(wallet.address, withoutFunds), pageState.price);
   } catch (err) {
     const errorMessage =
       err instanceof Error ? err.message : 'Unknown payment error';
     if (isFacilitatorRefusal(err)) {
-      return refusePayment(tabId, pageState, errorMessage);
+      return await refusePayment(tabId, pageState, errorMessage);
     }
     console.error(`[paperwall ${ts()}] Payment failed:`, { error: errorMessage });
 
@@ -745,22 +740,72 @@ async function reasonToRefuse(
 /** What the reader is told about any refusal. The reason goes to the console. */
 const PAYMENT_REFUSED_MESSAGE = 'The payment could not be completed. You were not charged.';
 
-/** Ends a payment that was refused before the reader could be charged. */
-function refusePayment(tabId: number, page: ActivePageState, reason: string): MessageResponse {
+const REFUSED_AFTER_UNKNOWN_MESSAGE =
+  'This payment could not be completed. An earlier payment for this page may still go through.';
+
+/** An earlier payment without a clear outcome may still charge the reader. */
+function refusalMessage(earlier: PagePayment | null | undefined): string {
+  return earlier?.status === 'unknown' ? REFUSED_AFTER_UNKNOWN_MESSAGE : PAYMENT_REFUSED_MESSAGE;
+}
+
+/** Ends a payment that was refused before it could charge the reader. */
+async function refusePayment(tabId: number, page: ActivePageState, reason: string): Promise<MessageResponse> {
   console.error(`[paperwall ${ts()}] Payment refused:`, { reason });
   setBadgeError(tabId);
-  void postToPage(tabId, page, {
-    type: 'PAYMENT_COMPLETE',
+  const error = refusalMessage(await getPagePayment(tabId, page));
+  void postToPage(tabId, page, { type: 'PAYMENT_COMPLETE', success: false, error });
+  return { success: false, error };
+}
+
+/** True for the x402 reasons that mean the reader's balance is too low. */
+function isInsufficientFunds(reason: string): boolean {
+  return /insufficient_(funds|balance)$/.test(reason);
+}
+
+/**
+ * Explains a balance that is too low. A facilitator may report one that the
+ * networks do not confirm: the balances are then left out.
+ */
+function insufficientBalance(
+  balances: ReadonlyMap<string, { readonly raw: string; readonly formatted: string }>,
+  price: string,
+): MessageResponse & { readonly error: string } {
+  const needed = formatUsdcFromString(price);
+  const short = [...balances].filter(([, balance]) => BigInt(balance.raw) < BigInt(price));
+  const have = short[0]?.[1].formatted;
+  if (have === undefined) return { success: false, error: `Insufficient balance: need ${needed}` };
+  return {
     success: false,
-    error: PAYMENT_REFUSED_MESSAGE,
-  });
-  return { success: false, error: PAYMENT_REFUSED_MESSAGE };
+    error: `Insufficient balance: have ${have}, need ${needed}`,
+    networkBalances: Object.fromEntries(
+      short.map(([network, { formatted }]) => [network, { network, formatted }]),
+    ),
+    needed,
+  };
 }
 
 // ── Recipients ────────────────────────────────────────────────────
 
 type PageOffer = ActivePageState['signal']['accepts'][number];
 type PayableOffer = PageOffer & { readonly payTo: string };
+
+/** The popup waits for the wallets, and the page chose the server it asks. */
+const POPUP_READ_TIMEOUT_MS = 5_000;
+
+/**
+ * The offers that have a wallet. A page that only publishes a site key gets its
+ * wallets from the facilitator: `supported` is the answer, when it was asked.
+ */
+async function findPayableOffers(
+  page: ActivePageState,
+  offers: ReadonlyArray<PageOffer>,
+  timeoutMs?: number,
+): Promise<{ offers: PayableOffer[]; supported?: SupportedResponse }> {
+  const supported = offers.some((offer) => offer.payTo === undefined)
+    ? await getSupported(page.facilitatorUrl, page.siteKey, timeoutMs)
+    : undefined;
+  return { offers: resolveRecipients(offers, supported), supported };
+}
 
 /**
  * Fills each offer without a wallet with the one the facilitator announces for
@@ -801,7 +846,7 @@ function findSupportedKind(
 // ── Network Priority List Builder ─────────────────────────────────
 
 function buildViableNetworkList(
-  accepts: ReadonlyArray<AcceptEntry & { readonly payTo: string }>,
+  accepts: ReadonlyArray<PayableOffer>,
   balances: ReadonlyMap<string, { raw: string }>,
   requiredAmount: string,
 ): ResolvedPaymentOption[] {
@@ -908,12 +953,19 @@ async function attemptPaymentOnNetwork(
   const skipVerify = settings['skipVerify'] === true;
 
   if (!skipVerify) {
-    const verifyResult = await verify(
-      pageState.facilitatorUrl,
-      pageState.siteKey,
-      paymentPayload,
-      paymentRequirements,
-    );
+    let verifyResult: VerifyResponse;
+    try {
+      verifyResult = await verify(
+        pageState.facilitatorUrl,
+        pageState.siteKey,
+        paymentPayload,
+        paymentRequirements,
+      );
+    } catch (err) {
+      // Only a clear refusal lets the next network be tried
+      if (!isFacilitatorRefusal(err) || !err.refused) throw err;
+      return { success: false, reason: err.message };
+    }
 
     if (!verifyResult.isValid) {
       return {
@@ -979,12 +1031,7 @@ async function attemptPaymentOnNetwork(
 
   let settleResult: SettleResponse;
   try {
-    settleResult = await settle(
-      pageState.facilitatorUrl,
-      pageState.siteKey,
-      paymentPayload,
-      paymentRequirements,
-    );
+    settleResult = await sendPayment(pageState, paymentPayload, paymentRequirements);
   } catch (err) {
     if (isOutcomeUnknown(err)) {
       // Paying on another network could charge the reader twice, so stop here
@@ -1019,6 +1066,19 @@ async function attemptPaymentOnNetwork(
   };
 }
 
+/** Settles a payment. Whatever the outcome, the cached balance may be wrong after it. */
+async function sendPayment(
+  page: ActivePageState,
+  payload: PaymentPayload,
+  requirements: PaymentRequirements,
+): Promise<SettleResponse> {
+  try {
+    return await settle(page.facilitatorUrl, page.siteKey, payload, requirements);
+  } finally {
+    clearBalanceCache();
+  }
+}
+
 function buildReceipt(settled: SettleResponse, record: PaymentRecord): PageReceipt {
   return {
     txHash: settled.transaction,
@@ -1046,7 +1106,7 @@ async function settleInBackground(
   try {
     // Only an answer from settle() decides whether the reader was charged. A
     // storage error afterwards must not reopen the payment.
-    const outcome = await settle(page.facilitatorUrl, page.siteKey, paymentPayload, paymentRequirements).then(
+    const outcome = await sendPayment(page, paymentPayload, paymentRequirements).then(
       (result) => ({ receipt: buildReceipt(result, record) }),
       (error: unknown) => ({ error }),
     );
@@ -1066,13 +1126,16 @@ async function settleInBackground(
     console.error(`[paperwall ${ts()}] Settlement failed:`, { requestId, error: reason });
 
     const outcomeUnknown = isOutcomeUnknown(outcome.error);
-    const errorMessage = outcomeUnknown ? reason : PAYMENT_REFUSED_MESSAGE;
+    const errorMessage = outcomeUnknown ? reason : refusalMessage(earlier);
     if (outcomeUnknown) {
       // The history record stays pending, and the budget stays deducted
       await bestEffort('page payment', () => setPagePayment(tabId, page, { status: 'unknown' }));
     } else {
       await bestEffort('page payment', () => setPagePayment(tabId, page, earlier));
-      await bestEffort('history', () => updatePaymentStatus(requestId, 'failed', { error: errorMessage }));
+      const error = isInsufficientFunds(reason)
+        ? insufficientBalance(new Map(), page.price).error
+        : PAYMENT_REFUSED_MESSAGE;
+      await bestEffort('history', () => updatePaymentStatus(requestId, 'failed', { error }));
       if (autoPay) await bestEffort('budget refund', () => refundSpending(page.origin, page.price));
     }
     void postToPage(tabId, page, { type: 'PAYMENT_SETTLE_FAILED', success: false, error: errorMessage });
@@ -1198,7 +1261,7 @@ function isOutcomeUnknown(err: unknown): boolean {
  * True when the facilitator answered with an error before any settlement. An
  * unsafe facilitator URL is not a refusal: nothing was ever sent.
  */
-function isFacilitatorRefusal(err: unknown): boolean {
+function isFacilitatorRefusal(err: unknown): err is FacilitatorError {
   return err instanceof Error && err.name === 'FacilitatorError' && (err as FacilitatorError).code !== 'INVALID_URL';
 }
 
@@ -1209,6 +1272,14 @@ async function bestEffort(what: string, task: () => Promise<unknown>): Promise<v
   } catch (err) {
     console.error(`[paperwall ${ts()}] Could not save ${what}:`, err);
   }
+}
+
+/**
+ * Same check as the SDK. Also matches keys pasted with a prefix, quotes,
+ * whitespace or invisible characters.
+ */
+function isSecretApiKey(value: string): boolean {
+  return /kbr_(live|test)_/i.test(value.replace(/[\s\p{Cf}]/gu, ''));
 }
 
 /** False when a known network is offered with a token other than its USDC. */

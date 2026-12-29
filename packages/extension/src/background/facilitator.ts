@@ -39,6 +39,7 @@ export function clearSupportedCache(): void {
 export async function getSupported(
   facilitatorUrl: string,
   siteKey?: string,
+  timeoutMs?: number,
 ): Promise<SupportedResponse> {
   // Validate facilitator URL for security
   if (!isAllowedFacilitatorUrl(facilitatorUrl)) {
@@ -55,13 +56,13 @@ export async function getSupported(
 
   const url = `${facilitatorUrl.replace(/\/$/, '')}/supported`;
   const headers = buildHeaders(siteKey);
-
-  if (siteKey) {
-    return fetchWithTimeout(url, { method: 'GET', headers, cache: 'no-store' }, readJson<SupportedResponse>);
-  }
-
-  const data = await fetchWithTimeout(url, { method: 'GET', headers }, readJson<SupportedResponse>);
-  supportedCache.set(facilitatorUrl, { data, timestamp: Date.now() });
+  const data = await fetchWithTimeout(
+    url,
+    { method: 'GET', headers, ...(siteKey ? { cache: 'no-store' as const } : {}) },
+    readSupported,
+    timeoutMs,
+  );
+  if (!siteKey) supportedCache.set(facilitatorUrl, { data, timestamp: Date.now() });
   return data;
 }
 
@@ -207,11 +208,12 @@ async function fetchWithTimeout<T>(
   url: string,
   options: RequestInit,
   read: (response: Response) => Promise<T>,
+  timeoutMs = REQUEST_TIMEOUT_MS,
 ): Promise<T> {
   const controller = new AbortController();
   const timeoutId = setTimeout(
     () => controller.abort(),
-    REQUEST_TIMEOUT_MS,
+    timeoutMs,
   );
 
   try {
@@ -226,16 +228,34 @@ async function fetchWithTimeout<T>(
 
 async function readJson<T>(response: Response): Promise<T> {
   await assertOk(response);
-  return (await response.json()) as T;
+  const body: unknown = await response.json().catch((err: unknown) => {
+    // A dropped or timed out body is a network error, not an answer
+    if (err instanceof SyntaxError) return null;
+    throw err;
+  });
+  if (body === null || typeof body !== 'object') throw malformedAnswer();
+  return body as T;
+}
+
+async function readSupported(response: Response): Promise<SupportedResponse> {
+  const data = await readJson<SupportedResponse>(response);
+  if (!Array.isArray(data.kinds)) throw malformedAnswer();
+  return { ...data, kinds: data.kinds.filter((kind) => kind !== null && typeof kind === 'object') };
+}
+
+function malformedAnswer(): FacilitatorError {
+  return new FacilitatorError('The facilitator sent a malformed answer', 'FACILITATOR_ERROR');
 }
 
 async function assertOk(response: Response): Promise<void> {
   if (response.ok) return;
+  const refused = REFUSED_STATUSES.has(response.status);
 
   if (response.status === 401) {
     throw new FacilitatorError(
       'Unauthorized: invalid or missing site key',
       'UNAUTHORIZED',
+      refused,
     );
   }
 
@@ -243,21 +263,23 @@ async function assertOk(response: Response): Promise<void> {
     throw new FacilitatorError(
       'Facilitator rate limit exceeded',
       'RATE_LIMITED',
+      refused,
     );
   }
 
   // Try to parse error body
   let message = `Facilitator error: HTTP ${response.status}`;
   try {
-    const body = (await response.json()) as { error?: string };
-    if (body.error) {
-      message = body.error;
+    const body = (await response.json()) as { error?: unknown; invalidReason?: unknown };
+    const reason = body.invalidReason ?? body.error;
+    if (typeof reason === 'string' && reason) {
+      message = reason.slice(0, MAX_TEXT_LENGTH);
     }
   } catch {
     // Ignore parse errors
   }
 
-  throw new FacilitatorError(message, 'FACILITATOR_ERROR');
+  throw new FacilitatorError(message, 'FACILITATOR_ERROR', refused);
 }
 
 /** The payment may have gone through, although no confirmation arrived. */
@@ -273,10 +295,13 @@ export class SettlementUnknownError extends Error {
 
 export class FacilitatorError extends Error {
   readonly code: string;
+  /** True for the HTTP statuses that settle() also takes as a clear refusal. */
+  readonly refused: boolean;
 
-  constructor(message: string, code: string) {
+  constructor(message: string, code: string, refused = false) {
     super(message);
     this.name = 'FacilitatorError';
     this.code = code;
+    this.refused = refused;
   }
 }

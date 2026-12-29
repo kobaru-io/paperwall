@@ -27,7 +27,11 @@ vi.mock('../src/background/facilitator.js', () => ({
   settle: vi.fn(),
   verify: vi.fn(),
 }));
-vi.mock('../src/background/balance.js', () => ({ fetchBalance: vi.fn(), fetchBalances: vi.fn() }));
+vi.mock('../src/background/balance.js', () => ({
+  fetchBalance: vi.fn(),
+  fetchBalances: vi.fn(),
+  clearBalanceCache: vi.fn(),
+}));
 vi.mock('../src/background/payment-client.js', () => ({
   initializePaymentClient: vi.fn(),
   createSignedPayload: vi.fn(async () => ({})),
