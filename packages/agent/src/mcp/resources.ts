@@ -1,5 +1,6 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { getAddress, getBalance } from '../wallet.js';
+import { getAddress } from '../wallet.js';
+import { getNetworkBalances, readPaymentNetworks } from '../balances.js';
 import { readStoredBudget, smallestToUsdc, usdcToSmallest, describeInvalidBudget } from '../budget.js';
 import { getTodayTotal, getLifetimeTotal, getRecent } from '../history.js';
 import { getNetwork } from '../networks.js';
@@ -77,22 +78,31 @@ function registerWalletBalance(server: McpServer): void {
     'wallet-balance',
     'paperwall://wallet/balance',
     {
-      description: 'Current USDC balance on the configured network',
+      description: 'Current USDC balance on each network that payments can use, in the order they are tried. '
+        + 'A network with "error" did not answer: its balance is unknown, not zero',
       mimeType: 'application/json',
     },
     async () => {
       try {
-        const balance = await getBalance();
+        // The address comes first, so that a missing wallet is not reported as a network failure
+        const address = await getAddress();
+        const { order, refusal } = readPaymentNetworks();
+        const balances = await getNetworkBalances(order);
 
         return {
           contents: [{
             uri: 'paperwall://wallet/balance',
             mimeType: 'application/json',
             text: JSON.stringify({
-              address: balance.address,
-              balance: balance.balanceFormatted,
-              currency: balance.asset,
-              network: balance.network,
+              address,
+              currency: 'USDC',
+              networks: balances.map(({ network, name, testnet, ...result }) => ({
+                network,
+                name,
+                testnet,
+                ...(result.error ? { error: result.error } : { balance: result.balanceFormatted }),
+              })),
+              warning: refusal?.message,
             }),
           }],
         };

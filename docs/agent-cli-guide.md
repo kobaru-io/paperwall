@@ -272,6 +272,16 @@ Queries the blockchain for your current USDC balance.
 }
 ```
 
+A network that does not answer shows `unavailable` instead of an amount, and the total says that it is incomplete. In JSON, its entry has `error` and no balance:
+
+```json
+{ "networkId": "eip155:8453", "name": "Base Mainnet", "testnet": false, "error": "unavailable" }
+```
+
+If no network answers, the command fails with `balance_error` (exit code 1).
+
+All supported networks are listed, including the ones that payments cannot use because of a [network preference](#network-commands) or `PAPERWALL_NETWORK`.
+
 ### Show address
 
 ```bash
@@ -786,7 +796,7 @@ paperwall wallet import --key 0x... --force
 ### Network or facilitator errors
 
 - Check your internet connection
-- Check one network at a time with `paperwall wallet balance --network eip155:8453`: it reports an error if the network doesn't respond. Without `--network`, a network that is down shows as `$0.00`
+- Run `paperwall wallet balance`: a network that is down shows as `unavailable`. Add `--network eip155:8453` to check only one
 - If the facilitator is down, payments will fail but free content still works
 
 > For A2A server troubleshooting (port conflicts, authentication errors, receipt issues), see the [A2A server guide](a2a-server-guide.md#troubleshooting).

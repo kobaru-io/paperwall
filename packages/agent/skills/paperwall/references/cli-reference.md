@@ -141,6 +141,10 @@ Response, with one entry per network:
 }
 ```
 
+A network that did not answer has `"error": "unavailable"` and no `balance` or `balanceFormatted`: its balance is unknown, not zero. If no network answers, the response is `balance_error` (exit 1).
+
+The list includes networks that payments cannot use because of `network prefer --no-fallback` or `PAPERWALL_NETWORK`. See `order` in `network status`.
+
 ### wallet address
 
 Get the wallet's Ethereum address.

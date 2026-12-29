@@ -113,7 +113,7 @@ This generates a fresh keypair. The CLI prompts you to choose how the private ke
 
 The key is stored at `~/.paperwall/wallet.json` (encrypted file modes) or in the OS credential store (keychain mode).
 
-Fund the wallet by sending USDC to its address on a [supported network](agent-cli-guide.md#supported-networks). The wallet balance resource shows only the wallet's configured network (by default, SKALE Testnet); `wallet balance` shows all of them:
+Fund the wallet by sending USDC to its address on a [supported network](agent-cli-guide.md#supported-networks). The [wallet balance resource](#paperwallwalletbalance) shows the networks that payments can use; `wallet balance` shows every supported network:
 
 ```bash
 node packages/agent/dist/cli.js wallet address   # get your address
@@ -476,18 +476,27 @@ Returns `{"error": "no_wallet", "message": "..."}` if no wallet is configured.
 
 ### `paperwall://wallet/balance`
 
-Current USDC balance on the configured network. Queries the blockchain in real time.
+Current USDC balance on each network that payments can use. Queries the blockchain in real time.
 
 ```json
 {
   "address": "0x742d35Cc6634C0532925a3b844Bc9e7595f2bD28",
-  "balance": "12.50",
   "currency": "USDC",
-  "network": "eip155:324705682"
+  "networks": [
+    { "network": "eip155:324705682", "name": "SKALE Testnet", "testnet": true, "balance": "12.50" },
+    { "network": "eip155:84532", "name": "Base Sepolia", "testnet": true, "balance": "0.00" },
+    { "network": "eip155:1187947933", "name": "SKALE Mainnet", "testnet": false, "balance": "3.00" },
+    { "network": "eip155:8453", "name": "Base Mainnet", "testnet": false, "error": "unavailable" }
+  ]
 }
 ```
 
-Returns `{"error": "rpc_error", "message": "..."}` on RPC failure, `{"error": "no_wallet", "message": "..."}` if no wallet.
+- **Order:** the one [payments use](agent-cli-guide.md#how-the-network-is-chosen). A payment goes to the first network that the site accepts and that has enough balance.
+- **Networks left out:** with `PAPERWALL_NETWORK` or `mcp --network`, the list has only that network. With `paperwall network prefer --no-fallback`, it has only the preferred family.
+- **`error` instead of `balance`:** the network did not answer. Its balance is unknown, not zero.
+- **`warning`:** present when every payment is refused because `network.json` is invalid or `PAPERWALL_NETWORK` is not supported. It says how to fix it. The list then has every supported network.
+
+Returns `{"error": "rpc_error", "message": "..."}` if no network answered, `{"error": "no_wallet", "message": "..."}` if no wallet.
 
 ### `paperwall://budget/status`
 
@@ -638,7 +647,7 @@ For clients with existing config files, the wizard merges the Paperwall entry in
 | `fetch_url` returns `budget_exceeded` | Spending limit hit | Use `set_budget` tool or run `paperwall budget set` with higher limits |
 | `fetch_url` returns `no_budget` | No budget set and no `maxPrice` | Either set a budget first or pass `maxPrice` in the tool call |
 | `fetch_url` returns `invalid_budget` | `budget.json` has a malformed limit (e.g. written by an older version), or cannot be parsed | Replace the limit named in `invalidKeys` with `set_budget` or `paperwall budget set`; if `invalidKeys` is `["budget.json"]`, repair or delete the file |
-| Balance resource shows error | RPC node unreachable | Check internet connection; the network's RPC may be temporarily down |
+| Balance resource returns `rpc_error`, or a network has `"error": "unavailable"` | RPC node unreachable | Check internet connection; the network's RPC may be temporarily down |
 | Codex shows "invalid TOML" | Syntax error in `config.toml` | Check for mismatched quotes or brackets in `~/.codex/config.toml` |
 | OpenCode ignores the server | Wrong JSON structure | Ensure you use `"mcp"` key (not `"mcpServers"`) and `"command"` as array |
 | Gemini CLI ignores the server | Config not in right file | Ensure `~/.gemini/settings.json` has `"mcpServers"` key (not `"mcp"`) |

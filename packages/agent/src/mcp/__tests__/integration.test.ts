@@ -84,6 +84,7 @@ describe('MCP server integration', () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'paperwall-mcp-int-'));
     originalHome = process.env['HOME'];
     process.env['HOME'] = tmpDir;
+    vi.stubEnv('PAPERWALL_NETWORK', undefined);
     fs.mkdirSync(path.join(tmpDir, '.paperwall'), { mode: 0o700 });
 
     // Default mocks
@@ -111,6 +112,7 @@ describe('MCP server integration', () => {
   });
 
   afterEach(async () => {
+    vi.unstubAllEnvs();
     process.env['HOME'] = originalHome;
     fs.rmSync(tmpDir, { recursive: true, force: true });
     vi.restoreAllMocks();
@@ -322,8 +324,14 @@ describe('MCP server integration', () => {
 
     const result = await client.readResource({ uri: 'paperwall://wallet/balance' });
     const parsed = JSON.parse(result.contents[0]!.text as string);
-    expect(parsed.balance).toBe('12.50');
     expect(parsed.currency).toBe('USDC');
+    expect(parsed.networks).toHaveLength(4);
+    expect(parsed.networks[0]).toEqual({
+      network: 'eip155:324705682', name: 'SKALE Testnet', testnet: true, balance: '12.50',
+    });
+    // Replaced by the list
+    expect(parsed).not.toHaveProperty('balance');
+    expect(parsed).not.toHaveProperty('network');
   });
 
   it('should read wallet-balance resource with RPC error', async () => {
