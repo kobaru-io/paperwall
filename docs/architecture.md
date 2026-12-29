@@ -298,13 +298,14 @@ Delegates EIP-712 signing to the `@x402/evm` library (`ExactEvmScheme` via `x402
 The popup is a vanilla TypeScript application with no framework. It programmatically creates DOM elements.
 
 **Routing** (`index.ts`):
-1. Sends `GET_WALLET_STATE` -- if no wallet exists, renders the setup screen.
+1. Sends `GET_WALLET_STATE` -- if no wallet exists, renders the data consent and then the setup screen.
 2. If a wallet exists but is locked, renders the unlock screen.
 3. If unlocked, queries the active tab for `GET_PAGE_STATE`.
 4. If a Paperwall page is detected, renders the payment prompt.
 5. Otherwise, renders the dashboard.
 
 **Screens:**
+- **Data consent** -- shown before Setup when there is no wallet. Having a wallet means the reader agreed; without one, the service worker ignores pages.
 - **Setup** -- password input (12+ characters, 3-of-4 character categories), confirm, create wallet.
 - **Onboarding** -- first-run spending limits setup after wallet creation. Sets daily limit, monthly limit, and default per-site budget.
 - **Unlock** -- password input with brute-force counter display.

@@ -1,6 +1,6 @@
 # Extension store listing
 
-The text to paste in the Chrome Web Store and Firefox Add-ons listings. Both stores require the description to cover every feature: the Chrome Web Store rejected version 0.4.0 because the listing did not mention auto-pay budgets.
+The text to paste in the Chrome Web Store, Firefox Add-ons and Microsoft Edge Add-ons listings. The stores require the description to cover every feature: the Chrome Web Store rejected version 0.4.0 because the listing did not mention auto-pay budgets.
 
 When a release adds, changes or removes a feature, update this file in the same pull request and paste the new text in the stores before pushing the tag. The release workflow cannot do it: it sends the package, not the listing.
 
@@ -38,6 +38,7 @@ HISTORY AND STATS
 • Open Paperwall in a full browser tab for more space.
 
 SECURITY AND PRIVACY
+• Paperwall asks for your permission before you create a wallet. It stores and sends nothing before that.
 • Your private key is encrypted with your password and stays on your device. The wallet locks when you close the browser. After 5 wrong passwords you must wait 5 minutes to try again.
 • Payment history, which includes the address of the pages you paid for, is stored on your device.
 • To make a payment, Paperwall sends the page address, your wallet address and the signed payment to the payment service. The website receives your wallet address. Payments are public on the blockchain.
@@ -70,6 +71,7 @@ Asked in the **Privacy practices** tab of the Chrome dashboard.
 | Store | Where | Declare |
 |-------|-------|---------|
 | Chrome | **Privacy practices** tab, data usage | Financial and payment information, authentication information, web history |
+| Edge | **Privacy** page, data usage | Same as Chrome |
 | Firefox | `data_collection_permissions` in the manifest | `browsingActivity` (address of the page paid for), `financialAndPaymentInfo` (wallet address and signed payment) |
 
 Keep both in step with the [privacy page](https://www.paperwall.app/privacy).

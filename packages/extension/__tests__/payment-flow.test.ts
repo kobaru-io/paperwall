@@ -153,8 +153,9 @@ describe('payment-flow', () => {
   });
 
   describe('PAGE_HAS_PAPERWALL', () => {
-    it('stores ActivePageState and sets badge to "$"', async () => {
-      const response = await sendMessage({
+    it('stores ActivePageState and sets badge to "$", only for a reader with a wallet', async () => {
+      await setupUnlockedWallet();
+      const announcement = {
         type: 'PAGE_HAS_PAPERWALL',
         origin: 'https://example.com',
         url: 'https://example.com/article',
@@ -174,12 +175,21 @@ describe('payment-flow', () => {
             payTo: '0x70997970C51812dc3A010C7d01b50e0d17dc79C8',
           }],
         },
-      });
+      };
+      const response = await sendMessage(announcement);
 
       expect(response.success).toBe(true);
       expect(setBadgeTextMock).toHaveBeenCalledWith(
         expect.objectContaining({ text: '$' }),
       );
+
+      // A reader without a wallet has not agreed to the use of their data yet
+      localStorageMock._reset();
+      sessionStorageMock._reset();
+      setBadgeTextMock.mockClear();
+      expect(await sendMessage(announcement)).toMatchObject({ success: false });
+      expect(sessionStorageMock._getStore()).toEqual({});
+      expect(setBadgeTextMock).not.toHaveBeenCalled();
     });
   });
 
@@ -222,6 +232,7 @@ describe('payment-flow', () => {
     };
 
     it('proceeds when origin matches sender.tab.url', async () => {
+      await setupUnlockedWallet();
       const response = await sendMessageWithSender(validMessage, {
         tab: { id: 1, url: 'https://example.com/article' } as chrome.tabs.Tab,
         url: 'https://example.com/article',
@@ -257,6 +268,7 @@ describe('payment-flow', () => {
 
   describe('EIP-55 address validation (S7)', () => {
     it('accepts valid EIP-55 checksummed payTo address', async () => {
+      await setupUnlockedWallet();
       const response = await sendMessage({
         type: 'PAGE_HAS_PAPERWALL',
         origin: 'https://example.com',
@@ -336,6 +348,7 @@ describe('payment-flow', () => {
 
   describe('GET_PAGE_STATE', () => {
     it('returns page info with canAfford computed', async () => {
+      await setupUnlockedWallet();
       // Set up page state first
       await sendMessage({
         type: 'PAGE_HAS_PAPERWALL',
@@ -358,9 +371,6 @@ describe('payment-flow', () => {
           }],
         },
       });
-
-      // Set up wallet with balance
-      await setupUnlockedWallet();
 
       vi.mocked(fetchBalance).mockResolvedValueOnce({
         raw: '50000',
@@ -935,6 +945,7 @@ describe('payment-flow', () => {
 
   describe('canAfford in GET_PAGE_STATE', () => {
     it('returns canAfford: true when balance is sufficient', async () => {
+      await setupUnlockedWallet();
       await sendMessage({
         type: 'PAGE_HAS_PAPERWALL',
         origin: 'https://example.com',
@@ -957,7 +968,6 @@ describe('payment-flow', () => {
         },
       });
 
-      await setupUnlockedWallet();
       vi.mocked(fetchBalance).mockResolvedValueOnce({
         raw: '50000',
         formatted: '0.05',
@@ -971,6 +981,7 @@ describe('payment-flow', () => {
     });
 
     it('returns canAfford: false when balance is insufficient', async () => {
+      await setupUnlockedWallet();
       await sendMessage({
         type: 'PAGE_HAS_PAPERWALL',
         origin: 'https://example.com',
@@ -993,7 +1004,6 @@ describe('payment-flow', () => {
         },
       });
 
-      await setupUnlockedWallet();
       vi.mocked(fetchBalance).mockResolvedValueOnce({
         raw: '5000',
         formatted: '0.005',

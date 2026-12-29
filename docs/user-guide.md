@@ -69,7 +69,7 @@ To make Paperwall easy to access:
 
 ## Step 2: Create your wallet
 
-The first time you click the Paperwall icon, you will see a screen that says **"Create Wallet."**
+The first time you click the Paperwall icon, it shows what the extension keeps on your device and what it sends. Nothing is stored or sent before you click **"I agree"**. Then you create your wallet.
 
 ### Choose a strong password
 
@@ -83,7 +83,7 @@ Your password protects your money. Choose a strong password:
 ### Create the wallet
 
 1. Click the **Paperwall icon** in your Chrome toolbar
-2. You will see the "Create Wallet" screen
+2. Read how your data is used and click **"I agree"**
 3. Type your password in the **"Password"** field
 4. Type the same password again in the **"Confirm Password"** field
 5. Click the **"Create Wallet"** button
@@ -106,7 +106,7 @@ You will then see your **dashboard** with:
 - Your **balance** (it will show $0.00 since your wallet is new)
 - Your **wallet address** (a long string starting with `0x` -- this is like your account number)
 
-Your wallet has been created and is ready to receive funds.
+Your wallet has been created and is ready to receive funds. If a page that asks for payment was already open, reload it.
 
 ---
 
