@@ -71,8 +71,9 @@ demo/
 ├── index.html          # Homepage with article grid
 ├── articles/           # Sample paywalled articles
 │   ├── article-1.html  # "The Rise of Micropayments" ($0.01)
-│   ├── article-2.html  # "Zero-Gas Transactions" ($0.01)
-│   └── article-3.html  # "The Ad-Free Web" ($0.01)
+│   ├── article-2.html  # "The Thirty-Cent Problem" ($0.01)
+│   ├── article-3.html  # "The Ad-Free Web" ($0.01)
+│   └── article-4.html  # "Multi-Chain Micropayments" ($0.01)
 └── css/
     └── style.css       # Site styles
 ```
@@ -121,7 +122,7 @@ Each article page includes two script tags:
 - Articles display normally with ads visible
 - No payment is triggered
 
-**With Paperwall Extension:**
+**With Paperwall Extension and a wallet** (create the wallet first, then open or reload the article):
 - SDK emits payment signal detected by extension
 - Extension shows popup: "Pay $0.01 USDC to remove ads?"
 - User approves → payment settles on-chain → ads removed
@@ -285,12 +286,12 @@ paperwall wallet create
 
 ## Network Configuration
 
-The demo uses SKALE Base Sepolia testnet:
+The demo accepts payments only on test networks, SKALE Testnet and Base Sepolia (`eip155:84532`), so it never charges real money. The settings for SKALE Testnet:
 
 | Parameter | Value |
 |-----------|-------|
 | **Chain ID (CAIP-2)** | `eip155:324705682` |
-| **Network Name** | SKALE Base Sepolia Testnet |
+| **Network Name** | SKALE Testnet |
 | **USDC Contract** | `0x2e08028E3C4c2356572E096d8EF835cD5C6030bD` |
 | **Token Name** | Bridged USDC (SKALE Bridge) |
 | **Token Symbol** | USDC |
@@ -306,11 +307,7 @@ The demo uses SKALE Base Sepolia testnet:
 - `data-price="100000"` = $0.10 USDC (100,000 micro-USDC)
 - `data-price="1000000"` = $1.00 USDC (1,000,000 micro-USDC)
 
-To use mainnet, update the `data-network` attribute:
-
-```html
-<script src="..." data-network="eip155:1187947933"></script>
-```
+The demo wallet is a sample address. To receive real payments, set up your own site as in the [publisher guide](../docs/publisher-guide.md), with your wallet address and a mainnet.
 
 ## Integration Guide
 

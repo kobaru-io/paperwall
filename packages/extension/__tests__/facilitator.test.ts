@@ -169,7 +169,7 @@ describe('facilitator', () => {
       vi.useRealTimers();
     });
 
-    it('different siteKeys do not share cache', async () => {
+    it('never caches with a site key', async () => {
       vi.spyOn(globalThis, 'fetch')
         .mockResolvedValueOnce(
           new Response(JSON.stringify({ kinds: [{ x402Version: 2, scheme: 'exact', network: 'eip155:a', extra: {} }], extensions: [], signers: {} }), {
@@ -184,8 +184,8 @@ describe('facilitator', () => {
           }),
         );
 
-      const first = await getSupported(BASE_URL, 'key-1');
-      const second = await getSupported(BASE_URL, 'key-2');
+      const first = await getSupported(BASE_URL, 'key');
+      const second = await getSupported(BASE_URL, 'key');
 
       expect(globalThis.fetch).toHaveBeenCalledTimes(2);
       expect(first.kinds[0]!.network).toBe('eip155:a');

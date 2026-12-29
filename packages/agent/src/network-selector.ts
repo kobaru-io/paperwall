@@ -3,7 +3,7 @@ import { getNetworkPriority, getExpectedAsset } from './networks.js';
 export interface AcceptEntry {
   readonly network: string;
   readonly asset?: string;
-  readonly payTo?: string;
+  readonly payTo: string;
 }
 
 export interface ResolvedPaymentOption {
@@ -22,14 +22,12 @@ export interface ResolvedPaymentOption {
  * @param accepts - Publisher-advertised payment options
  * @param balances - User balances keyed by CAIP-2 network identifier
  * @param requiredAmount - Payment amount in atomic units (decimal integer string)
- * @param defaultPayTo - Fallback recipient address when entry has no payTo
  * @returns The best viable resolved payment option, or null if none qualify
  */
 export function selectNetwork(
   accepts: ReadonlyArray<AcceptEntry>,
   balances: ReadonlyMap<string, { raw: string }>,
   requiredAmount: string,
-  defaultPayTo: string,
 ): ResolvedPaymentOption | null {
   const required = BigInt(requiredAmount);
 
@@ -59,7 +57,7 @@ export function selectNetwork(
       option: {
         network: entry.network,
         asset: resolvedAsset,
-        payTo: entry.payTo ?? defaultPayTo,
+        payTo: entry.payTo,
       },
       priority,
     });

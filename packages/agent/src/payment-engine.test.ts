@@ -15,7 +15,7 @@ const VALID_META_PAYLOAD = {
   x402Version: 2,
   mode: 'client',
   facilitatorUrl: 'https://gateway.kobaru.io',
-  siteKey: 'pwk_live_abc123',
+  siteKey: 'kbr_pub_abc123',
   accepts: [
     {
       scheme: 'exact',
@@ -178,7 +178,7 @@ describe('fetchWithPayment', () => {
     const supportedCall = fetchSpy.mock.calls[1] as [string, RequestInit];
     expect(supportedCall[0]).toBe('https://gateway.kobaru.io/supported');
     expect(supportedCall[1]?.headers).toEqual(
-      expect.objectContaining({ Authorization: 'Bearer pwk_live_abc123' }),
+      expect.objectContaining({ Authorization: 'Bearer kbr_pub_abc123' }),
     );
 
     // Verify /settle was called with correct auth
@@ -186,7 +186,7 @@ describe('fetchWithPayment', () => {
     expect(settleCall[0]).toBe('https://gateway.kobaru.io/settle');
     expect(settleCall[1]?.headers).toEqual(
       expect.objectContaining({
-        Authorization: 'Bearer pwk_live_abc123',
+        Authorization: 'Bearer kbr_pub_abc123',
         'Content-Type': 'application/json',
       }),
     );
@@ -572,7 +572,7 @@ describe('fetchWithPayment', () => {
       x402Version: 2,
       mode: 'server',
       facilitatorUrl: 'https://gateway.kobaru.io',
-      siteKey: 'pwk_live_abc123',
+      siteKey: 'kbr_pub_abc123',
       paymentUrl: 'https://nature.com/api/paperwall/pay',
       accepts: [
         {
@@ -1141,7 +1141,7 @@ describe('fetchWithPayment', () => {
   data-pay-to="0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
   data-price="10000"
   data-network="eip155:324705682"
-  data-site-key="pwk_live_abc123">
+  data-site-key="kbr_pub_abc123">
 </script>
 </head><body><h1>Premium Article</h1></body></html>`;
 
@@ -1191,7 +1191,7 @@ Paperwall.init({
   payTo: '0x70997970C51812dc3A010C7d01b50e0d17dc79C8',
   price: '10000',
   network: 'eip155:324705682',
-  siteKey: 'pwk_live_abc123',
+  siteKey: 'kbr_pub_abc123',
 });
 </script>
 </head><body><h1>Premium Article</h1></body></html>`;
@@ -1408,7 +1408,7 @@ Paperwall.init({
         x402Version: 2,
         mode: 'server',
         facilitatorUrl: 'https://gateway.kobaru.io',
-        siteKey: 'pwk_live_abc123',
+        siteKey: 'kbr_pub_abc123',
         paymentUrl: 'https://nature.com/api/paperwall/pay',
         accepts: [
           {
@@ -1605,7 +1605,7 @@ describe('fetchWithPayment multi-network', () => {
       x402Version: 2,
       mode: 'client',
       facilitatorUrl: 'https://gateway.kobaru.io',
-      siteKey: 'pwk_test_multi',
+      siteKey: 'kbr_pub_multi',
       accepts: [
         {
           scheme: 'exact',

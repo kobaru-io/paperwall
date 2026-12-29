@@ -17,7 +17,8 @@ export interface DetectedPage {
       network: string;
       amount: string;
       asset: string;
-      payTo: string;
+      /** Missing when the page only publishes a site key (`kbr_pub_…`). */
+      payTo?: string;
       maxTimeoutSeconds?: number;
       extra?: Record<string, unknown>;
     }>;

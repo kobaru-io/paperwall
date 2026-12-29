@@ -22,7 +22,7 @@ export interface PaymentOption {
   readonly amount: string;
   /** Token contract address (optional -- client resolves from registry if omitted). */
   readonly asset?: string;
-  /** Ethereum address to receive payment (optional -- inherits from top-level payTo if omitted). */
+  /** Ethereum address to receive payment. Absent when the facilitator resolves it from the site key. */
   readonly payTo?: string;
   /** Maximum timeout in seconds for the payment (optional). */
   readonly maxTimeoutSeconds?: number;
@@ -38,7 +38,10 @@ export interface AcceptEntry {
   readonly network: string;
   /** Token contract address (optional -- client resolves from registry if omitted). */
   readonly asset?: string;
-  /** Ethereum address to receive payment (optional -- inherits from top-level payTo if omitted). */
+  /**
+   * Ethereum address to receive payment (optional -- inherits from top-level payTo if omitted;
+   * with neither, the facilitator resolves it from the site key).
+   */
   readonly payTo?: string;
 }
 
@@ -70,8 +73,11 @@ export interface PaymentRequiredSignal {
 export interface PaperwallConfig {
   /** URL of the facilitator service. */
   facilitatorUrl: string;
-  /** Ethereum address to receive payment. */
-  payTo: string;
+  /**
+   * Ethereum address to receive payment. Optional in client mode when siteKey is set:
+   * the wallet registered with the facilitator for the network is paid.
+   */
+  payTo?: string;
   /** Payment amount in smallest unit. */
   price: string;
   /** CAIP-2 network identifier. Mutually exclusive with accepts. */
@@ -84,7 +90,7 @@ export interface PaperwallConfig {
   paymentUrl?: string;
   /** Token contract address (optional — client resolves USDC address from registry if omitted). */
   asset?: string;
-  /** Optional site key for facilitator authentication. */
+  /** Public site key (kbr_pub_...). Never a secret API key: it is visible in the page. */
   siteKey?: string;
   /** Callback fired on successful payment. */
   onPaymentSuccess?: (receipt: PaymentReceipt) => void;

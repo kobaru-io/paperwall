@@ -1,8 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { selectNetwork } from '../src/background/network-selector.js';
 
-const DEFAULT_PAY_TO = '0x1111111111111111111111111111111111111111';
-
 function balancesFrom(entries: Array<[string, string]>): Map<string, { raw: string }> {
   return new Map(entries.map(([network, raw]) => [network, { raw }]));
 }
@@ -18,7 +16,7 @@ describe('selectNetwork (extension)', () => {
       ['eip155:8453', '2000000'],
     ]);
 
-    const result = selectNetwork(accepts, balances, '1000', DEFAULT_PAY_TO);
+    const result = selectNetwork(accepts, balances, '1000');
 
     expect(result).not.toBeNull();
     expect(result?.network).toBe('eip155:324705682');
@@ -34,7 +32,7 @@ describe('selectNetwork (extension)', () => {
       ['eip155:84532', '2000000'],
     ]);
 
-    const result = selectNetwork(accepts, balances, '1000', DEFAULT_PAY_TO);
+    const result = selectNetwork(accepts, balances, '1000');
 
     expect(result).not.toBeNull();
     expect(result?.network).toBe('eip155:84532');
@@ -50,7 +48,7 @@ describe('selectNetwork (extension)', () => {
       ['eip155:8453', '0'],
     ]);
 
-    const result = selectNetwork(accepts, balances, '10000', DEFAULT_PAY_TO);
+    const result = selectNetwork(accepts, balances, '10000');
 
     expect(result).toBeNull();
   });
@@ -65,7 +63,7 @@ describe('selectNetwork (extension)', () => {
       ['eip155:8453', '2000000'],
     ]);
 
-    const result = selectNetwork(accepts, balances, '1000', DEFAULT_PAY_TO);
+    const result = selectNetwork(accepts, balances, '1000');
 
     expect(result).not.toBeNull();
     expect(result?.network).toBe('eip155:8453');
@@ -75,20 +73,23 @@ describe('selectNetwork (extension)', () => {
     const accepts = [{ network: 'eip155:8453' }];
     const balances = balancesFrom([['eip155:8453', '2000000']]);
 
-    const result = selectNetwork(accepts, balances, '1000', DEFAULT_PAY_TO);
+    const result = selectNetwork(accepts, balances, '1000');
 
     expect(result).not.toBeNull();
     expect(result?.asset).toBe('0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913');
   });
 
-  it('resolves missing payTo from defaultPayTo', () => {
-    const accepts = [{ network: 'eip155:8453' }];
+  it('never fills a missing payTo with the wallet of another entry', () => {
+    const accepts = [
+      { network: 'eip155:84532', payTo: '0x2222222222222222222222222222222222222222' },
+      { network: 'eip155:8453' },
+    ];
     const balances = balancesFrom([['eip155:8453', '2000000']]);
 
-    const result = selectNetwork(accepts, balances, '1000', DEFAULT_PAY_TO);
+    const result = selectNetwork(accepts, balances, '1000');
 
-    expect(result).not.toBeNull();
-    expect(result?.payTo).toBe(DEFAULT_PAY_TO);
+    expect(result?.network).toBe('eip155:8453');
+    expect(result?.payTo).toBeUndefined();
   });
 
   it('uses explicit payTo from entry when present', () => {
@@ -96,7 +97,7 @@ describe('selectNetwork (extension)', () => {
     const accepts = [{ network: 'eip155:8453', payTo: explicitPayTo }];
     const balances = balancesFrom([['eip155:8453', '2000000']]);
 
-    const result = selectNetwork(accepts, balances, '1000', DEFAULT_PAY_TO);
+    const result = selectNetwork(accepts, balances, '1000');
 
     expect(result).not.toBeNull();
     expect(result?.payTo).toBe(explicitPayTo);
@@ -116,7 +117,7 @@ describe('selectNetwork (extension)', () => {
       ['eip155:324705682', '9999999'],
     ]);
 
-    const result = selectNetwork(accepts, balances, '1000', DEFAULT_PAY_TO);
+    const result = selectNetwork(accepts, balances, '1000');
 
     expect(result).not.toBeNull();
     expect(result?.network).toBe('eip155:324705682');
@@ -132,7 +133,7 @@ describe('selectNetwork (extension)', () => {
       ['eip155:1187947933', '5000000'],
     ]);
 
-    const result = selectNetwork(accepts, balances, '1000', DEFAULT_PAY_TO);
+    const result = selectNetwork(accepts, balances, '1000');
 
     expect(result).not.toBeNull();
     expect(result?.network).toBe('eip155:1187947933');
@@ -141,7 +142,7 @@ describe('selectNetwork (extension)', () => {
   it('returns null for empty accepts array', () => {
     const balances = balancesFrom([['eip155:324705682', '9999999']]);
 
-    const result = selectNetwork([], balances, '1000', DEFAULT_PAY_TO);
+    const result = selectNetwork([], balances, '1000');
 
     expect(result).toBeNull();
   });
@@ -156,7 +157,7 @@ describe('selectNetwork (extension)', () => {
       ['eip155:324705682', '9999999'],
     ]);
 
-    const result = selectNetwork(accepts, balances, '1000', DEFAULT_PAY_TO);
+    const result = selectNetwork(accepts, balances, '1000');
 
     expect(result).not.toBeNull();
     // Should skip eip155:8453 (bad asset) and select eip155:324705682

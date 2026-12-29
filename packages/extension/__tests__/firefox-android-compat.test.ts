@@ -97,6 +97,7 @@ describe('Firefox Android Compatibility', () => {
       localStorageMock._reset();
       sessionStorageMock._reset();
       await _resetBruteForceStateForTest();
+      await localStorageMock.set({ wallet: { address: '0x0000000000000000000000000000000000000001', encryptedKey: '', keySalt: '', keyIv: '' } });
     });
 
     it('setBadgeText throws -> handler does not propagate the error', async () => {
