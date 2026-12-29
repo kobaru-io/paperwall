@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { rankOffers, selectNetwork } from './network-selector.js';
+import { orderNetworks, rankOffers, selectNetwork } from './network-selector.js';
 import type { AcceptEntry } from './network-selector.js';
+import type { NetworkPreference } from './network-preference.js';
 
 const PAY_TO = '0x1111111111111111111111111111111111111111';
 
@@ -172,5 +173,44 @@ describe('rankOffers', () => {
 
   it.each([null, 5, {}])('drops an offer with the asset %j', (asset) => {
     expect(rank({ amount: '10000', asset })).toEqual([]);
+  });
+});
+
+describe('network preference', () => {
+  const SKALE_TEST = 'eip155:324705682';
+  const BASE_TEST = 'eip155:84532';
+  const SKALE_REAL = 'eip155:1187947933';
+  const BASE_REAL = 'eip155:8453';
+  const AUTOMATIC = [SKALE_TEST, BASE_TEST, SKALE_REAL, BASE_REAL];
+  const BASE_FIRST = [BASE_TEST, SKALE_TEST, BASE_REAL, SKALE_REAL];
+
+  const cases: ReadonlyArray<readonly [NetworkPreference | undefined, readonly string[]]> = [
+    [undefined, AUTOMATIC],
+    [{ order: ['skale'], fallback: true }, AUTOMATIC],
+    [{ order: ['base'], fallback: true }, BASE_FIRST],
+    [{ order: ['base', 'skale'], fallback: true }, BASE_FIRST],
+    [{ order: ['base', 'skale'], fallback: false }, BASE_FIRST],
+    [{ order: ['skale'], fallback: false }, [SKALE_TEST, SKALE_REAL]],
+    [{ order: ['base'], fallback: false }, [BASE_TEST, BASE_REAL]],
+  ];
+
+  it.each(cases)('with %j, networks and offers follow the same order', (preference, expected) => {
+    const accepts = [BASE_REAL, SKALE_REAL, BASE_TEST, SKALE_TEST].map((network) => ({ network, amount: '1000', payTo: PAY_TO }));
+    expect(orderNetworks(preference)).toEqual(expected);
+    expect(rankOffers(accepts, preference).map((offer) => offer.network)).toEqual(expected);
+  });
+
+  it('keeps the order of the page between two offers on one network', () => {
+    const accepts = ['3000', '1000'].map((amount) => ({ network: BASE_REAL, amount, payTo: PAY_TO }));
+    expect(rankOffers(accepts, { order: ['base'], fallback: true }).map((offer) => offer.amount)).toEqual(['3000', '1000']);
+  });
+
+  it('selects by preference among the networks with balance', () => {
+    const accepts = [SKALE_REAL, BASE_REAL].map((network) => ({ network, amount: '1000', payTo: PAY_TO }));
+    const onlySkale = balancesFrom([[SKALE_REAL, '1000'], [BASE_REAL, '999']]);
+    const both = balancesFrom([[SKALE_REAL, '1000'], [BASE_REAL, '1000']]);
+    expect(selectNetwork(accepts, both, { order: ['base'], fallback: true })?.network).toBe(BASE_REAL);
+    expect(selectNetwork(accepts, onlySkale, { order: ['base'], fallback: true })?.network).toBe(SKALE_REAL);
+    expect(selectNetwork(accepts, onlySkale, { order: ['base'], fallback: false })).toBeNull();
   });
 });

@@ -25,6 +25,7 @@ import { appendPayment } from './history.js';
 import { log } from './logger.js';
 import { getExpectedAsset, getPaymentSpendControls, resolveRequiredNetwork } from './networks.js';
 import { rankOffers, selectNetwork } from './network-selector.js';
+import { readNetworkPreference, describeInvalidNetworkPreference, NETWORK_PREFERENCE_HINT } from './network-preference.js';
 
 export interface FetchOptions {
   readonly maxPrice?: string;
@@ -331,9 +332,10 @@ function fillPayTo(
  * An offer without a wallet is never used: the wallet of another offer may not
  * belong to the publisher on this network.
  *
- * - If a network is required (flag or PAPERWALL_NETWORK), only its offer can be used.
- * - Otherwise, pay on the highest-priority network with enough balance. When no
- *   balance can be read, use the highest-priority network offered.
+ * - If a network is required (flag or PAPERWALL_NETWORK), only its offer can be
+ *   used, and the stored preference is not read.
+ * - Otherwise, pay on the first network with enough balance, in the order of the
+ *   preference. When none has it, use the first one whose balance is unknown.
  */
 async function resolvePaymentNetwork(
   url: string,
@@ -360,10 +362,26 @@ async function resolvePaymentNetwork(
       : refuse('asset_mismatch', `Publisher has no valid USDC offer on network ${options.network}`);
   }
 
-  const ranked = rankOffers(accepts);
-  const best = ranked[0];
-  if (!best) {
+  const payable = rankOffers(accepts);
+  if (payable.length === 0) {
     return refuse('no_viable_network', 'No supported network with sufficient balance found');
+  }
+
+  // Read for each payment, so that a running server follows a change at once
+  const stored = readNetworkPreference();
+  if (stored.status === 'invalid') {
+    return refuse('invalid_network_preference', describeInvalidNetworkPreference(stored.problem));
+  }
+  const preference = stored.status === 'valid' ? stored.preference : undefined;
+  const only = preference?.fallback === false ? preference.order.join(', ') : undefined;
+
+  const ranked = rankOffers(accepts, preference);
+  if (ranked.length === 0) {
+    const offered = [...new Set(payable.map((offer) => offer.network))].join(', ');
+    return refuse(
+      'unsupported_network',
+      `The site has no valid offer on your preferred network (${only}), the only one allowed. Offered: ${offered}. ${NETWORK_PREFERENCE_HINT}`,
+    );
   }
 
   const balances = new Map<string, { raw: string }>();
@@ -371,19 +389,22 @@ async function resolvePaymentNetwork(
     try {
       balances.set(network, { raw: (await getBalance(network)).balance });
     } catch {
-      // Balance unknown: selectNetwork treats the network as empty
+      // Left out of the map: unknown is not the same as empty
     }
   }));
 
-  if (balances.size === 0) {
-    log('Balance check unavailable — proceeding with best-effort network selection');
-    return { ok: true, accept: best };
+  const funded = selectNetwork(accepts, balances, preference);
+  if (funded) return { ok: true, accept: funded };
+
+  const unknown = ranked.find((offer) => !balances.has(offer.network));
+  if (unknown) {
+    log(`Balance check unavailable on ${unknown.network} — proceeding with it, as no other network can pay`);
+    return { ok: true, accept: unknown };
   }
 
-  const accept = selectNetwork(accepts, balances);
-  return accept
-    ? { ok: true, accept }
-    : refuse('no_balance', 'Insufficient balance on all advertised networks');
+  return refuse('no_balance', only
+    ? `Insufficient balance on your preferred network (${only}), the only one allowed. ${NETWORK_PREFERENCE_HINT}`
+    : 'Insufficient balance on all advertised networks');
 }
 
 /**
