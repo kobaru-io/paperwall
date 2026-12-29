@@ -275,8 +275,9 @@ Follow the [extension loading instructions](#loading-the-extension-for-developme
 The extension only runs on `https://` pages and never on `localhost`, so start the demo server on a local HTTPS domain as described in the [demo README](../demo/README.md#4-use-a-local-https-domain-to-test-the-browser-extension). Then visit `https://demo.paperwall.test:8080` in Chrome. You'll see "The Daily Paper" homepage with the paywalled articles:
 
 - **Article 1**: "The Rise of Micropayments" ($0.01 USDC)
-- **Article 2**: "Zero-Gas Transactions" ($0.01 USDC)
+- **Article 2**: "The Thirty-Cent Problem" ($0.01 USDC)
 - **Article 3**: "The Ad-Free Web" ($0.01 USDC)
+- **Article 4**: "Multi-Chain Micropayments" ($0.01 USDC)
 
 **4. Test the payment flow:**
 
