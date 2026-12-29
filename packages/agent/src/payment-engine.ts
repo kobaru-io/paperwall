@@ -13,7 +13,8 @@ import { wrapFetchWithPayment, x402Client, decodePaymentResponseHeader } from '@
 import { ExactEvmScheme, toClientEvmSigner } from '@x402/evm';
 import { parseMetaTag, parseScriptTag, parseInitCall } from './meta-tag.js';
 import type { AcceptedPayment } from './meta-tag.js';
-import { getSupported, settle } from './facilitator.js';
+import { fetchSupported, getSupported, readPayTo, settle, PaymentNotAcceptedError } from './facilitator.js';
+import type { SupportedResponse } from './facilitator.js';
 import { submitPayment } from './publisher-client.js';
 import { resolvePrivateKey, getBalance } from './wallet.js';
 import { checkBudget, smallestToUsdc, isValidUsdcAmount, USDC_AMOUNT_FORMAT_HINT, describeInvalidBudget } from './budget.js';
@@ -201,8 +202,28 @@ export async function fetchWithPayment(
     };
   }
 
-  // Step 5a: Resolve the best network to use
-  const resolvedAccept = await resolvePaymentNetwork(url, metaTag.accepts, options);
+  // Step 5a: With a site key, the page may leave out the wallets: the facilitator has them
+  let accepts = metaTag.accepts;
+  let supported: SupportedResponse | undefined;
+  if (metaTag.mode === 'client' && metaTag.siteKey && accepts.some((a) => a.payTo === undefined)) {
+    try {
+      supported = await fetchSupported(metaTag.facilitatorUrl, metaTag.siteKey);
+      accepts = fillPayTo(accepts, supported);
+    } catch (error: unknown) {
+      return buildPaymentError(url, error);
+    }
+    if (accepts.length === 0) {
+      return {
+        ok: false,
+        error: 'no_viable_network',
+        message: 'The publisher has no wallet on the networks this page offers',
+        url,
+      };
+    }
+  }
+
+  // Step 5b: Resolve the best network to use
+  const resolvedAccept = await resolvePaymentNetwork(url, accepts, options);
   if (!resolvedAccept.ok) {
     return resolvedAccept.result;
   }
@@ -210,7 +231,7 @@ export async function fetchWithPayment(
 
   log(`Payment detected: ${smallestToUsdc(accept.amount)} USDC on ${accept.network} (${metaTag.mode} mode)`);
 
-  // Step 5b: Check budget under lock (prevents TOCTOU race in concurrent requests)
+  // Step 5c: Check budget under lock (prevents TOCTOU race in concurrent requests)
   const releaseLock = await acquireLock('budget');
   try {
     const budgetCheck = checkBudget(accept.amount, options.maxPrice);
@@ -221,7 +242,7 @@ export async function fetchWithPayment(
     log(`Budget check: OK`);
 
     if (metaTag.mode === 'client') {
-      return await handleClientMode(url, response.status, contentType, html, metaTag, accept, options);
+      return await handleClientMode(url, response.status, contentType, html, metaTag, accept, options, supported);
     }
 
     if (metaTag.mode === 'server') {
@@ -267,30 +288,38 @@ type ResolveResult =
   | { readonly ok: false; readonly result: FetchError };
 
 /**
+ * Give each offer without a wallet the one the facilitator has for the same
+ * network, and drop the offers left without one.
+ */
+function fillPayTo(
+  accepts: readonly AcceptedPayment[],
+  supported: SupportedResponse,
+): AcceptedPayment[] {
+  return accepts.flatMap((accept) => {
+    const payTo = accept.payTo ?? readPayTo(supported, accept.network);
+    return payTo ? [{ ...accept, payTo }] : [];
+  });
+}
+
+/**
  * Resolve which network and payment parameters to use.
+ *
+ * An offer without a wallet is never used: the wallet of another offer may not
+ * belong to the publisher on this network.
  *
  * - If `--network` is specified, force that network and verify the publisher accepts it.
  * - Otherwise, fetch balances for all advertised networks and pick the best via selectNetwork().
  */
 async function resolvePaymentNetwork(
   url: string,
-  accepts: readonly AcceptedPayment[],
+  offers: readonly AcceptedPayment[],
   options: FetchOptions,
 ): Promise<ResolveResult> {
+  const accepts = offers.flatMap((offer) => (offer.payTo ? [{ ...offer, payTo: offer.payTo }] : []));
+
   // Extract the amount from the first accept entry (all entries share the same amount)
   const firstAccept = accepts[0];
   if (!firstAccept) {
-    return {
-      ok: false,
-      result: { ok: false, error: 'invalid_meta_tag', message: 'No accepted payment terms', url },
-    };
-  }
-  const amount = firstAccept.amount;
-
-  // Find a top-level payTo from the accepts entries (used as default)
-  const defaultPayTo = accepts.find((a) => a.payTo !== undefined)?.payTo ?? '';
-
-  if (!defaultPayTo) {
     return {
       ok: false,
       result: {
@@ -301,6 +330,7 @@ async function resolvePaymentNetwork(
       },
     };
   }
+  const amount = firstAccept.amount;
 
   if (options.network) {
     // Forced mode: verify publisher accepts this network
@@ -351,7 +381,7 @@ async function resolvePaymentNetwork(
         network: options.network,
         amount: matchingAccept.amount,
         asset: resolvedAsset,
-        payTo: matchingAccept.payTo ?? defaultPayTo,
+        payTo: matchingAccept.payTo,
       },
     };
   }
@@ -389,7 +419,7 @@ async function resolvePaymentNetwork(
     payTo: a.payTo,
   }));
 
-  const selected = selectNetwork(acceptEntries, balances, amount, defaultPayTo);
+  const selected = selectNetwork(acceptEntries, balances, amount);
   if (!selected) {
     // Check if the issue is unknown networks (no asset resolution) or just insufficient balance
     const hasKnownNetwork = accepts.some((a) => getExpectedAsset(a.network) !== null);
@@ -439,7 +469,7 @@ async function resolvePaymentNetwork(
         network: firstAccept.network,
         amount,
         asset: fallbackAsset,
-        payTo: firstAccept.payTo ?? defaultPayTo,
+        payTo: firstAccept.payTo,
       },
     };
   }
@@ -729,6 +759,7 @@ async function handleClientMode(
   metaTag: { facilitatorUrl: string; siteKey?: string; optimistic: boolean },
   accept: { network: string; amount: string; asset: string; payTo: string },
   options: FetchOptions,
+  supported?: SupportedResponse,
 ): Promise<FetchResult> {
   try {
     // Validate asset matches network
@@ -750,11 +781,12 @@ async function handleClientMode(
       };
     }
 
-    // Step 4b: Get /supported
+    // Step 4b: Get /supported, unless it was already fetched for this payment
     const domainInfo = await getSupported(
       metaTag.facilitatorUrl,
       metaTag.siteKey ?? '',
       accept.network,
+      supported,
     );
 
     // Step 4c: Resolve private key and create x402 client
@@ -804,7 +836,7 @@ async function handleClientMode(
         })
         .catch((err: unknown) => {
           const msg = err instanceof Error ? err.message : String(err);
-          log(`Settlement failed: ${msg}`);
+          log(`Settlement failed: ${err instanceof PaymentNotAcceptedError ? err.reason : msg}`);
           appendPayment({
             ts: new Date().toISOString(),
             url,
@@ -879,42 +911,59 @@ async function handleClientMode(
       },
     };
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : String(error);
+    return buildPaymentError(url, error);
+  }
+}
 
-    if (message.includes('Settlement failed') || message.includes('/settle failed')) {
-      return {
-        ok: false,
-        error: 'settle_failed',
-        message: `Payment settlement failed: ${message}`,
-        url,
-      };
-    }
+/**
+ * Turn an error thrown while paying into the result for the caller.
+ */
+function buildPaymentError(url: string, error: unknown): FetchError {
+  const message = error instanceof Error ? error.message : String(error);
 
-    if (message.includes('/supported failed')) {
-      return {
-        ok: false,
-        error: 'facilitator_error',
-        message: `Facilitator error: ${message}`,
-        url,
-      };
-    }
-
-    if (message.includes('No wallet configured') || message.includes('No wallet key resolution')) {
-      return {
-        ok: false,
-        error: 'no_wallet',
-        message,
-        url,
-      };
-    }
-
+  if (error instanceof PaymentNotAcceptedError) {
+    log(`Payment refused by the facilitator: ${error.reason}`);
     return {
       ok: false,
-      error: 'payment_error',
-      message: `Payment processing failed: ${message}`,
+      error: 'payment_not_accepted',
+      message,
       url,
     };
   }
+
+  if (message.includes('Settlement failed') || message.includes('/settle failed')) {
+    return {
+      ok: false,
+      error: 'settle_failed',
+      message: `Payment settlement failed: ${message}`,
+      url,
+    };
+  }
+
+  if (message.includes('/supported failed')) {
+    return {
+      ok: false,
+      error: 'facilitator_error',
+      message: `Facilitator error: ${message}`,
+      url,
+    };
+  }
+
+  if (message.includes('No wallet configured') || message.includes('No wallet key resolution')) {
+    return {
+      ok: false,
+      error: 'no_wallet',
+      message,
+      url,
+    };
+  }
+
+  return {
+    ok: false,
+    error: 'payment_error',
+    message: `Payment processing failed: ${message}`,
+    url,
+  };
 }
 
 /**
@@ -1027,29 +1076,6 @@ async function handleServerMode(
       };
     }
 
-    if (message.includes('/supported failed')) {
-      return {
-        ok: false,
-        error: 'facilitator_error',
-        message: `Facilitator error: ${message}`,
-        url,
-      };
-    }
-
-    if (message.includes('No wallet configured') || message.includes('No wallet key resolution')) {
-      return {
-        ok: false,
-        error: 'no_wallet',
-        message,
-        url,
-      };
-    }
-
-    return {
-      ok: false,
-      error: 'payment_error',
-      message: `Payment processing failed: ${message}`,
-      url,
-    };
+    return buildPaymentError(url, error);
   }
 }

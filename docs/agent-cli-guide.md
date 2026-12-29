@@ -555,7 +555,7 @@ Always check the `ok` field in the JSON response before processing results.
 | Code | Meaning | Action |
 |------|---------|--------|
 | 0 | Success | Content fetched and returned |
-| 1 | Operational error | Network failure, facilitator error (may be retried), or invalid input: `invalid_args`, `invalid_url`, `invalid_max_price` (not retryable -- fix the input first). |
+| 1 | Operational error | Network failure, facilitator error (may be retried), `payment_not_accepted` (the facilitator refused the payment and nothing was charged; the reason is in the stderr log), or invalid input: `invalid_args`, `invalid_url`, `invalid_max_price` (not retryable -- fix the input first). |
 | 2 | Payment declined | `budget_exceeded`, `max_price_exceeded`, `no_budget`, `unsupported_network`, or `invalid_budget` (malformed `budget.json`; run `budget status` to see the bad key). **Do not retry the same URL.** |
 | 3 | No wallet | Run `paperwall wallet create` first |
 

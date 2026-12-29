@@ -61,6 +61,7 @@ Common failures:
 - max_price_exceeded: Price is above maxPrice. Do not retry with the same maxPrice.
 - no_wallet: No wallet configured. User needs to run "paperwall wallet create".
 - no_budget: No budget set and no maxPrice given. Provide maxPrice or ask user to set budget.
+- payment_not_accepted: The payment service refused the payment. The user was not charged.
 - invalid_url: URL is not an absolute http:// or https:// URL. Not retryable; fix the input.
 - invalid_max_price: maxPrice is not a valid amount. Not retryable; fix the input.
 - invalid_budget: Stored budget (~/.paperwall/budget.json) has a malformed limit, so all payments

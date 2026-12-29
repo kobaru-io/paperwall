@@ -135,8 +135,11 @@ export function parseMetaTag(html: string): MetaTagPayload | null {
     if (entryAsset !== undefined && !isEthAddress(entryAsset)) {
       continue;
     }
-    // payTo is optional — let the network selector resolve it if absent
-    const entryPayTo = typeof entry['payTo'] === 'string' ? entry['payTo'] : undefined;
+    // payTo may be absent, but one that is present and invalid is never replaced
+    const entryPayTo = entry['payTo'];
+    if (entryPayTo !== undefined && (typeof entryPayTo !== 'string' || !isEthAddress(entryPayTo))) {
+      continue;
+    }
     validatedAccepts.push({
       scheme: entry['scheme'],
       network: entry['network'],
@@ -244,10 +247,15 @@ function buildFromConfig(config: Readonly<Record<string, unknown>>): MetaTagPayl
     optimistic: String(config['optimistic']),
   };
 
+  // With a site key, the facilitator knows the wallet of each network. Only in
+  // client mode, and a mode that cannot be read is not assumed to be one.
+  const payToOptional = Boolean(shared.siteKey) && (config['mode'] === undefined || config['mode'] === 'client');
+
   // Mode A: single-network with individual properties
   if (network !== undefined) {
-    if (typeof payTo !== 'string' || typeof price !== 'string' || typeof network !== 'string') return null;
-    if (!isOptionalString(asset)) return null;
+    if (typeof price !== 'string' || typeof network !== 'string') return null;
+    if (!isOptionalString(asset) || !isOptionalString(payTo)) return null;
+    if (payTo === undefined && !payToOptional) return null;
     return buildPayload({ ...shared, payTo, price, network, asset });
   }
 
@@ -256,7 +264,7 @@ function buildFromConfig(config: Readonly<Record<string, unknown>>): MetaTagPayl
   if (!Array.isArray(accepts)) return null;
   const entries: RawAcceptEntry[] = [];
   for (const entry of accepts) {
-    const resolved = isRecord(entry) ? resolveAcceptEntry(entry, { price, payTo }) : null;
+    const resolved = isRecord(entry) ? resolveAcceptEntry(entry, { price, payTo, payToOptional }) : null;
     if (!resolved) return null;
     entries.push(resolved);
   }
@@ -267,7 +275,7 @@ function buildFromConfig(config: Readonly<Record<string, unknown>>): MetaTagPayl
 
 interface RawPaymentConfig {
   readonly facilitatorUrl: string;
-  readonly payTo: string;
+  readonly payTo?: string | undefined;
   readonly price: string;
   readonly network: string;
   readonly mode?: string;
@@ -288,6 +296,8 @@ interface RawAcceptEntry {
 interface AcceptDefaults {
   readonly price: unknown;
   readonly payTo: unknown;
+  /** Accept an entry left without a payTo, to be filled in from /supported. */
+  readonly payToOptional: boolean;
 }
 
 interface RawMultiNetworkConfig {
@@ -305,8 +315,8 @@ interface RawMultiNetworkConfig {
  * payTo when it has one.
  *
  * Only a missing value is inherited. Returns null when a value is present but
- * not a string, or when no payTo is left: filling it in could pay an address
- * the publisher did not choose for that network.
+ * not a string, or when no payTo is left and it is not optional: filling it in
+ * could pay an address the publisher did not choose for that network.
  */
 function resolveAcceptEntry(
   entry: Readonly<Record<string, unknown>>,
@@ -316,8 +326,9 @@ function resolveAcceptEntry(
   const amount = defaults.price !== undefined ? defaults.price : entry['amount'];
   const payTo = entry['payTo'] !== undefined ? entry['payTo'] : defaults.payTo;
 
-  if (typeof network !== 'string' || typeof amount !== 'string' || typeof payTo !== 'string') return null;
-  if (!isOptionalString(scheme) || !isOptionalString(asset)) return null;
+  if (typeof network !== 'string' || typeof amount !== 'string') return null;
+  if (!isOptionalString(scheme) || !isOptionalString(asset) || !isOptionalString(payTo)) return null;
+  if (payTo === undefined && !defaults.payToOptional) return null;
   return { scheme, network, amount, asset, payTo };
 }
 
@@ -342,8 +353,8 @@ function buildPayload(config: RawPaymentConfig): MetaTagPayload | null {
     return null;
   }
 
-  // Validate payTo is an Ethereum address
-  if (!isEthAddress(config.payTo)) return null;
+  // Validate payTo is an Ethereum address if present
+  if (config.payTo !== undefined && !isEthAddress(config.payTo)) return null;
 
   // Validate price is a positive integer (smallest unit)
   if (!/^\d+$/.test(config.price) || config.price === '0') return null;
@@ -380,7 +391,7 @@ function buildPayload(config: RawPaymentConfig): MetaTagPayload | null {
         network: config.network,
         amount: config.price,
         ...(asset !== undefined ? { asset } : {}),
-        payTo: config.payTo,
+        ...(config.payTo !== undefined ? { payTo: config.payTo } : {}),
       },
     ],
     optimistic: config.optimistic !== 'false',

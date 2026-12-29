@@ -79,6 +79,7 @@ If no payment was required, `payment` will be `null`.
 | `invalid_url` | 1 | URL is not absolute `http(s)`. Fix the input; retrying unchanged will not help. |
 | `invalid_max_price` | 1 | `--max-price` is not a valid amount. Fix the input. |
 | `invalid_args` | 1 | Invalid flag value (e.g. `--timeout`). Fix the input. |
+| `payment_not_accepted` | 1 | The facilitator refused the payment and nothing was charged. The reason is in the stderr log. |
 | `no_wallet` | 3 | Run `paperwall wallet create` first. |
 
 ---

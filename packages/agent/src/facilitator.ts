@@ -2,7 +2,7 @@
  * Facilitator client for x402 payment settlement (client mode).
  *
  * In client mode, the agent calls the facilitator directly — the same role
- * that the browser extension plays. Uses the publisher's site key (pwk_*)
+ * that the browser extension plays. Uses the publisher's site key (kbr_pub_*)
  * for authentication.
  */
 
@@ -12,14 +12,44 @@ import type {
   SettleResponse as X402SettleResponse,
   SupportedResponse as X402SupportedResponse,
 } from '@x402/core/types';
+import { getAddress } from 'viem';
 import { assertAllowedUrl } from './url-validation.js';
 
-export type { X402PaymentPayload as PaymentPayload, X402PaymentRequirements as PaymentRequirements };
+export type {
+  X402PaymentPayload as PaymentPayload,
+  X402PaymentRequirements as PaymentRequirements,
+  X402SupportedResponse as SupportedResponse,
+};
+
+/**
+ * Statuses that mean the facilitator refused before sending anything on-chain.
+ * Any other error may come after the broadcast: a 409 `settlement_pending`, a
+ * gateway timeout or a dropped connection, for example.
+ */
+const REFUSED_STATUSES: ReadonlySet<number> = new Set([400, 401, 402, 403, 404, 422, 429, 503]);
+
+/** Longest refusal reason kept from a facilitator. */
+const MAX_REASON_LENGTH = 300;
+
+/**
+ * The facilitator refused the payment and nothing was charged. The message is
+ * neutral on purpose; `reason` has the technical cause, for the log only.
+ */
+export class PaymentNotAcceptedError extends Error {
+  readonly reason: string;
+
+  constructor(reason: string) {
+    super('The payment could not be completed. You were not charged.');
+    this.name = 'PaymentNotAcceptedError';
+    this.reason = reason;
+  }
+}
 
 export interface EIP712DomainInfo {
   readonly name: string;
   readonly version: string;
   readonly verifyingContract: string;
+  /** What /supported returned for the network, without the publisher's wallet. */
   readonly extra: Record<string, unknown>;
 }
 
@@ -31,18 +61,17 @@ export interface SettleResult {
 }
 
 /**
- * Fetch EIP-712 domain info from the facilitator's /supported endpoint.
+ * Fetch the facilitator's /supported endpoint. Never cached: with a site key it
+ * carries the publisher's wallets, which can change between two payments.
  *
  * @param facilitatorUrl - Base URL of the facilitator (e.g., "https://gateway.kobaru.io")
- * @param siteKey - Publisher site key (pwk_*)
- * @param network - CAIP-2 network identifier to match
- * @returns EIP-712 domain info (name, version, verifyingContract)
+ * @param siteKey - Publisher site key (kbr_pub_*)
+ * @throws PaymentNotAcceptedError if a request with a site key is refused
  */
-export async function getSupported(
+export async function fetchSupported(
   facilitatorUrl: string,
   siteKey: string,
-  network: string,
-): Promise<EIP712DomainInfo> {
+): Promise<X402SupportedResponse> {
   assertAllowedUrl(facilitatorUrl, 'Facilitator URL');
   const url = `${facilitatorUrl}/supported`;
 
@@ -57,15 +86,47 @@ export async function getSupported(
   });
 
   if (!response.ok) {
+    if (siteKey && REFUSED_STATUSES.has(response.status)) {
+      throw new PaymentNotAcceptedError(refusalReason(response.status, await readBody(response)));
+    }
     throw new Error(`Facilitator /supported failed: HTTP ${response.status}`);
   }
 
-  const data = (await response.json()) as X402SupportedResponse;
+  return (await response.json()) as X402SupportedResponse;
+}
 
-  // Find the kind matching the requested network
-  const matchingKind = data.kinds.find(
-    (kind) => kind.network === network && kind.scheme === 'exact',
-  );
+/**
+ * Read the publisher's wallet on a network from a /supported response.
+ *
+ * @returns The checksummed address, or null when the network has no valid wallet
+ */
+export function readPayTo(supported: X402SupportedResponse, network: string): string | null {
+  const payTo: unknown = findExactKind(supported, network)?.extra?.['payTo'];
+  if (typeof payTo !== 'string') return null;
+  try {
+    return getAddress(payTo);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Get EIP-712 domain info from the facilitator's /supported endpoint.
+ *
+ * @param facilitatorUrl - Base URL of the facilitator (e.g., "https://gateway.kobaru.io")
+ * @param siteKey - Publisher site key (kbr_pub_*)
+ * @param network - CAIP-2 network identifier to match
+ * @param supported - Response already fetched for this payment, used instead of a new request
+ * @returns EIP-712 domain info (name, version, verifyingContract)
+ */
+export async function getSupported(
+  facilitatorUrl: string,
+  siteKey: string,
+  network: string,
+  supported?: X402SupportedResponse,
+): Promise<EIP712DomainInfo> {
+  const data = supported ?? (await fetchSupported(facilitatorUrl, siteKey));
+  const matchingKind = findExactKind(data, network);
 
   if (!matchingKind) {
     throw new Error(`No supported kind found for network ${network}`);
@@ -83,11 +144,13 @@ export async function getSupported(
     throw new Error(`Incomplete EIP-712 domain info for network ${network}: missing name, version, or asset`);
   }
 
+  const { payTo: _payTo, ...signingExtra } = extra;
+
   return {
     name,
     version,
     verifyingContract: asset,
-    extra,
+    extra: signingExtra,
   };
 }
 
@@ -95,11 +158,12 @@ export async function getSupported(
  * Submit a signed payment to the facilitator's /settle endpoint.
  *
  * @param facilitatorUrl - Base URL of the facilitator
- * @param siteKey - Publisher site key (pwk_*)
+ * @param siteKey - Publisher site key (kbr_pub_*)
  * @param paymentPayload - Signed payment payload (x402 v2 envelope)
  * @param paymentRequirements - The payment requirements for settlement
  * @returns Settlement result with txHash
- * @throws Error if settlement fails or server returns error
+ * @throws PaymentNotAcceptedError if the facilitator refused and nothing was charged
+ * @throws Error if settlement fails or server returns any other error
  */
 export async function settle(
   facilitatorUrl: string,
@@ -124,6 +188,13 @@ export async function settle(
   });
 
   if (!response.ok) {
+    const body = await readBody(response);
+    // A failure that names a transaction, or says it is pending, was broadcast
+    const broadcast = Boolean(body['transaction']) ||
+      [body['errorReason'], body['error']].includes('settlement_pending');
+    if (!broadcast && REFUSED_STATUSES.has(response.status)) {
+      throw new PaymentNotAcceptedError(refusalReason(response.status, body));
+    }
     throw new Error(`Facilitator /settle failed: HTTP ${response.status}`);
   }
 
@@ -139,4 +210,25 @@ export async function settle(
     network: data.network,
     payer: data.payer,
   };
+}
+
+// -- Internal Helpers ---
+
+function findExactKind(
+  supported: X402SupportedResponse,
+  network: string,
+): X402SupportedResponse['kinds'][number] | undefined {
+  return supported.kinds.find((kind) => kind.network === network && kind.scheme === 'exact');
+}
+
+/** Read the body of a failed response. A refusal is final even without a readable one. */
+async function readBody(response: Response): Promise<Record<string, unknown>> {
+  const body: unknown = await response.json().catch(() => null);
+  return typeof body === 'object' && body !== null ? { ...body } : {};
+}
+
+function refusalReason(status: number, body: Readonly<Record<string, unknown>>): string {
+  const details = [body['errorReason'] ?? body['error'], body['message']]
+    .filter((detail) => typeof detail === 'string' && detail !== '');
+  return [`HTTP ${status}`, ...details].join(': ').slice(0, MAX_REASON_LENGTH);
 }
