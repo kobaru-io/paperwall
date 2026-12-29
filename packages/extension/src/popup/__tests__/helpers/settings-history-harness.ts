@@ -18,8 +18,8 @@ export let handlers: Record<string, Handler>;
 // ── Setup ─────────────────────────────────────────────────────────────
 
 /**
- * Registers the beforeEach/afterEach pair for the Settings payment history
- * tests: a fresh container, a chrome stub that records every message and
+ * Registers the beforeEach/afterEach pair for the tests of the Settings
+ * sections: a fresh container, a chrome stub that records every message and
  * answers it from `handlers`, and an empty popup history cache.
  */
 export function setupSettingsHistoryHarness(): void {
@@ -30,6 +30,8 @@ export function setupSettingsHistoryHarness(): void {
       GET_HISTORY_SETTINGS: () => ({ success: true, recordingEnabled: true }),
       SET_HISTORY_RECORDING: (message) => ({ success: true, recordingEnabled: message['enabled'] }),
       CLEAR_HISTORY: () => ({ success: true }),
+      GET_NETWORK_PREFERENCE: () => ({ success: true, preference: null }),
+      SET_NETWORK_PREFERENCE: (message) => ({ success: true, preference: message['preference'] }),
       GET_HISTORY: () => ({ success: true, records: [] }),
     };
     vi.stubGlobal('chrome', {

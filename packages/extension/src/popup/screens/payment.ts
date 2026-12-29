@@ -4,6 +4,11 @@
 
 import { formatUsdcFromString } from '../../shared/format.js';
 import { getNetwork, isTestnet } from '../../shared/constants.js';
+import {
+  describeNetworkProblem,
+  type NetworkPreference,
+  type NetworkProblem,
+} from '../../shared/network-preference.js';
 
 interface PageState {
   origin: string;
@@ -16,6 +21,10 @@ interface PageState {
   /** Sent back on approval, so a page that changed in the meantime is not paid. */
   pageId?: string;
   url?: string;
+  /** Sent back on approval: a payment is refused if the preference changed. */
+  networkPreference?: NetworkPreference | null;
+  /** Why the preference leaves this page without any network to pay on. */
+  networkProblem?: NetworkProblem;
 }
 
 export function renderPaymentPrompt(
@@ -23,6 +32,7 @@ export function renderPaymentPrompt(
   pageState: PageState,
   onComplete: () => void,
   onChangeLimits: () => void,
+  onOpenSettings: () => void,
 ): void {
   container.innerHTML = '';
   container.style.padding = '16px';
@@ -37,15 +47,20 @@ export function renderPaymentPrompt(
 
   // ── Context Alert Banner ─────────────────────────────────────
   const reason = pageState.autoPayReason ?? '';
-  const isBudgetExceeded = reason.includes('budget');
-  const isPriceIncreased = reason.includes('max amount');
+  // Nothing can be paid with a network problem, so the other reasons do not matter
+  const { networkProblem } = pageState;
+  const isBudgetExceeded = !networkProblem && reason.includes('budget');
+  const isPriceIncreased = !networkProblem && reason.includes('max amount');
 
   let alertBanner: HTMLElement | null = null;
-  if (pageState.paymentUnknown || isBudgetExceeded || isPriceIncreased) {
+  if (networkProblem || pageState.paymentUnknown || isBudgetExceeded || isPriceIncreased) {
     alertBanner = document.createElement('div');
     alertBanner.className = 'payment-alert';
     alertBanner.setAttribute('role', 'alert');
-    if (pageState.paymentUnknown) {
+    if (networkProblem) {
+      alertBanner.textContent =
+        describeNetworkProblem(networkProblem, pageState.networkPreference ?? undefined);
+    } else if (pageState.paymentUnknown) {
       alertBanner.textContent =
         'An earlier payment for this page may still go through. Check your balance before paying again.';
     } else if (isBudgetExceeded) {
@@ -88,7 +103,8 @@ export function renderPaymentPrompt(
     networkVia.appendChild(testBadge);
   }
 
-  siteSection.append(originLabel, originValue, priceLabel, priceValue, networkVia);
+  siteSection.append(originLabel, originValue, priceLabel, priceValue);
+  if (!networkProblem) siteSection.appendChild(networkVia);
 
   // ── Status Display ───────────────────────────────────────────
   const statusDisplay = document.createElement('p');
@@ -123,6 +139,12 @@ export function renderPaymentPrompt(
   changeLimitsButton.textContent = 'Change limits';
   changeLimitsButton.addEventListener('click', onChangeLimits);
 
+  const openSettingsButton = document.createElement('button');
+  openSettingsButton.type = 'button';
+  openSettingsButton.className = 'btn btn-secondary';
+  openSettingsButton.textContent = 'Open Settings';
+  openSettingsButton.addEventListener('click', onOpenSettings);
+
   // Text links: Reject + Block this site
   const linksRow = document.createElement('div');
   linksRow.className = 'payment-links';
@@ -139,7 +161,11 @@ export function renderPaymentPrompt(
 
   linksRow.append(rejectLink, blockLink);
 
-  if (isBudgetExceeded) {
+  if (networkProblem) {
+    autoApproveButton.disabled = true;
+    payOnceButton.disabled = true;
+    buttonStack.append(autoApproveButton, payOnceButton, openSettingsButton, linksRow);
+  } else if (isBudgetExceeded) {
     buttonStack.append(payOnceButton, changeLimitsButton, linksRow);
   } else {
     buttonStack.append(autoApproveButton, payOnceButton, linksRow);
@@ -204,6 +230,7 @@ export function renderPaymentPrompt(
         url: pageState.url,
         price: pageState.price,
         network: pageState.network,
+        networkPreference: pageState.networkPreference,
       });
 
       if (response.success) {
@@ -291,7 +318,8 @@ export function renderPaymentPrompt(
   if (alertBanner) container.appendChild(alertBanner);
   container.append(siteSection, statusDisplay, buttonStack, blockConfirm);
 
-  (isBudgetExceeded ? payOnceButton : autoApproveButton).focus();
+  if (networkProblem) openSettingsButton.focus();
+  else (isBudgetExceeded ? payOnceButton : autoApproveButton).focus();
 }
 
 // ── Explainer Overlay ─────────────────────────────────────────────
