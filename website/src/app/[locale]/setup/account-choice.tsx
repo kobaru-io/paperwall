@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect, useRef } from 'react';
 import { useTranslations } from 'next-intl';
 import { buttonVariants } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -23,6 +24,12 @@ const OPTIONS: readonly AccountOption[] = ['none', 'free'];
 
 export default function AccountChoice({ value, onChange }: AccountChoiceProps) {
   const t = useTranslations('setup');
+  const freeRef = useRef<HTMLInputElement>(null);
+
+  // A click before hydration checks the radio without telling React, and clicking it again fires no change.
+  useEffect(() => {
+    if (freeRef.current?.checked) onChange('free');
+  }, [onChange]);
 
   return (
     <>
@@ -42,6 +49,7 @@ export default function AccountChoice({ value, onChange }: AccountChoiceProps) {
               )}
             >
               <input
+                ref={option === 'free' ? freeRef : undefined}
                 type="radio"
                 name="account"
                 value={option}
@@ -60,7 +68,7 @@ export default function AccountChoice({ value, onChange }: AccountChoiceProps) {
       {value === 'free' && (
         <div className="border-2 border-[var(--border)] bg-[var(--card)] p-4 shadow-[6px_6px_0_var(--border)] sm:p-8">
           <p className="max-w-xl">{t('accountFreeBenefit')}</p>
-          <p className="mb-6 mt-3 max-w-xl text-sm text-[var(--muted-foreground)]">{t('accountFreeReady')}</p>
+          <p className="mb-6 mt-3 max-w-xl text-balance text-sm text-[var(--muted-foreground)]">{t('accountFreeReady')}</p>
           <a href={SIGN_UP_URL} className={buttonVariants()}>
             {t('accountFreeCta')}
           </a>

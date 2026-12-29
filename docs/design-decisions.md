@@ -597,16 +597,18 @@ The rate limiter caps auto-pay at **5 attempts per origin per 60-second window**
 
 ### Why EIP-55 Address Validation
 
-The `payTo` address comes from one of two places: the payment signal in the publisher's page, or, when an offer has none and the page has a site key, `extra.payTo` in the facilitator's `GET /supported` response. Both are external input that enters the extension unsanitized. A typo or manipulation in the address could send funds to the wrong destination. EIP-55 checksum validation (via `viem/getAddress`) catches malformed addresses before signing.
+The `payTo` address comes from one of two places: the payment signal in the publisher's page, or, when an offer has none and the page has a site key, `extra.payTo` in the facilitator's `GET /supported` response. Both are external input that enters the extension unsanitized. A typo or manipulation in the address could send funds to the wrong destination. Before signing, `viem/getAddress` rejects an address with the wrong length or wrong characters, and writes the others in the EIP-55 format.
+
+It doesn't detect a wrong digit: it ignores upper and lower case, which is where EIP-55 keeps the checksum. Publishers should make a small test payment after they set or change a wallet.
 
 An invalid `payTo` in the page is refused, never replaced by the facilitator's. An offer without a wallet on its own network is dropped, because the wallet of another network may not belong to the publisher there.
 
 ### Why a Public Site Key Can Replace the Wallet
 
-A static page can't keep a secret, so the only credential it can carry is one that is safe to read. The site key identifies the publisher's account and gives no access to it: a client can use it to find the publisher's wallets and to pay them, nothing else. The publisher can then change the wallet in the facilitator account without editing the site.
+A static page can't keep a secret, so the only credential it can carry is one that is safe to read. The site key identifies the publisher's account and gives no access to it: a client can use it to find the publisher's wallets and to pay them, nothing else. When the script has only the key, the publisher can change the wallet in the facilitator account without editing the site.
 
 - **The wallets are read again for every payment.** Without a site key, the extension caches `GET /supported` for 1 hour. With one, a cached answer could send a payment to a wallet the publisher replaced.
-- **The facilitator compares the wallets when the page has both.** A page with a site key and a `payTo` is only paid if that wallet is the one registered for the network, so a changed address in the page doesn't redirect payments made under the key.
+- **The facilitator compares the wallets when the page has both.** A page with a site key and a `payTo` is only paid if that wallet is the one registered for the network. This catches a mistyped or outdated wallet. It doesn't protect against a tampered page: whoever can change the wallet there can also change the key.
 - **Client mode only.** In server mode the publisher's server calls the facilitator and already knows its wallet.
 - **Not tied to Kobaru.** The wallet travels in `extra.payTo`, which any facilitator can return.
 

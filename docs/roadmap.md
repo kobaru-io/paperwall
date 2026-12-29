@@ -85,7 +85,7 @@ This document outlines development priorities for Paperwall, organized by timeli
 
 ### 2. Kobaru Console Integration
 
-- **Public key registration** - Publishers register their public key on Kobaru Console
+- **Site keys** - Publishers register their wallets on Kobaru Console and get a public site key for their script
 - **Improved dashboard** - Better integration with existing real-time dashboard
 
 ---
@@ -113,7 +113,6 @@ Planning in progress — check back soon.
 
 - **Facilitator-signed receipts** - SDK verifies payment on the client side
 - **Server-side verification** - Publishers verify payments on their backend
-- **Site key system** - Public credentials safe for client-side use
 
 ### 3. Fiat On-Ramp
 

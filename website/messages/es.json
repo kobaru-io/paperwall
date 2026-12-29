@@ -151,7 +151,7 @@
   },
   "setup": {
     "pageTitle": "Configuración para editores",
-    "pageSubtitle": "Completa tus datos y obtén el código para agregar Paperwall a cualquier página. Tarda menos de 60 segundos.",
+    "pageSubtitle": "Obtén el código para agregar Paperwall a cualquier página, con o sin una cuenta de Kobaru.",
     "backHome": "← Volver al inicio",
     "accountLabel": "Cuenta de Kobaru",
     "accountNone": "Sin cuenta",

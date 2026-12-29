@@ -50,11 +50,15 @@ Add one line of code to your HTML:
 With a site key and no `data-pay-to`, the reader's client sends `GET /supported` to the facilitator with
 `Authorization: Bearer <site key>` and pays the wallet in `extra.payTo` of the same network. A network
 without a registered wallet is never paid. With both attributes, the facilitator refuses a payment when
-the wallets differ. Any facilitator can return `extra.payTo`.
+the wallets differ. Any facilitator can support site keys: it returns `extra.payTo`, and refuses a payment to
+another wallet and a key that was replaced or paused.
 
 - The key can be public: it only lets a client find your wallets and pay them.
-- Changing the wallet needs no change on the site. Changing the key does: the old one is refused at once.
-- Never put a secret API key in a page. The SDK refuses Kobaru's secret keys.
+- Changing the wallet needs no change on the site if the script has only the key. If it also has `data-pay-to`, or a `payTo` inside `data-accepts`, update or remove it too, or the payments are refused.
+- Changing the key needs a new script on every page. With Kobaru, a replaced or paused key stops working within about a minute.
+- A key only works with the facilitator that issued it. To switch, change `data-facilitator-url` and use a key from the new facilitator, or `data-pay-to`.
+- The account can have a minimum per payment, and a lower price is refused.
+- Never put a secret API key in a page. The SDK refuses Kobaru's secret keys, but that doesn't hide them. If you pasted one, revoke it and create another: it is already in the page's source.
 - Kobaru's site keys start with `kbr_pub_` and come with a free account: https://console.kobaru.io/sign-up?from=paperwall
 - A script with only `data-pay-to` works without an account.
 

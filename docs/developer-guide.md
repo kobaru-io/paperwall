@@ -589,7 +589,7 @@ All packages use **Vitest**. Tests are co-located with source files (agent) or i
 - `signal.test.ts` -- Meta tag emission and removal
 - `badge.test.ts` -- Badge DOM insertion and removal
 
-**Extension tests** -- 813 tests across 43 files:
+**Extension tests** -- 817 tests across 44 files:
 
 Background tests (`packages/extension/__tests__/`):
 - `message-router.test.ts` -- All message types, auth checks, error paths
@@ -626,6 +626,7 @@ Popup tests (`packages/extension/src/popup/__tests__/`):
 - `stats-aggregations.test.ts` -- Pure function tests for stats helpers (11 tests). Covers filterByDays, sumAmountFormatted, topSites, groupByMonth, groupByDay (bucket count, accumulation, window exclusion)
 - `history-full.test.ts` -- Full history screen rendering
 - `tab-bar.test.ts` -- Tab bar component behavior
+- `index.test.ts` -- Popup start without a wallet: the data consent comes first, and the password fields only after "I agree"
 
 ### Extension testing patterns
 
@@ -673,6 +674,8 @@ This pattern is necessary for any module that holds singleton state. Without `vi
 **Agent tests** (`packages/agent/src/*.test.ts`):
 - `cli.test.ts` -- CLI command parsing and output
 - `payment-engine.test.ts` -- Full payment flow (402, client, server modes)
+- `payment-engine-site-key-wallets.test.ts` -- Pages with only a site key: the wallet read from `/supported` for each payment, networks without a wallet, pages where only some offers have one, `--network`, and a wallet changed between two payments
+- `payment-engine-site-key-refusals.test.ts` -- The neutral message for each facilitator refusal, the cases that keep their own text (other errors, unknown outcome), and secret keys. Both files share `__tests__/helpers/site-key-backend.ts`
 - `wallet.test.ts` -- Wallet creation, key resolution
 - `budget.test.ts` -- Budget checking and enforcement
 - `facilitator.test.ts` -- Facilitator client
@@ -725,7 +728,7 @@ Log entries are prefixed with `[paperwall <ISO timestamp>]` and include:
 - **Background settlement started** — request ID
 - **Settlement confirmed** — request ID and transaction hash
 - **Settlement/Payment failed** — request ID and error message
-- **Payment refused** — why the payment was refused; the reader and the page only get a neutral message
+- **Payment refused** — why the payment was refused; the reader and the page only get a neutral message, except that an insufficient balance is still explained to the reader
 
 The regular browser console (F12 on a page) shows SDK-level messages from the content script, but all wallet and payment logic runs in the service worker.
 

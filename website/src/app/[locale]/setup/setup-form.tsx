@@ -231,6 +231,8 @@ export default function SetupForm() {
                 placeholder={t('walletPlaceholder')}
                 value={config.walletAddress}
                 onChange={(e) => set({ walletAddress: e.target.value })}
+                // Stops the browser from restoring an address that the script does not have.
+                autoComplete="off"
                 className={[
                   'w-full border-2 bg-[var(--background)] px-4 py-3 font-mono text-sm',
                   'focus:outline-none focus:ring-2 focus:ring-[var(--ring)]',

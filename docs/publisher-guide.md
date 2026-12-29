@@ -135,7 +135,9 @@ The facilitator is the service that checks each payment and submits it to the bl
 
 Paperwall is an open-source project maintained by [Kobaru](https://www.kobaru.io), and **we recommend Kobaru's facilitator**, `https://gateway.kobaru.io`. It works without an account, it is the one we test Paperwall with, and it is already set in every example of this guide.
 
-You aren't tied to it. Paperwall is built on the open x402 standard, so it works with any facilitator that meets the requirements below, including your own. To switch, change `data-facilitator-url` and make a test payment with the extension. The facilitator must:
+You aren't tied to it. Paperwall is built on the open x402 standard, so it works with any facilitator that meets the requirements below, including your own. To switch, change `data-facilitator-url` and make a test payment with the extension. If your script has a [site key](#using-a-site-key), change it too: a key only works with the facilitator that issued it. Use a key from the new facilitator, or remove it and use `data-pay-to`.
+
+The facilitator must:
 
 - Implement x402 v2, with the `exact` scheme on the networks you accept.
 - Have a public HTTPS address. The reader's client refuses private IP addresses.
@@ -155,7 +157,11 @@ You aren't tied to it. Paperwall is built on the open x402 standard, so it works
 }
 ```
 
-To support [site keys](#using-a-site-key), a facilitator also returns the publisher's wallet in `extra.payTo`. This is optional, and any facilitator can do it.
+Any facilitator can also support [site keys](#using-a-site-key). This is optional. To do it, the facilitator must:
+
+- Return the publisher's wallet for each network in `extra.payTo` of `GET /supported`. See [Facilitator API](architecture.md#facilitator-api).
+- Refuse a payment to a wallet that isn't the one registered for the network.
+- Refuse a key that was replaced or paused.
 
 **Limits and fees.** Paperwall is free, but each facilitator may have monthly limits and charge for processing. For Kobaru, see [Plans and limits](https://docs.kobaru.io/concepts/plans-limits). When a facilitator refuses a payment, the reader isn't charged and you don't receive that payment. With `data-optimistic="true"`, an AI agent may already have received the content by then.
 
@@ -174,37 +180,26 @@ A site key is a public key that identifies your account with a facilitator. You 
 
 Site keys are optional. A script with only `data-pay-to` works without an account and keeps working. With Kobaru, you get a site key, which starts with `kbr_pub_`, by [creating a free account](https://console.kobaru.io/sign-up?from=paperwall).
 
-**How your wallet is found.** For each payment, the reader's client sends `GET /supported` to the facilitator with the header `Authorization: Bearer <site key>`. It pays the address in `extra.payTo` of the entry for the same network:
-
-```json
-{
-  "x402Version": 2,
-  "scheme": "exact",
-  "network": "eip155:324705682",
-  "extra": {
-    "asset": "0x2e08028E3C4c2356572E096d8EF835cD5C6030bD",
-    "name": "USD Coin",
-    "version": "2",
-    "payTo": "0xYourRegisteredWallet..."
-  }
-}
-```
+**How your wallet is found.** For each payment, the reader's client sends `GET /supported` to the facilitator with the header `Authorization: Bearer <site key>`. It pays the address in `extra.payTo` of the entry for the same network (see the [example response](architecture.md#facilitator-api)).
 
 A network without a registered wallet is never paid, and the wallet of another network is never used in its place.
 
 **Why the key can be public.** Anyone can read it in your page, and that is expected. It only lets a client find your wallets and send payments to them. It can't change your wallets or move your money. It doesn't hide your wallet address either: the facilitator returns it, and payments are public on the blockchain.
 
-> **Warning:** Never put a secret API key in a page. The SDK refuses Kobaru's secret keys (`kbr_live_` and `kbr_test_`) and the page doesn't ask for payment.
+> **Warning:** Never put a secret API key in a page. The SDK refuses Kobaru's secret keys (`kbr_live_` and `kbr_test_`) and the page doesn't ask for payment, but that doesn't hide the key: it is already in the page's source. If you pasted one, revoke it in your facilitator account and create another.
 
 **What changes need a new script:**
 
 | Change | On your site |
 |--------|--------------|
-| Another wallet | Nothing. Change it in your facilitator account. With Kobaru it takes about a minute to apply, and until then a payment can still go to the old wallet |
-| Another site key | Replace `data-site-key` on every page. The old key is refused at once |
-| Key paused | Nothing, but payments are refused until you turn it on again |
+| Another wallet | Nothing, if the script has only the key. Change it in your facilitator account. With Kobaru it takes about a minute to apply, and until then a payment can still go to the old wallet. If the script also has `data-pay-to`, or a `payTo` inside `data-accepts`, update or remove it too, or the payments are refused |
+| Another site key | Replace `data-site-key` on every page. With Kobaru, the old key stops working within about a minute |
+| Key paused | Nothing, but payments are refused until you turn it on again. With Kobaru, the key stops working within about a minute |
+| Another facilitator | Change `data-facilitator-url`, and replace `data-site-key` with a key from the new facilitator or with `data-pay-to` |
 
-**With both `data-site-key` and `data-pay-to`,** the client pays the wallet in the page. The facilitator refuses the payment if that wallet isn't the one registered on your account for that network.
+**With both `data-site-key` and `data-pay-to`,** the client pays the wallet in the page. The facilitator refuses the payment if that wallet isn't the one registered on your account for that network. The same goes for a `payTo` inside `data-accepts`.
+
+**Minimum per payment.** Your account can have a minimum per payment, and a lower price is refused.
 
 A site key replaces the wallet only in client mode. Server mode still needs `data-pay-to`.
 
@@ -713,7 +708,7 @@ The Paperwall extension provides the same user experience in all three tiers:
 - **Check the script tag placement.** It should be inside `<body>`, ideally just before `</body>`.
 - **Check the browser console.** Press F12, open the Console tab, and look for errors mentioning "Paperwall" or "x402."
 - **Check your wallet address.** It must be exactly 42 characters: `0x` followed by 40 hexadecimal characters (0-9 and a-f). Example: `0x1a2B3c4D5e6F7a8B9c0D1e2F3a4B5c6D7e8F9a0B`.
-- **Check your site key,** if you use one. It must be the public key, not a secret API key.
+- **Check your site key,** if you use one. It must be the public key, not a secret API key. If you pasted a secret key, revoke it and create another: it is already in the page's source.
 - **Check the price format.** The price must be a whole number (no decimals, no dollar sign). Use `10000`, not `0.01` or `$0.01`.
 
 ### I added the script but readers can't pay
@@ -721,8 +716,7 @@ The Paperwall extension provides the same user experience in all three tiers:
 - Make sure readers have the Paperwall browser extension installed.
 - Check that the `data-facilitator-url` is correct: `https://gateway.kobaru.io`. If you use another facilitator, check that it meets the [requirements](#choosing-a-facilitator).
 - Check that `data-network` uses a supported network ID (see [Supported networks](#supported-networks)) or that `data-accepts` contains valid network entries. Remember that `data-network` and `data-accepts` are mutually exclusive -- use one or the other.
-
-- If you use a [site key](#using-a-site-key), check in your facilitator account that the key is the current one and isn't paused, that you registered a wallet for each network you accept, and that the price isn't below the account's minimum. If the script also has `data-pay-to`, it must be the registered wallet.
+- If you use a [site key](#using-a-site-key), check in your facilitator account that the key is the current one and isn't paused, that you registered a wallet for each network you accept, and that the price isn't below the account's minimum. If the script also has `data-pay-to`, or a `payTo` inside `data-accepts`, it must be the registered wallet.
 
 ### I can't find my payments
 

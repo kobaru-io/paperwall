@@ -248,7 +248,7 @@ Delegates EIP-712 signing to the `@x402/evm` library (`ExactEvmScheme` via `x402
 - `validAfter` = `now - 600` (10-minute past buffer, set by library)
 - `validBefore` = `now + 300` seconds (5-minute forward window)
 - `nonce` = random 32-byte hex (prevents replay)
-- Domain info (name, version, chainId, verifyingContract) comes from the facilitator's `GET /supported` response `extra` field
+- Domain info: `name` and `version` come from `extra` in the facilitator's `GET /supported` response, `chainId` from the network ID, and `verifyingContract` is the USDC contract
 
 > **Note:** The main payment flow uses the x402 library via `payment-client.ts` to ensure wire-format compatibility with the facilitator.
 
@@ -336,7 +336,7 @@ sequenceDiagram
         Fac->>SW: Publisher's wallet per network
     end
     SW->>SW: 1. Pre-flight balance check
-    SW->>Fac: 2. GET /supported<br/>(unless already read)
+    SW->>Fac: 2. GET /supported<br/>(unless read in the step above)
     SW->>SW: 3. x402Client.createPaymentPayload()<br/>(EIP-712 sign)
     SW->>Fac: 4. POST /verify
     SW->>Fac: 5. POST /settle
@@ -569,7 +569,7 @@ sequenceDiagram
         Fac->>SW: Publisher's wallet per network<br/>(offers without one are dropped)
     end
     SW->>SW: 9. fetchBalance()<br/>(pre-flight check)
-    SW->>Fac: 10. GET /supported<br/>(unless already read)
+    SW->>Fac: 10. GET /supported<br/>(unless read in the step above)
     Fac->>SW: 11. Return EIP-712<br/>domain info
     SW->>SW: 12. x402Client.createPaymentPayload()<br/>(EIP-712 via @x402/evm)
     SW->>Fac: 13. POST /settle
@@ -649,7 +649,7 @@ When `data-optimistic="false"`, the standard sequential flow is used (sign → s
 | Facilitator URL SSRF | HTTPS-only + private IP blocklist (10.x, 172.x, 192.168.x, localhost, link-local, fe80, fc00, fd00) |
 | Brute-force password guessing | 5-attempt lockout with 5-minute cooldown |
 | Weak wallet password | Minimum 12 characters, 3-of-4 character categories required |
-| Secret API key pasted in a page | The SDK, the extension and the CLI refuse Kobaru's secret keys as a site key and never send them |
+| Secret API key pasted in a page | The SDK, the extension and the CLI refuse Kobaru's secret keys as a site key and never send them. The key is still in the page's source, so the publisher must revoke it |
 | Replay attack on payment | Random 32-byte nonce per transaction, 300-second validity window |
 | Wallet file theft (agent) | File permissions 0o600, encryption keyed to machine/password/env var -- wallet is useless without the correct decryption context. Keychain backend delegates protection to the OS credential manager. |
 
@@ -744,7 +744,7 @@ The meta tag format and decoded JSON payload are documented in the [Publisher SD
 }
 ```
 
-Domain parameters come from the facilitator's `GET /supported` response.
+`name` and `version` come from `extra` in the facilitator's `GET /supported` response. `chainId` comes from the network ID, and `verifyingContract` is the USDC contract on that network.
 
 **Message (TransferWithAuthorization):**
 
@@ -770,40 +770,29 @@ Response:
 {
   "kinds": [
     {
-      "kind": "eip155:transferWithAuthorization",
+      "x402Version": 2,
+      "scheme": "exact",
+      "network": "eip155:324705682",
       "extra": {
+        "asset": "0x2e08028E3C4c2356572E096d8EF835cD5C6030bD",
         "name": "USD Coin",
         "version": "2",
-        "chainId": 324705682,
-        "verifyingContract": "0x2e08028E3C4c2356572E096d8EF835cD5C6030bD"
+        "payTo": "0x<publisher_address>"
       }
     }
   ]
 }
 ```
 
-With a public site key in `Authorization: Bearer <key>`, a facilitator can also return the publisher's wallet for each network in `extra.payTo`:
-
-```json
-{
-  "x402Version": 2,
-  "scheme": "exact",
-  "network": "eip155:324705682",
-  "extra": {
-    "asset": "0x2e08028E3C4c2356572E096d8EF835cD5C6030bD",
-    "name": "USD Coin",
-    "version": "2",
-    "payTo": "0x<publisher_address>"
-  }
-}
-```
-
-The client uses it in client mode, for the offers without a `payTo`:
+`extra.payTo` is optional. A facilitator that supports site keys returns it when the request has a public site key in `Authorization: Bearer <key>`: it is the publisher's wallet on that network. The client uses it in client mode, for the offers without a `payTo`:
 
 - It pays `extra.payTo` of the entry for the same network. A network without a wallet is never paid, and the wallet of another network is never used.
 - It reads the wallets again for each payment, so a change applies without editing the page.
-- When the page has a `payTo`, the client pays that one, and the facilitator refuses the payment if it isn't the wallet registered for the network.
-- The facilitator refuses a key that was replaced or paused.
+
+When the page has a `payTo`, the client pays that one. A facilitator that supports site keys must also:
+
+- Refuse a payment whose `payTo` isn't the wallet registered for the network.
+- Refuse a key that was replaced or paused.
 
 Any facilitator can implement this. Without a site key, nothing changes.
 
