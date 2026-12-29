@@ -254,7 +254,7 @@ export function readStoredBudget(): StoredBudget {
  * the payment is declined with reason "invalid_budget" (even when maxPrice is
  * given), because the configured limits cannot be enforced.
  */
-export function checkBudget(amountSmallest: string, maxPrice?: string): BudgetCheckResult {
+export function checkBudget(amountSmallest: string, maxPrice?: string, reserved = 0n): BudgetCheckResult {
   const { budget, invalid } = readStoredBudget();
   if (invalid.length > 0) {
     return { allowed: false, reason: 'invalid_budget', invalid };
@@ -308,7 +308,7 @@ export function checkBudget(amountSmallest: string, maxPrice?: string): BudgetCh
 
     if (budget.dailyMax !== undefined) {
       const dailyLimit = BigInt(usdcToSmallest(budget.dailyMax));
-      const todaySpent = BigInt(totals.today);
+      const todaySpent = BigInt(totals.today) + reserved;
       if (todaySpent + amount > dailyLimit) {
         return {
           allowed: false,
@@ -321,7 +321,7 @@ export function checkBudget(amountSmallest: string, maxPrice?: string): BudgetCh
 
     if (budget.totalMax !== undefined) {
       const totalLimit = BigInt(usdcToSmallest(budget.totalMax));
-      const lifetimeSpent = BigInt(totals.lifetime);
+      const lifetimeSpent = BigInt(totals.lifetime) + reserved;
       if (lifetimeSpent + amount > totalLimit) {
         return {
           allowed: false,

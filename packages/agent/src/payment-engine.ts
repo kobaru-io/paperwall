@@ -16,11 +16,12 @@ import type { AcceptedPayment } from './meta-tag.js';
 import { fetchSupported, getSupported, readPayTo, settle, supportsExact, PaymentNotAcceptedError } from './facilitator.js';
 import type { SupportedResponse } from './facilitator.js';
 import { submitPayment } from './publisher-client.js';
+import { assertAllowedUrl } from './url-validation.js';
 import { resolvePrivateKey, getBalance } from './wallet.js';
-import { checkBudget, smallestToUsdc, isValidUsdcAmount, USDC_AMOUNT_FORMAT_HINT, describeInvalidBudget } from './budget.js';
+import { smallestToUsdc, isValidUsdcAmount, USDC_AMOUNT_FORMAT_HINT, describeInvalidBudget } from './budget.js';
 import type { BudgetCheckResult } from './budget.js';
+import { reserveBudget } from './budget-reservation.js';
 import { appendPayment } from './history.js';
-import { acquireLock } from './storage.js';
 import { log } from './logger.js';
 import { getExpectedAsset, getPaymentSpendControls, resolveRequiredNetwork } from './networks.js';
 import { rankOffers, selectNetwork } from './network-selector.js';
@@ -248,18 +249,21 @@ export async function fetchWithPayment(
 
   log(`Payment detected: ${smallestToUsdc(accept.amount)} USDC on ${accept.network} (${metaTag.mode} mode)`);
 
-  // Step 5c: Check budget under lock (prevents TOCTOU race in concurrent requests)
-  const releaseLock = await acquireLock('budget');
+  // Step 5c: Reserve the amount, so that concurrent payments cannot exceed a limit together
+  const reservation = await reserveBudget(accept.amount, options.maxPrice);
+  if (!reservation.allowed) {
+    return buildBudgetDeclined(url, accept.amount, reservation.check);
+  }
+  log(`Budget check: OK`);
+
+  let settlement: Promise<void> | undefined;
   try {
-    const budgetCheck = checkBudget(accept.amount, options.maxPrice);
-    if (!budgetCheck.allowed) {
-      return buildBudgetDeclined(url, accept.amount, budgetCheck);
-    }
-
-    log(`Budget check: OK`);
-
     if (metaTag.mode === 'client') {
-      return await handleClientMode(url, response.status, contentType, html, metaTag, accept, options, supported);
+      const onBackgroundSettlement = (pending: Promise<void>): void => {
+        settlement = pending.finally(reservation.release);
+        pendingSettlements.push(settlement);
+      };
+      return await handleClientMode(url, response.status, contentType, html, metaTag, accept, options, onBackgroundSettlement, supported);
     }
 
     if (metaTag.mode === 'server') {
@@ -279,7 +283,8 @@ export async function fetchWithPayment(
       );
     }
   } finally {
-    releaseLock();
+    // A background settlement releases the amount once it is in the history
+    if (!settlement) reservation.release();
   }
 
   return {
@@ -477,8 +482,8 @@ function isSameOffer(offer: ResolvedAccept, accept: ResolvedAccept): boolean {
 /**
  * Handle HTTP 402 response using @x402/fetch.
  *
- * Sets up an x402Client with ExactEvmScheme, wires budget check via
- * onBeforePaymentCreation hook, creates a payment-aware fetch, and retries.
+ * Reserves the budget, sets up an x402Client with ExactEvmScheme and the
+ * onAfterPaymentCreation hook, creates a payment-aware fetch, and retries.
  */
 async function handle402Fallback(
   url: string,
@@ -525,35 +530,20 @@ async function handle402Fallback(
   // We use a mutable container because TypeScript's control flow analysis cannot
   // track mutations inside async closures (the onAfterPaymentCreation hook sets
   // the value). Without this, TypeScript narrows captured.payment to 'never'.
-  const captured: {
-    payment: CapturedX402Payment | null;
-    budgetAbort: { readonly amount: string; readonly result: BudgetCheckResult } | null;
-  } = {
-    payment: null,
-    budgetAbort: null,
-  };
+  const captured: { payment: CapturedX402Payment | null } = { payment: null };
 
-  // Set up x402Client with hooks for budget gate and payment capture
+  const reservation = await reserveBudget(accept.amount, options.maxPrice);
+  if (!reservation.allowed) {
+    return buildBudgetDeclined(url, accept.amount, reservation.check);
+  }
+  log(`402 budget check: OK (${smallestToUsdc(accept.amount)} USDC)`);
+
+  // Set up x402Client with a hook for payment capture
   const client = new x402Client()
     .setSpendControls(getPaymentSpendControls())
     .register('eip155:*', new ExactEvmScheme(signer))
     // x402 picks the first offer it can sign. Leave it only the resolved one.
     .registerPolicy((_version, requirements) => requirements.filter((offer) => isSameOffer(offer, accept)))
-    .onBeforePaymentCreation(async (context) => {
-      // Budget gate: check if the payment amount is within limits
-      const requirements = context.selectedRequirements;
-      const amount = requirements.amount;
-      const budgetResult = checkBudget(amount, options.maxPrice);
-
-      if (!budgetResult.allowed) {
-        // Keep the decline result itself so the response reports the actual reason
-        captured.budgetAbort = { amount, result: budgetResult };
-        return { abort: true, reason: 'Budget exceeded' };
-      }
-
-      log(`402 budget check: OK (${smallestToUsdc(amount)} USDC)`);
-      return undefined;
-    })
     .onAfterPaymentCreation(async (context) => {
       // Capture payment info for our response
       const requirements = context.selectedRequirements;
@@ -593,13 +583,9 @@ async function handle402Fallback(
 
   const wrappedFetch = wrapFetchWithPayment(interceptedFetch, client);
 
+  let recorded = false;
   try {
     const retryResponse = await wrappedFetch(url);
-
-    // Check if budget was rejected via hook
-    if (captured.budgetAbort) {
-      return buildBudgetDeclined(url, captured.budgetAbort.amount, captured.budgetAbort.result);
-    }
 
     const responseContentType = retryResponse.headers.get('content-type') ?? 'text/html';
     const responseContent = await retryResponse.text();
@@ -638,6 +624,7 @@ async function handle402Fallback(
         txHash: finalTxHash,
         mode: '402',
       });
+      recorded = true;
 
       log(`402 payment settled, txHash: ${finalTxHash}`);
 
@@ -671,9 +658,9 @@ async function handle402Fallback(
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : String(error);
 
-    // Check if budget hook aborted the payment
-    if (captured.budgetAbort) {
-      return buildBudgetDeclined(url, captured.budgetAbort.amount, captured.budgetAbort.result);
+    // Once signed, the publisher can settle without answering: count it as spent
+    if (captured.payment && !recorded) {
+      appendUnconfirmedPayment(url, captured.payment, '402', message);
     }
 
     return {
@@ -682,7 +669,32 @@ async function handle402Fallback(
       message: `402 payment flow failed: ${message}`,
       url,
     };
+  } finally {
+    reservation.release();
   }
+}
+
+/**
+ * Record a signed payment whose outcome is unknown. It counts towards the
+ * budget, because whoever has the signature can still settle it.
+ */
+function appendUnconfirmedPayment(
+  url: string,
+  accept: { readonly amount: string; readonly asset: string; readonly network: string },
+  mode: 'client' | 'server' | '402',
+  error: string,
+): void {
+  appendPayment({
+    ts: new Date().toISOString(),
+    url,
+    amount: accept.amount,
+    asset: accept.asset,
+    network: accept.network,
+    txHash: '',
+    mode,
+    status: 'failed',
+    error,
+  });
 }
 
 /**
@@ -696,6 +708,7 @@ async function handleClientMode(
   metaTag: { facilitatorUrl: string; siteKey?: string; optimistic: boolean },
   accept: { network: string; amount: string; asset: string; payTo: string },
   options: FetchOptions,
+  onBackgroundSettlement: (pending: Promise<void>) => void,
   supported?: SupportedResponse,
 ): Promise<FetchResult> {
   try {
@@ -786,7 +799,7 @@ async function handleClientMode(
             error: msg,
           });
         });
-      pendingSettlements.push(settlementPromise);
+      onBackgroundSettlement(settlementPromise);
 
       return {
         ok: true,
@@ -814,7 +827,13 @@ async function handleClientMode(
       metaTag.siteKey ?? '',
       paymentPayload,
       paymentRequirements,
-    );
+    ).catch((error: unknown) => {
+      // Unless the facilitator refused it, the payment may still be settled
+      if (!(error instanceof PaymentNotAcceptedError)) {
+        appendUnconfirmedPayment(url, accept, 'client', error instanceof Error ? error.message : String(error));
+      }
+      throw error;
+    });
 
     log(`Payment settled, txHash: ${settleResult.txHash}`);
 
@@ -935,6 +954,9 @@ async function handleServerMode(
       };
     }
 
+    // Refuse a blocked URL before signing: a signed payment counts as spent
+    assertAllowedUrl(metaTag.paymentUrl, 'Payment URL');
+
     // Step 1: Get /supported from facilitator (need domain info for signing)
     const domainInfo = await getSupported(
       metaTag.facilitatorUrl,
@@ -968,7 +990,11 @@ async function handleServerMode(
 
     // Step 5: POST signature to publisher's paymentUrl
     log(`Submitting payment to publisher: ${metaTag.paymentUrl}`);
-    const publisherResult = await submitPayment(metaTag.paymentUrl, paymentPayload);
+    const publisherResult = await submitPayment(metaTag.paymentUrl, paymentPayload).catch((error: unknown) => {
+      // The publisher has the signature and can settle it: count it as spent
+      appendUnconfirmedPayment(url, accept, 'server', error instanceof Error ? error.message : String(error));
+      throw error;
+    });
 
     log(`Payment settled by publisher, txHash: ${publisherResult.txHash}`);
 
