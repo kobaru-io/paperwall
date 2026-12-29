@@ -72,7 +72,7 @@ Here is what each part means:
 | Attribute | What it does | Example |
 |-----------|-------------|---------|
 | `src` | Loads the Paperwall code from a public server | Keep as-is |
-| `data-facilitator-url` | The payment processing server | Keep as-is |
+| `data-facilitator-url` | The payment processing server | Keep as-is, or see [Choosing a facilitator](#choosing-a-facilitator) |
 | `data-pay-to` | Your wallet address where payments are sent | `0x1a2b3c...` (your address) |
 | `data-price` | How much to charge, in USDC micro-units | `10000` = $0.01 |
 | `data-network` | Which blockchain network to use | Keep as-is (SKALE testnet) |
@@ -128,6 +128,34 @@ The reader's client (browser extension or agent) automatically picks the best ne
 - **Testnets first:** During development and testing, testnets are preferred to avoid accidentally spending real money. If a reader has funds on both testnet and mainnet, testnet wins.
 - **SKALE before Base within each tier:** SKALE has lower per-transaction fees than Base. All else equal, the cheaper network is preferred.
 - **Priority is a tiebreaker, not a veto:** If the reader only has enough funds on Base Mainnet, that network is used -- regardless of priority.
+
+### Choosing a facilitator
+
+The facilitator is the service that checks each payment and submits it to the blockchain. It never holds your money: USDC goes from the reader's wallet to yours.
+
+Paperwall is an open-source project maintained by [Kobaru](https://www.kobaru.io), and **we recommend Kobaru's facilitator**, `https://gateway.kobaru.io`. It works without an account, it is the one we test Paperwall with, and it is already set in every example of this guide.
+
+You aren't tied to it. Paperwall is built on the open x402 standard, so it works with any facilitator that meets the requirements below, including your own. To switch, change `data-facilitator-url` and make a test payment with the extension. The facilitator must:
+
+- Implement x402 v2, with the `exact` scheme on the networks you accept.
+- Have a public HTTPS address. The reader's client refuses private IP addresses.
+- Allow cross-origin requests (CORS) from any origin on `/supported`, `/verify` and `/settle`, with the `Content-Type` and `Authorization` headers. Without this, the browser extension can't reach it.
+- Return USDC's `name`, `version` and `asset` in the `extra` field of `GET /supported`. The reader's client needs them to sign the payment. If the facilitator lists several tokens or schemes for a network, the `exact` entry for USDC must come first:
+
+```json
+{
+  "x402Version": 2,
+  "scheme": "exact",
+  "network": "eip155:8453",
+  "extra": {
+    "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+    "name": "USD Coin",
+    "version": "2"
+  }
+}
+```
+
+**Limits and fees.** Paperwall is free, but each facilitator may have monthly limits and charge for processing. For Kobaru, see [Plans and limits](https://docs.kobaru.io/concepts/plans-limits). When a facilitator refuses a payment, the reader isn't charged and you don't receive that payment. With `data-optimistic="true"`, an AI agent may already have received the content by then.
 
 ---
 
@@ -408,7 +436,7 @@ Paperwall serves publishers at different trust levels. A $0.01 page view has dif
 │  Who calls facilitator: Extension (service worker)                     │
 │  Best for: Micropayments ($0.01/page) where alternative is ads         │
 │  Limitation: Susceptible to forged results (equivalent to ad-blocker)  │
-│  x402 compatible: Yes, any facilitator                                 │
+│  x402 compatible: Yes, see "Choosing a facilitator"                    │
 ├─────────────────────────────────────────────────────────────────────────┤
 │  TIER 2: CLIENT MODE + SIGNED RECEIPTS  (Phase 1)                      │
 │  Publisher effort: One <script> tag (same as Tier 1)                   │
@@ -417,7 +445,7 @@ Paperwall serves publishers at different trust levels. A $0.01 page view has dif
 │  Best for: Medium-value content where publisher needs payment proof    │
 │  Improvement: SDK verifies receipt signature — malicious extension     │
 │    can't forge a payment because it lacks facilitator's private key    │
-│  x402 compatible: Yes, any facilitator that supports signed receipts   │
+│  x402 compatible: Yes, same requirements plus signed receipts          │
 ├─────────────────────────────────────────────────────────────────────────┤
 │  TIER 3: SERVER MODE  (Phase 1+)                                       │
 │  Publisher effort: Script tag + backend endpoint                       │
@@ -637,7 +665,7 @@ The Paperwall extension provides the same user experience in all three tiers:
 ### I added the script but readers can't pay
 
 - Make sure readers have the Paperwall browser extension installed.
-- Check that the `data-facilitator-url` is correct: `https://gateway.kobaru.io`.
+- Check that the `data-facilitator-url` is correct: `https://gateway.kobaru.io`. If you use another facilitator, check that it meets the [requirements](#choosing-a-facilitator).
 - Check that `data-network` uses a supported network ID (see [Supported networks](#supported-networks)) or that `data-accepts` contains valid network entries. Remember that `data-network` and `data-accepts` are mutually exclusive -- use one or the other.
 
 ### I can't find my payments
@@ -650,7 +678,7 @@ The Paperwall extension provides the same user experience in all three tiers:
 ## Frequently asked questions
 
 **How much does Paperwall cost me as a publisher?**
-Nothing. There are no setup fees, no monthly fees, and no percentage cuts. All supported networks (SKALE and Base) have very low gas fees, so readers pay virtually exactly what you charge and you receive nearly that amount. Fees vary slightly by network but are minimal on all of them.
+Nothing. Paperwall has no setup fees, no monthly fees, and no percentage cuts. The facilitator that processes your payments may have its own limits and fees (see [Choosing a facilitator](#choosing-a-facilitator)). All supported networks (SKALE and Base) have very low gas fees, so readers pay virtually exactly what you charge and you receive nearly that amount. Fees vary slightly by network but are minimal on all of them.
 
 **What if a reader doesn't have the extension?**
 They see your page normally, without any paywall. Paperwall is non-blocking by default -- the SDK emits a signal, but if no extension is listening, nothing happens. You can add custom logic (using the JavaScript API) to show a message or gate content for non-paying readers.
@@ -663,6 +691,9 @@ The reader's private key never leaves their device. Payments are signed locally 
 
 **What happens if the facilitator service goes down?**
 Payments cannot be processed while the facilitator is unavailable. The reader's funds remain in their wallet. No money is lost.
+
+**Can I use a facilitator other than Kobaru's?**
+Yes. We recommend the one from Kobaru, the company that maintains Paperwall, but any facilitator that meets the requirements in [Choosing a facilitator](#choosing-a-facilitator) works.
 
 **Can readers pay from a phone?**
 Paperwall supports Chrome, Firefox, and Edge browsers on desktop. Firefox Android is also supported. Full mobile support for other browsers is planned for the future.

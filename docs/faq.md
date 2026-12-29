@@ -8,9 +8,9 @@ Common questions about Paperwall from publishers, readers, and developers.
 
 ### How much does Paperwall cost me?
 
-**Zero.** There are no setup fees, no monthly fees, and no percentage cuts. SKALE network has ultra-low gas fees, so readers pay nearly exactly what you charge and you receive nearly that amount.
+**Zero.** Paperwall has no setup fees, no monthly fees, and no percentage cuts. SKALE network has ultra-low gas fees, so readers pay nearly exactly what you charge and you receive nearly that amount.
 
-The only cost is your time integrating the SDK (5-10 minutes).
+The facilitator that processes your payments is a separate service. It may have monthly limits and charge for processing. For Kobaru's, the default, see [Plans and limits](https://docs.kobaru.io/concepts/plans-limits).
 
 ### What if a reader doesn't have the extension installed?
 
@@ -74,7 +74,15 @@ iOS Safari and Android Chrome are not yet supported.
 
 Payments cannot be processed while the facilitator is unavailable. The reader's funds remain in their wallet. No money is lost.
 
-Paperwall is **facilitator-agnostic** — you can switch to any x402-compatible facilitator by changing the `facilitatorUrl` in your config.
+You can switch to another facilitator by changing `data-facilitator-url`. See the next question.
+
+### Can I use a facilitator other than Kobaru's?
+
+**Yes.** Paperwall is maintained by [Kobaru](https://www.kobaru.io), and we recommend its facilitator: it is the default and works without an account. But Paperwall is built on the open x402 standard, so any facilitator that meets the [requirements](publisher-guide.md#choosing-a-facilitator) works.
+
+### What if I reach my facilitator's monthly limit?
+
+It depends on your plan with the facilitator. It may refuse new payments until the limit resets, or charge you for the extra ones. When it refuses a payment, the reader isn't charged and you don't receive it.
 
 ### How do I track my revenue?
 
@@ -313,18 +321,16 @@ See [Developer Guide](developer-guide.md) for full details.
 
 ### Can I self-host a facilitator?
 
-**Phase 1+.** The x402 protocol supports self-hosted facilitators, but Paperwall MVP relies on Kobaru's facilitator for simplicity.
-
-Once we document the facilitator API and provide a reference implementation, you can run your own.
+**Yes.** Set `data-facilitator-url` to its address. It must meet the [facilitator requirements](publisher-guide.md#choosing-a-facilitator). If you don't want to run one, we recommend Kobaru's, the default.
 
 ### Does Paperwall work with other x402 tools?
 
 **Yes.** Paperwall implements the [x402 v2 protocol](https://x402.org) and is interoperable with:
 - Other x402 browser extensions
-- Other x402 facilitators
+- Other x402 facilitators that meet the [requirements](publisher-guide.md#choosing-a-facilitator)
 - Other x402 SDKs
 
-If another tool speaks x402 v2, it should work with Paperwall-enabled sites.
+Other x402 v2 clients should work with Paperwall-enabled sites.
 
 ### How do I test Paperwall locally?
 
@@ -399,7 +405,7 @@ Paperwall supports three integration tiers with progressive trust guarantees. Al
 **Pros:**
 - **Dead simple** - Single script tag, no server changes
 - **Fast** - No extra verification round-trip
-- **Works with any x402 facilitator**
+- **Open to other facilitators** - See the [requirements](publisher-guide.md#choosing-a-facilitator)
 
 **Cons:**
 - **Can be bypassed** - Malicious reader could modify extension to fake success
