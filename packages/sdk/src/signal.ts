@@ -8,6 +8,8 @@ const META_NAME = 'x402-payment-required';
  * Supports two modes:
  * - Single-network: uses config.network (backwards compatible)
  * - Multi-network: uses config.accepts[] entries
+ *
+ * An option without a wallet has no payTo: the client resolves it from the site key.
  */
 function buildSignal(config: PaperwallConfig): PaymentRequiredSignal {
   let accepts: PaymentOption[];
@@ -15,12 +17,13 @@ function buildSignal(config: PaperwallConfig): PaymentRequiredSignal {
   if (config.accepts && config.accepts.length > 0) {
     // Multi-network mode: one entry per accepts[] entry
     accepts = config.accepts.map((entry) => {
+      const payTo = entry.payTo ?? config.payTo;
       const option: PaymentOption = {
         scheme: 'exact',
         network: entry.network,
         amount: config.price,
         ...(entry.asset !== undefined ? { asset: entry.asset } : {}),
-        payTo: entry.payTo ?? config.payTo,
+        ...(payTo ? { payTo } : {}),
       };
       return option;
     });
@@ -31,7 +34,7 @@ function buildSignal(config: PaperwallConfig): PaymentRequiredSignal {
       network: config.network as string,
       amount: config.price,
       ...(config.asset !== undefined ? { asset: config.asset } : {}),
-      payTo: config.payTo,
+      ...(config.payTo ? { payTo: config.payTo } : {}),
     };
     accepts = [option];
   }
