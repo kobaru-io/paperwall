@@ -472,6 +472,11 @@ The auto-selection priority is: SKALE Testnet → Base Sepolia → SKALE Mainnet
 - **Testnets first:** during development and testing, testnet should be used preferentially to avoid accidentally spending real money. If a wallet has funds on both testnet and mainnet, testnet wins.
 - **Fixed order within each tier:** When both networks have enough funds, SKALE is used before Base.
 - **Priority is a tiebreaker, not a veto:** if the reader has a sufficient balance only on Base Mainnet, that network is used — regardless of priority.
+- **The reader can prefer a family in the agent:** `paperwall network prefer` moves SKALE or Base to the front inside each tier. Testnets still come first, so a preference alone never spends real money while test money can pay. With `--no-fallback` the other family is ruled out, testnet included.
+- **An unknown balance is not an empty one:** when no network that answered can pay, the agent uses the first one that did not answer. Otherwise, one RPC failure would look like a wallet without funds.
+- **An invalid preference blocks payments:** ignoring the file could pay on a family the reader ruled out.
+
+See the [agent CLI guide](agent-cli-guide.md#how-the-network-is-chosen) for the full order.
 
 ### Two-Tier Balance Cache
 
@@ -483,7 +488,7 @@ The extension (browser) and agent (Node.js CLI/server) both implement network se
 
 **The constraint:** sharing runtime logic between a Chrome extension (MV3 service worker, Web Crypto API, `chrome.*` APIs) and a Node.js process requires a package that works cleanly in both environments. At the time of implementation, the added packaging complexity of a shared `@paperwall/core` package was not justified for a ~50-line selection function.
 
-**The trade-off accepted:** the priority order and selection logic must be kept in sync manually. The logic is simple (sort by priority, filter by sufficient balance), well-tested in each package separately, and unlikely to diverge in practice. If the selection logic grows substantially (e.g., fee estimation, latency probing), extracting a shared package is the right next step.
+**The trade-off accepted:** the automatic order and selection logic must be kept in sync manually. The logic is simple (sort by priority, filter by sufficient balance), well-tested in each package separately, and unlikely to diverge in practice. If the selection logic grows substantially (e.g., fee estimation, latency probing), extracting a shared package is the right next step.
 
 ---
 

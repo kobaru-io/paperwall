@@ -76,12 +76,15 @@ If no payment was required, `payment` will be `null`.
 | `max_price_exceeded` | 2 | Price is above `--max-price`. Do not retry with the same cap. |
 | `no_budget` | 2 | No budget configured and no `--max-price`. |
 | `invalid_budget` | 2 | `~/.paperwall/budget.json` is unreadable or holds a malformed limit (`invalidKeys` names it). All payments are refused until it is fixed: replace a malformed limit with `budget set`; if `invalidKeys` is `["budget.json"]`, the file must be repaired or deleted. Do not retry. |
+| `unsupported_network` | 2 | The site does not accept the required network or, with `--no-fallback`, the preferred family. Do not retry. |
+| `invalid_network_preference` | 2 | `~/.paperwall/network.json` is unreadable or invalid. All payments are refused until `network prefer` or `network reset` is run. Do not retry. |
 | `invalid_url` | 1 | URL is not absolute `http(s)`. Fix the input; retrying unchanged will not help. |
 | `invalid_max_price` | 1 | `--max-price` is not a valid amount. Fix the input. |
 | `invalid_args` | 1 | Invalid flag value (e.g. `--timeout`). Fix the input. |
 | `payment_not_accepted` | 1 | The facilitator refused the payment and reported that nothing was charged. Do not retry automatically; only a temporary refusal may pass later. The reason, supplied by the facilitator, is in stderr. |
 | `settle_failed`, `payment_error` | 1 | The payment may have gone through. Do not retry: check the wallet's balance or transactions before paying again. |
 | `no_viable_network` | 1 | No offered network can be used, or the publisher has no wallet there. Retrying does not help. |
+| `no_balance` | 1 | Not enough USDC on the networks that can be used. Add funds before retrying. |
 | `no_wallet` | 3 | Run `paperwall wallet create` first. |
 
 ---
@@ -213,6 +216,64 @@ Response:
 If a stored limit is malformed, or `budget.json` cannot be parsed or is not a JSON object (`invalidKeys: ["budget.json"]`), the response is `{"ok": false, "error": "invalid_budget", "invalidKeys": [...], ...}` with exit code 2 instead.
 
 Budget arithmetic uses BigInt internally for precision.
+
+---
+
+## network
+
+Choose which network family payments try first. Optional: without a preference, the choice is automatic. The preference is read for every payment, so a running MCP or A2A server follows a change at once.
+
+### network prefer
+
+```bash
+paperwall network prefer <skale|base> [--no-fallback]
+```
+
+| Flag | Description |
+|------|-------------|
+| `--no-fallback` | Use only the preferred family. Without it, the other family is used when the site does not accept the preferred one, or when it does not have enough balance. |
+
+With `--no-fallback`, a site that accepts a test network of the other family and a real one of the preferred family is paid with real USDC.
+
+Each call replaces the stored preference, so `network prefer base` turns the fallback back on.
+
+### network status
+
+```bash
+paperwall network status
+```
+
+Response, the same for `prefer` and `reset`:
+```json
+{
+  "ok": true,
+  "preferred": ["base"],
+  "fallback": true,
+  "required": null,
+  "order": ["eip155:84532", "eip155:324705682", "eip155:8453", "eip155:1187947933"]
+}
+```
+
+Without a preference, `preferred` is `[]` and `fallback` is `true`. With `PAPERWALL_NETWORK` set, `required` has it, `order` has only it, and the preference is ignored.
+
+If `network.json` is invalid, the response is `invalid_network_preference` (exit 2). With `PAPERWALL_NETWORK` set, it is the normal response plus a `warning` field.
+
+### network reset
+
+```bash
+paperwall network reset
+```
+
+Removes the preference.
+
+### Network order
+
+| Preference | Order |
+|------------|-------|
+| none, `skale` | SKALE Testnet, Base Sepolia, SKALE Mainnet, Base Mainnet |
+| `base` | Base Sepolia, SKALE Testnet, Base Mainnet, SKALE Mainnet |
+
+With `--no-fallback`, the other family is left out. The first network that the site accepts and that has enough balance is used. A balance that cannot be read is not treated as empty: when no network that answered can pay, the first one that did not answer is used.
 
 ---
 
@@ -367,7 +428,7 @@ paperwall demo --server <url> [options]
 |------|---------|-------------------|
 | 0 | Success | Parse stdout JSON, use `content` field |
 | 1 | Operational error | Check `message` in JSON response. Network failure, insufficient balance, etc. Invalid input (`invalid_args`, `invalid_url`, `invalid_max_price`) must be fixed before retrying. |
-| 2 | Payment declined | **Do NOT retry.** Content exceeds budget or max-price, no budget, or `invalid_budget` (malformed `budget.json`). Skip URL, ask user to increase or fix the budget, or find free alternatives. |
+| 2 | Payment declined | **Do NOT retry.** Content exceeds budget or max-price, no budget, `invalid_budget` (malformed `budget.json`), `unsupported_network`, or `invalid_network_preference` (invalid `network.json`). Skip URL, ask user to fix the budget or the network setting, or find free alternatives. |
 | 3 | No wallet configured | Run `paperwall wallet create` first |
 
 ---
@@ -379,7 +440,7 @@ paperwall demo --server <url> [options]
 | `PAPERWALL_PRIVATE_KEY` | Private key as 0x-prefixed hex (for automation/CI, bypasses wallet file) |
 | `PAPERWALL_PORT` | A2A server port (default: 4000) |
 | `PAPERWALL_HOST` | A2A server bind address (default: 0.0.0.0) |
-| `PAPERWALL_NETWORK` | Pay only on this network (CAIP-2). Unset or empty: chosen automatically for each payment. `--network` wins |
+| `PAPERWALL_NETWORK` | Pay only on this network (CAIP-2). Unset or empty: chosen for each payment, in the [network order](#network-order). `--network` wins |
 | `PAPERWALL_ACCESS_KEYS` | Comma-separated Bearer tokens for A2A server authentication |
 | `PAPERWALL_OPTIMISTIC` | Set to `"false"` or `"0"` (case-insensitive) to disable optimistic settlement for `fetch`, the MCP server and the A2A server. Any other value, or unset, keeps it enabled. `--no-optimistic` always wins. |
 
@@ -394,6 +455,7 @@ All data stored at `~/.paperwall/` with `0o600` permissions:
 | `wallet.json` | Machine-bound encrypted wallet (PBKDF2 600k iterations + AES-256-GCM, keyed to hostname+uid) |
 | `history.jsonl` | Payment history (append-only) |
 | `budget.json` | Budget configuration and spend tracking |
+| `network.json` | Preferred network. Missing when there is no preference |
 | `reservations/` | Payments in progress, counted towards the budget |
 | `receipts.jsonl` | AP2 receipt lifecycle (intent, settled, declined) |
 | `server.json` | Server configuration defaults |
@@ -503,7 +565,7 @@ async function fetchPaywalledContent(url: string, maxPrice: string) {
 |-------|-----------|----------|
 | "No wallet configured" | 3 | Run `wallet create` |
 | "Budget exceeded" | 2 | Increase limits with `budget set` or use higher `--max-price` |
-| "Insufficient balance" | 1 | Fund wallet with USDC on a network the publisher accepts |
+| "Insufficient balance" | 1 | Fund wallet with USDC on a network the publisher accepts. With `--no-fallback`, only the preferred family counts |
 | "Failed to start server" | 1 | Check port availability, wallet exists, and env vars |
 | 401 on `/rpc` or `/receipts` | - | Add `Authorization: Bearer <key>` header matching `PAPERWALL_ACCESS_KEYS` |
 | Network errors | 1 | Check internet connection and the network's RPC availability |

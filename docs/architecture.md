@@ -396,7 +396,7 @@ sequenceDiagram
 
 ## Agent CLI
 
-**Package:** `packages/agent/` | **Key files:** `cli.ts`, `payment-engine.ts`, `wallet.ts`, `budget.ts`, `history.ts`, `storage.ts`, `crypto.ts`, `keychain.ts`, `key-cache.ts`
+**Package:** `packages/agent/` | **Key files:** `cli.ts`, `payment-engine.ts`, `wallet.ts`, `budget.ts`, `network-selector.ts`, `network-preference.ts`, `history.ts`, `storage.ts`, `crypto.ts`, `keychain.ts`, `key-cache.ts`
 
 The Agent CLI replicates the extension's payment capabilities as a headless Node.js tool. It adds budget-based automated payment approval, file-based persistent storage, and support for all payment detection modes including HTTP 402.
 
@@ -424,6 +424,8 @@ The payment engine (`payment-engine.ts`) is the core of the agent. It handles fo
 4. **No payment** -- The page has no payment signal and returned HTTP 200. Content is returned as-is.
 
 The signal of modes 2 and 3 comes from the `<meta>` tag or, when the page only has the SDK, from its `<script>` tag or `Paperwall.init()` call (`meta-tag.ts`). `accepts` entries inherit the top-level price and `payTo`, as in the SDK. In client mode with a publisher key, `payTo` may be missing.
+
+When no network is required, `network-selector.ts` orders the offers, with the reader's preference from `~/.paperwall/network.json` if there is one. The engine reads that file for every payment and refuses to pay if it is invalid. See the [agent CLI guide](agent-cli-guide.md#how-the-network-is-chosen) for the order and the errors.
 
 In all modes, the engine validates the USDC asset address against the expected address for the network, reserves the amount in the budget before signing, and appends a history record after settlement. A signed payment without confirmation is recorded as `failed` and counts as spent.
 
@@ -460,7 +462,7 @@ All agent data lives in `~/.paperwall/` (created with `0o700` permissions). File
 
 ### Output and exit codes
 
-**stdout** is valid JSON only. **stderr** is human-readable logs. Never mix them. Exit code 2 means "payment declined" (hard budget gate) and must not be retried. See the [agent CLI guide](agent-cli-guide.md#exit-codes) for the full table.
+**stdout** is valid JSON only. **stderr** is human-readable logs. Never mix them. Exit code 2 means "payment declined" (by the budget or a network setting) and must not be retried. See the [agent CLI guide](agent-cli-guide.md#exit-codes) for the full table.
 
 ---
 
@@ -518,7 +520,7 @@ When an AI agent sends a `message/send` JSON-RPC request to `/rpc`, the flow is:
 
 ### AP2 receipt lifecycle
 
-Each request produces a receipt that tracks a payment through one of three stages: **intent** (request received, authorization context built), **settled** (payment completed on-chain), or **declined** (budget check failed). Receipts are stored as append-only JSONL. See the [A2A server guide](a2a-server-guide.md#ap2-receipt-lifecycle) for full stage details and the receipt viewer's filtering options.
+Each request produces a receipt that tracks a payment through one of three stages: **intent** (request received, authorization context built), **settled** (payment completed on-chain), or **declined** (budget check failed, or a stored setting is invalid). Receipts are stored as append-only JSONL. See the [A2A server guide](a2a-server-guide.md#ap2-receipt-lifecycle) for full stage details and the receipt viewer's filtering options.
 
 The receipt viewer (`receipt-viewer.ts`) sets security headers: `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, and a strict Content Security Policy (`default-src 'none'; style-src 'unsafe-inline'`).
 

@@ -138,7 +138,7 @@ paperwall/
 
     agent/                  # CLI tool + A2A server
       src/
-        cli.ts              # Commander-based CLI (fetch, wallet, budget, history, serve, demo)
+        cli.ts              # Commander-based CLI (fetch, wallet, budget, network, history, serve, demo)
         payment-engine.ts   # Full x402 payment flow (402, client mode, server mode)
         wallet.ts           # Wallet creation, key resolution, balance checking
         facilitator.ts      # Facilitator HTTP client
@@ -149,6 +149,8 @@ paperwall/
         crypto.ts           # PBKDF2+AES-256-GCM (Node.js crypto)
         storage.ts          # File-based storage (~/.paperwall/)
         networks.ts         # Network configs
+        network-selector.ts # Order of the networks and choice for each payment
+        network-preference.ts # Preferred network (network.json)
         output.ts           # JSON stdout output helpers
         logger.ts           # stderr logging
         server/
@@ -359,7 +361,7 @@ paperwall budget status
 **Exit codes:**
 - `0`: Success (content fetched, with or without payment)
 - `1`: Operational error (network error, facilitator error, etc.)
-- `2`: Payment declined (budget exceeded) — **Do not retry**, increase budget first
+- `2`: Payment declined (budget, price or network setting) — **Do not retry**, change the setting first
 - `3`: No wallet configured — Run `wallet create` first
 
 ---
@@ -691,6 +693,9 @@ This pattern is necessary for any module that holds singleton state. Without `vi
 - `balance.test.ts` -- Balance queries
 - `history.test.ts` -- JSONL history
 - `networks.test.ts` -- Network config
+- `network-preference.test.ts` -- Reading, writing and validating `network.json`
+- `preferred-network.test.ts` -- Payments with a preferred network: order, fallback on and off, invalid file
+- `network-commands.test.ts` -- `network prefer`, `status` and `reset`: output, exit codes, required network
 
 **A2A Server tests** (`packages/agent/src/server/__tests__/`):
 - `server.test.ts` -- Express server setup and route wiring
@@ -749,7 +754,7 @@ Paperwall supports four networks. Publishers can accept payment on any or all of
 | SKALE Mainnet | `eip155:1187947933` | Mainnet |
 | Base Mainnet | `eip155:8453` | Mainnet |
 
-**Priority order (extension and agent auto-select):** SKALE Testnet → Base Sepolia → SKALE Mainnet → Base Mainnet. The payer's available balance on each network determines which is selected; priority breaks ties.
+**Priority order (extension and agent auto-select):** SKALE Testnet → Base Sepolia → SKALE Mainnet → Base Mainnet. The payer's available balance on each network determines which is selected; priority breaks ties. In the agent, `paperwall network prefer` [changes this order](agent-cli-guide.md#how-the-network-is-chosen).
 
 **SDK: `data-accepts` attribute (multi-network)**
 
@@ -784,7 +789,7 @@ Paperwall.init({
 
 **Extension:** Checks balances on all configured networks and selects the best one automatically. The popup balance display shows balances across all networks. Payments made on a testnet network show a **TEST** badge in the payment history.
 
-**Agent CLI:** `paperwall wallet balance` lists balances on all four networks. `paperwall fetch <url>` auto-selects a network from the publisher's signal. Use `--network eip155:8453` to pay only on that network.
+**Agent CLI:** `paperwall wallet balance` lists balances on all four networks. `paperwall fetch <url>` auto-selects a network from the publisher's signal. Use `--network eip155:8453` to pay only on that network, or `paperwall network prefer base` to try Base first.
 
 ### Why these networks?
 
