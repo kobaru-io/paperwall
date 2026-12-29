@@ -5,7 +5,7 @@
 # Gates, in order:
 # - the tag ruleset: only the maintainer can create `*@*` tags;
 # - the build job: the tagged commit must be on main, the tag must match the
-#   package version, and type check and tests must pass;
+#   package version, and the packed files, type check and tests must pass;
 # - the `npm` environment: accepts only these tags and waits for the
 #   maintainer's approval.
 #
@@ -65,12 +65,7 @@ jobs:
       - name: Build
         run: npm run build --workspace="$PACKAGE"
 
-      - name: Type check
-        run: npx --no-install tsc --noEmit --project "$PACKAGE/tsconfig.json"
-
-      - name: Unit tests
-        run: npm test --workspace="$PACKAGE"
-
+      # Uploaded before the tests run, so nothing they load can change it.
       - name: Package
         run: |
           mkdir release
@@ -81,6 +76,29 @@ jobs:
           name: package
           path: release/
           if-no-files-found: error
+
+      # Fails on a version that npm already has, an older one or a prerelease.
+      - name: npm accepts the version
+        run: npm publish ./release/*.tgz --access public --ignore-scripts --dry-run
+
+      - name: Packed files work
+        run: |
+          mkdir check
+          tar -xzf release/*.tgz -C check --strip-components=1
+          cd check
+          if [ "$PACKAGE" = packages/sdk ]; then
+            for file in index.iife.js index.d.ts index.d.cts; do test -s "dist/$file"; done
+            node -e 'require("./dist/index.cjs").Paperwall.init.call'
+            node --input-type=module -e '(await import("./dist/index.js")).Paperwall.init.call'
+          else
+            test "$(node dist/cli.js --version)" = "${GITHUB_REF_NAME#*@}"
+          fi
+
+      - name: Type check
+        run: npx --no-install tsc --noEmit --project "$PACKAGE/tsconfig.json"
+
+      - name: Unit tests
+        run: npm test --workspace="$PACKAGE"
 
   publish:
     name: Publish to npm

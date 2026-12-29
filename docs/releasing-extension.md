@@ -38,7 +38,8 @@ Use **Re-run failed jobs** in the workflow run, so the store that worked is not 
 ```bash
 gh run download <run-id> --name extension --dir release
 gh release create extension@0.6.0 release/paperwall-chrome.zip release/paperwall-source.zip \
-  --verify-tag --title "Extension 0.6.0" --generate-notes
+  --verify-tag --title "Extension 0.6.0" --generate-notes \
+  --notes-start-tag extension@0.5.0
 ```
 
 ---
