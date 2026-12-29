@@ -67,6 +67,7 @@ export interface SettleResult {
  * @param facilitatorUrl - Base URL of the facilitator (e.g., "https://gateway.kobaru.io")
  * @param siteKey - Publisher site key (kbr_pub_*)
  * @throws PaymentNotAcceptedError if a request with a site key is refused
+ * @throws Error on any other failure, or if the response has no `kinds` list
  */
 export async function fetchSupported(
   facilitatorUrl: string,
@@ -92,7 +93,17 @@ export async function fetchSupported(
     throw new Error(`Facilitator /supported failed: HTTP ${response.status}`);
   }
 
-  return (await response.json()) as X402SupportedResponse;
+  const data = await readBody(response);
+  const kinds = data['kinds'];
+  if (!Array.isArray(kinds)) {
+    throw new Error('Facilitator /supported failed: invalid response');
+  }
+  return { ...data, kinds: kinds.filter(Boolean) } as X402SupportedResponse;
+}
+
+/** Whether a /supported response has the `exact` scheme on a network. */
+export function supportsExact(supported: X402SupportedResponse, network: string): boolean {
+  return findExactKind(supported, network) !== undefined;
 }
 
 /**
@@ -221,7 +232,7 @@ function findExactKind(
   return supported.kinds.find((kind) => kind.network === network && kind.scheme === 'exact');
 }
 
-/** Read the body of a failed response. A refusal is final even without a readable one. */
+/** Read a JSON object from a response, or an empty one when there is none to read. */
 async function readBody(response: Response): Promise<Record<string, unknown>> {
   const body: unknown = await response.json().catch(() => null);
   return typeof body === 'object' && body !== null ? { ...body } : {};

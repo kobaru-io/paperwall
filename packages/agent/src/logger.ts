@@ -6,10 +6,13 @@
  */
 
 /**
- * Write a prefixed log message to stderr.
+ * Write a prefixed log message to stderr, always on a single line.
+ *
+ * Messages can carry text from a facilitator or a page: control and format
+ * characters become a space, so it can't forge log lines or drive the terminal.
  *
  * @param message - Human-readable message (no newline needed)
  */
 export function log(message: string): void {
-  process.stderr.write(`[paperwall] ${message}\n`);
+  process.stderr.write(`[paperwall] ${message.replace(/[\p{Cc}\p{Cf}\u2028\u2029]+/gu, ' ')}\n`);
 }

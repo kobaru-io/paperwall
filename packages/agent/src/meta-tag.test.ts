@@ -998,8 +998,9 @@ describe('pages that only publish a site key', () => {
     `<script src="paperwall.js" data-facilitator-url="https://gateway.kobaru.io" data-price="10000" ${attrs}></script>`;
   const init = (config: string): string =>
     `<script>Paperwall.init({ facilitatorUrl: 'https://gateway.kobaru.io', price: '10000', ${config} });</script>`;
-  const meta = (entry: Record<string, unknown>): string => makeMetaTagHtml({
+  const meta = (entry: Record<string, unknown>, siteKey = VALID_PAYLOAD.siteKey): string => makeMetaTagHtml({
     ...VALID_PAYLOAD,
+    siteKey,
     accepts: [{ scheme: 'exact', network: 'eip155:8453', amount: '10000', ...entry }],
   });
 
@@ -1012,6 +1013,9 @@ describe('pages that only publish a site key', () => {
     ['an init call in client mode', parseInitCall, init(`siteKey: 'kbr_pub_abc123', mode: 'client', network: 'eip155:8453'`)],
     ['an init call with accepts', parseInitCall, init(`siteKey: 'kbr_pub_abc123', accepts: [{ network: 'eip155:8453' }]`)],
     ['a meta tag', parseMetaTag, meta({})],
+    ['a script tag with spaces around the key', parseScriptTag, script('data-site-key=" kbr_pub_abc123 " data-network="eip155:8453"')],
+    ['an init call with spaces around the key', parseInitCall, init(`siteKey: ' kbr_pub_abc123 ', network: 'eip155:8453'`)],
+    ['a meta tag with spaces around the key', parseMetaTag, meta({}, ' kbr_pub_abc123\n')],
   ])('reads %s', (_name, parse, html) => {
     const result = parse(html);
     expect(result).toMatchObject(KEY_ONLY);
@@ -1028,6 +1032,7 @@ describe('pages that only publish a site key', () => {
     ['server mode', `siteKey: 'kbr_pub_abc123', mode: 'server', paymentUrl: 'https://example.com/pay'`],
     ['a mode that cannot be read', `siteKey: 'kbr_pub_abc123', mode: MODE`],
     ['an empty key', `siteKey: ''`],
+    ['a blank key', `siteKey: '  '`],
     ['a key that cannot be read', `siteKey: KEY`],
     ['a payTo that cannot be read', `siteKey: 'kbr_pub_abc123', payTo: WALLET`],
     ['an invalid payTo', `siteKey: 'kbr_pub_abc123', payTo: '0x12'`],
@@ -1037,6 +1042,25 @@ describe('pages that only publish a site key', () => {
   });
 
   it.each(['', '0x12', 42, null])('refuses a meta tag entry with a payTo of %j', (payTo) => {
-    expect(parseMetaTag(meta({ payTo }))).toBeNull();
+    expect(parseMetaTag(meta({ payTo }))?.accepts).toEqual([]);
   });
+
+  it('takes a blank key in a meta tag as absent', () => {
+    expect(parseMetaTag(meta({}, ' '))).not.toHaveProperty('siteKey');
+  });
+
+  it.each(['kbr_live_abc123', ' KBR_TEST_abc123', 'Bearer kbr_live_abc123', 'kbr_\u200Blive_abc123'])(
+    'refuses the page and drops the key when it is the secret %j',
+    (key) => {
+      const results = [
+        parseMetaTag(meta({ payTo: TOP }, key)),
+        parseScriptTag(script(`data-site-key="${key}" data-pay-to="${TOP}" data-network="eip155:8453"`)),
+        parseInitCall(init(`siteKey: '${key}', payTo: '${TOP}', network: 'eip155:8453'`)),
+      ];
+      for (const result of results) {
+        expect(result?.accepts).toEqual([]);
+        expect(result).not.toHaveProperty('siteKey');
+      }
+    },
+  );
 });

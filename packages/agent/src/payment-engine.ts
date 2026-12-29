@@ -13,7 +13,7 @@ import { wrapFetchWithPayment, x402Client, decodePaymentResponseHeader } from '@
 import { ExactEvmScheme, toClientEvmSigner } from '@x402/evm';
 import { parseMetaTag, parseScriptTag, parseInitCall } from './meta-tag.js';
 import type { AcceptedPayment } from './meta-tag.js';
-import { fetchSupported, getSupported, readPayTo, settle, PaymentNotAcceptedError } from './facilitator.js';
+import { fetchSupported, getSupported, readPayTo, settle, supportsExact, PaymentNotAcceptedError } from './facilitator.js';
 import type { SupportedResponse } from './facilitator.js';
 import { submitPayment } from './publisher-client.js';
 import { resolvePrivateKey, getBalance } from './wallet.js';
@@ -216,7 +216,7 @@ export async function fetchWithPayment(
       return {
         ok: false,
         error: 'no_viable_network',
-        message: 'The publisher has no wallet on the networks this page offers',
+        message: 'No network this page offers can be used: the facilitator does not support it, or the publisher has no wallet on it',
         url,
       };
     }
@@ -289,13 +289,15 @@ type ResolveResult =
 
 /**
  * Give each offer without a wallet the one the facilitator has for the same
- * network, and drop the offers left without one.
+ * network. Drops the offers left without one, and those the facilitator can't
+ * settle, so that another network is tried.
  */
 function fillPayTo(
   accepts: readonly AcceptedPayment[],
   supported: SupportedResponse,
 ): AcceptedPayment[] {
   return accepts.flatMap((accept) => {
+    if (!supportsExact(supported, accept.network)) return [];
     const payTo = accept.payTo ?? readPayTo(supported, accept.network);
     return payTo ? [{ ...accept, payTo }] : [];
   });

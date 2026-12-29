@@ -79,7 +79,9 @@ If no payment was required, `payment` will be `null`.
 | `invalid_url` | 1 | URL is not absolute `http(s)`. Fix the input; retrying unchanged will not help. |
 | `invalid_max_price` | 1 | `--max-price` is not a valid amount. Fix the input. |
 | `invalid_args` | 1 | Invalid flag value (e.g. `--timeout`). Fix the input. |
-| `payment_not_accepted` | 1 | The facilitator refused the payment and nothing was charged. The reason is in the stderr log. |
+| `payment_not_accepted` | 1 | The facilitator refused the payment and reported that nothing was charged. Do not retry automatically; only a temporary refusal may pass later. The reason, supplied by the facilitator, is in stderr. |
+| `settle_failed`, `payment_error` | 1 | The payment may have gone through. Do not retry: check the wallet's balance or transactions before paying again. |
+| `no_viable_network` | 1 | No offered network can be used, or the publisher has no wallet there. Retrying does not help. |
 | `no_wallet` | 3 | Run `paperwall wallet create` first. |
 
 ---

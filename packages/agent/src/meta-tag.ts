@@ -22,9 +22,22 @@ export interface MetaTagPayload {
   readonly facilitatorUrl: string;
   readonly siteKey?: string;
   readonly paymentUrl?: string;
+  /** Empty when the page asks for a payment that must not be made. */
   readonly accepts: readonly AcceptedPayment[];
   readonly optimistic: boolean;
 }
+
+/**
+ * The page asks for a payment, but its terms are refused. Not null, which would
+ * mean a free page, and without the key, so it can't be sent or logged.
+ */
+const REFUSED: MetaTagPayload = {
+  x402Version: 2,
+  mode: 'client',
+  facilitatorUrl: '',
+  accepts: [],
+  optimistic: false,
+};
 
 /**
  * Regex to match the x402 payment meta tag.
@@ -87,9 +100,12 @@ export function parseMetaTag(html: string): MetaTagPayload | null {
     return null;
   }
 
-  const siteKey = parsed['siteKey'];
-  if (siteKey !== undefined && typeof siteKey !== 'string') {
+  if (!isOptionalString(parsed['siteKey'])) {
     return null;
+  }
+  const siteKey = readSiteKey(parsed['siteKey']);
+  if (siteKey && isSecretApiKey(siteKey)) {
+    return REFUSED;
   }
 
   // Validate accepts array
@@ -121,6 +137,7 @@ export function parseMetaTag(html: string): MetaTagPayload | null {
 
   // Build validated accepts array
   const validatedAccepts: AcceptedPayment[] = [];
+  let invalidPayTo = false;
   for (const entry of accepts) {
     if (!isRecord(entry)) continue;
     if (
@@ -130,14 +147,15 @@ export function parseMetaTag(html: string): MetaTagPayload | null {
     ) {
       continue;
     }
-    // Validate asset if present (must be valid Ethereum address)
-    const entryAsset = typeof entry['asset'] === 'string' ? entry['asset'] : undefined;
-    if (entryAsset !== undefined && !isEthAddress(entryAsset)) {
-      continue;
-    }
     // payTo may be absent, but one that is present and invalid is never replaced
     const entryPayTo = entry['payTo'];
     if (entryPayTo !== undefined && (typeof entryPayTo !== 'string' || !isEthAddress(entryPayTo))) {
+      invalidPayTo = true;
+      continue;
+    }
+    // Validate asset if present (must be valid Ethereum address)
+    const entryAsset = typeof entry['asset'] === 'string' ? entry['asset'] : undefined;
+    if (entryAsset !== undefined && !isEthAddress(entryAsset)) {
       continue;
     }
     validatedAccepts.push({
@@ -150,7 +168,7 @@ export function parseMetaTag(html: string): MetaTagPayload | null {
   }
 
   if (validatedAccepts.length === 0) {
-    return null;
+    return invalidPayTo ? REFUSED : null;
   }
 
   // Extract data-optimistic attribute from the full meta tag
@@ -161,7 +179,7 @@ export function parseMetaTag(html: string): MetaTagPayload | null {
     x402Version: 2,
     mode,
     facilitatorUrl,
-    ...(typeof siteKey === 'string' && siteKey.length > 0 ? { siteKey } : {}),
+    ...(siteKey ? { siteKey } : {}),
     ...(typeof paymentUrl === 'string' ? { paymentUrl } : {}),
     accepts: validatedAccepts,
     optimistic,
@@ -237,19 +255,21 @@ export function parseInitCall(html: string): MetaTagPayload | null {
 /** Build the payload from a config whose values may be missing or unreadable. */
 function buildFromConfig(config: Readonly<Record<string, unknown>>): MetaTagPayload | null {
   const { facilitatorUrl, price, payTo, network, asset, accepts } = config;
+  const siteKey = readSiteKey(config['siteKey']);
+  if (siteKey && isSecretApiKey(siteKey)) return REFUSED;
   if (typeof facilitatorUrl !== 'string') return null;
 
   const shared = {
     facilitatorUrl,
     mode: readString(config['mode']),
     paymentUrl: readString(config['paymentUrl']),
-    siteKey: readString(config['siteKey']),
+    siteKey,
     optimistic: String(config['optimistic']),
   };
 
   // With a site key, the facilitator knows the wallet of each network. Only in
   // client mode, and a mode that cannot be read is not assumed to be one.
-  const payToOptional = Boolean(shared.siteKey) && (config['mode'] === undefined || config['mode'] === 'client');
+  const payToOptional = Boolean(siteKey) && (config['mode'] === undefined || config['mode'] === 'client');
 
   // Mode A: single-network with individual properties
   if (network !== undefined) {
@@ -338,6 +358,16 @@ function isOptionalString(value: unknown): value is string | undefined {
 
 function readString(value: unknown): string | undefined {
   return typeof value === 'string' ? value : undefined;
+}
+
+/** Read a site key like the publisher SDK does: trimmed, and absent when blank. */
+function readSiteKey(value: unknown): string | undefined {
+  return readString(value)?.trim() || undefined;
+}
+
+/** Detects a Kobaru secret API key, even with invisible characters in it. Same rule as the SDK. */
+function isSecretApiKey(value: string): boolean {
+  return /kbr_(live|test)_/i.test(value.replace(/[\s\p{Cf}]/gu, ''));
 }
 
 /**

@@ -560,8 +560,10 @@ All tool errors set `isError: true` on the MCP result and return a JSON payload 
 | `max_price_exceeded` | URL costs more than `maxPrice` | No | Increase `maxPrice` parameter |
 | `no_wallet` | No wallet at `~/.paperwall/wallet.json` | No | Run `paperwall wallet create` |
 | `no_budget` | No budget set and no `maxPrice` given | No | Set budget or provide `maxPrice` |
-| `payment_error` | Payment signing or settlement failed | Maybe | Transient -- retry once |
-| `settle_failed` | Facilitator settlement failed | Maybe | Transient -- retry once |
+| `payment_error` | Payment signing or submission failed; a signed payment may already have been sent | No | Do not pay again before checking the wallet's balance or transactions |
+| `settle_failed` | The facilitator did not confirm the settlement; the payment may have gone through | No | Do not pay again before checking the wallet's balance or transactions |
+| `payment_not_accepted` | The facilitator refused the payment and reported that nothing was charged | Not automatically | Read the reason, supplied by the facilitator, in stderr; a later attempt only helps with a temporary refusal |
+| `no_viable_network` | No offered network can be used, or the publisher has no wallet there | No | Skip the URL |
 | `network_error` | HTTP fetch or RPC failed | Maybe | Check connectivity |
 | `invalid_input` | Invalid `set_budget` parameters (missing, or not a valid amount; the message names the parameter) | No | Fix the input |
 | `invalid_url` | `fetch_url` URL is not an absolute `http://` or `https://` URL | No | Fix the input |
