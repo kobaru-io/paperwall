@@ -34,14 +34,14 @@ describe('facilitator client', () => {
       );
       globalThis.fetch = fetchSpy;
 
-      await getSupported('https://gateway.kobaru.io', 'pwk_live_abc123', 'eip155:324705682');
+      await getSupported('https://gateway.kobaru.io', 'kbr_pub_abc123', 'eip155:324705682');
 
       expect(fetchSpy).toHaveBeenCalledTimes(1);
       const [url, options] = fetchSpy.mock.calls[0] as [string, RequestInit];
       expect(url).toBe('https://gateway.kobaru.io/supported');
       expect(options.method).toBe('GET');
       expect(options.headers).toEqual(
-        expect.objectContaining({ Authorization: 'Bearer pwk_live_abc123' }),
+        expect.objectContaining({ Authorization: 'Bearer kbr_pub_abc123' }),
       );
     });
 
@@ -68,7 +68,7 @@ describe('facilitator client', () => {
         }),
       );
 
-      const result = await getSupported('https://gateway.kobaru.io', 'pwk_live_abc123', 'eip155:324705682');
+      const result = await getSupported('https://gateway.kobaru.io', 'kbr_pub_abc123', 'eip155:324705682');
 
       expect(result).toEqual({
         name: 'USDC',
@@ -115,7 +115,7 @@ describe('facilitator client', () => {
         }),
       );
 
-      const result = await getSupported('https://gateway.kobaru.io', 'pwk_live_abc123', 'eip155:324705682');
+      const result = await getSupported('https://gateway.kobaru.io', 'kbr_pub_abc123', 'eip155:324705682');
 
       expect(result.verifyingContract).toBe('0x2e08028E3C4c2356572E096d8EF835cD5C6030bD');
     });
@@ -144,25 +144,25 @@ describe('facilitator client', () => {
       );
 
       await expect(
-        getSupported('https://gateway.kobaru.io', 'pwk_live_abc123', 'eip155:324705682'),
+        getSupported('https://gateway.kobaru.io', 'kbr_pub_abc123', 'eip155:324705682'),
       ).rejects.toThrow('No supported kind found for network eip155:324705682');
     });
 
-    it('should throw on non-200 response', async () => {
+    it('should throw when the site key is refused', async () => {
       globalThis.fetch = vi.fn().mockResolvedValue(
         new Response('Unauthorized', { status: 401 }),
       );
 
       await expect(
-        getSupported('https://gateway.kobaru.io', 'pwk_bad_key', 'eip155:324705682'),
-      ).rejects.toThrow('Facilitator /supported failed');
+        getSupported('https://gateway.kobaru.io', 'kbr_pub_bad_key', 'eip155:324705682'),
+      ).rejects.toThrow('The payment could not be completed. You were not charged.');
     });
 
     it('should throw on network error', async () => {
       globalThis.fetch = vi.fn().mockRejectedValue(new Error('ECONNREFUSED'));
 
       await expect(
-        getSupported('https://gateway.kobaru.io', 'pwk_live_abc123', 'eip155:324705682'),
+        getSupported('https://gateway.kobaru.io', 'kbr_pub_abc123', 'eip155:324705682'),
       ).rejects.toThrow('ECONNREFUSED');
     });
   });
@@ -206,7 +206,7 @@ describe('facilitator client', () => {
       );
       globalThis.fetch = fetchSpy;
 
-      await settle('https://gateway.kobaru.io', 'pwk_live_abc123', paymentPayload);
+      await settle('https://gateway.kobaru.io', 'kbr_pub_abc123', paymentPayload);
 
       expect(fetchSpy).toHaveBeenCalledTimes(1);
       const [url, options] = fetchSpy.mock.calls[0] as [string, RequestInit];
@@ -214,7 +214,7 @@ describe('facilitator client', () => {
       expect(options.method).toBe('POST');
       expect(options.headers).toEqual(
         expect.objectContaining({
-          Authorization: 'Bearer pwk_live_abc123',
+          Authorization: 'Bearer kbr_pub_abc123',
           'Content-Type': 'application/json',
         }),
       );
@@ -235,7 +235,7 @@ describe('facilitator client', () => {
         ),
       );
 
-      const result = await settle('https://gateway.kobaru.io', 'pwk_live_abc123', paymentPayload);
+      const result = await settle('https://gateway.kobaru.io', 'kbr_pub_abc123', paymentPayload);
 
       expect(result.success).toBe(true);
       expect(result.txHash).toBe('0xsettled456');
@@ -255,7 +255,7 @@ describe('facilitator client', () => {
       );
 
       await expect(
-        settle('https://gateway.kobaru.io', 'pwk_live_abc123', paymentPayload),
+        settle('https://gateway.kobaru.io', 'kbr_pub_abc123', paymentPayload),
       ).rejects.toThrow('Settlement failed: Insufficient funds');
     });
 
@@ -265,7 +265,7 @@ describe('facilitator client', () => {
       );
 
       await expect(
-        settle('https://gateway.kobaru.io', 'pwk_live_abc123', paymentPayload),
+        settle('https://gateway.kobaru.io', 'kbr_pub_abc123', paymentPayload),
       ).rejects.toThrow('Facilitator /settle failed');
     });
 
@@ -273,7 +273,7 @@ describe('facilitator client', () => {
       globalThis.fetch = vi.fn().mockRejectedValue(new Error('ECONNREFUSED'));
 
       await expect(
-        settle('https://gateway.kobaru.io', 'pwk_live_abc123', paymentPayload),
+        settle('https://gateway.kobaru.io', 'kbr_pub_abc123', paymentPayload),
       ).rejects.toThrow('ECONNREFUSED');
     });
   });

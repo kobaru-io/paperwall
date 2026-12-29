@@ -14,7 +14,7 @@ const VALID_PAYLOAD = {
   x402Version: 2,
   mode: 'client',
   facilitatorUrl: 'https://gateway.kobaru.io',
-  siteKey: 'pwk_live_abc123',
+  siteKey: 'kbr_pub_abc123',
   accepts: [
     {
       scheme: 'exact',
@@ -35,7 +35,7 @@ describe('parseMetaTag', () => {
     expect(result?.x402Version).toBe(2);
     expect(result?.mode).toBe('client');
     expect(result?.facilitatorUrl).toBe('https://gateway.kobaru.io');
-    expect(result?.siteKey).toBe('pwk_live_abc123');
+    expect(result?.siteKey).toBe('kbr_pub_abc123');
     expect(result?.accepts).toHaveLength(1);
     expect(result?.accepts[0]?.scheme).toBe('exact');
     expect(result?.accepts[0]?.network).toBe('eip155:324705682');
@@ -196,7 +196,7 @@ const VALID_SCRIPT_TAG = `<html><head>
   data-pay-to="0x1234567890abcdef1234567890abcdef12345678"
   data-price="10000"
   data-network="eip155:324705682"
-  data-site-key="pwk_live_abc123">
+  data-site-key="kbr_pub_abc123">
 </script>
 </head><body>Content</body></html>`;
 
@@ -208,7 +208,7 @@ describe('parseScriptTag', () => {
     expect(result?.x402Version).toBe(2);
     expect(result?.mode).toBe('client');
     expect(result?.facilitatorUrl).toBe('https://gateway.kobaru.io');
-    expect(result?.siteKey).toBe('pwk_live_abc123');
+    expect(result?.siteKey).toBe('kbr_pub_abc123');
     expect(result?.accepts).toHaveLength(1);
     expect(result?.accepts[0]?.network).toBe('eip155:324705682');
     expect(result?.accepts[0]?.amount).toBe('10000');
@@ -396,7 +396,7 @@ Paperwall.init({
   payTo: '0x1234567890abcdef1234567890abcdef12345678',
   price: '10000',
   network: 'eip155:324705682',
-  siteKey: 'pwk_live_abc123',
+  siteKey: 'kbr_pub_abc123',
 });
 </script>
 </head><body>Content</body></html>`;
@@ -409,7 +409,7 @@ describe('parseInitCall', () => {
     expect(result?.x402Version).toBe(2);
     expect(result?.mode).toBe('client');
     expect(result?.facilitatorUrl).toBe('https://gateway.kobaru.io');
-    expect(result?.siteKey).toBe('pwk_live_abc123');
+    expect(result?.siteKey).toBe('kbr_pub_abc123');
     expect(result?.accepts).toHaveLength(1);
     expect(result?.accepts[0]?.network).toBe('eip155:324705682');
     expect(result?.accepts[0]?.amount).toBe('10000');
@@ -562,7 +562,7 @@ Paperwall.init({
       payTo: '0xABCDEF1234567890abcdef1234567890ABCDEF12',
       price: '25000',
       network: 'eip155:324705682',
-      siteKey: 'pwk_live_myblog',
+      siteKey: 'kbr_pub_myblog',
     });
   </script>
 </head>
@@ -575,7 +575,7 @@ Paperwall.init({
     expect(result).not.toBeNull();
     expect(result?.accepts[0]?.amount).toBe('25000');
     expect(result?.accepts[0]?.payTo).toBe('0xABCDEF1234567890abcdef1234567890ABCDEF12');
-    expect(result?.siteKey).toBe('pwk_live_myblog');
+    expect(result?.siteKey).toBe('kbr_pub_myblog');
   });
 });
 
@@ -988,4 +988,79 @@ describe('parseMetaTag multi-network support', () => {
     expect(result?.accepts[0]?.network).toBe('eip155:324705682');
     expect(result?.accepts[1]?.network).toBe('eip155:84532');
   });
+});
+
+// -- Site key without payTo ---
+
+describe('pages that only publish a site key', () => {
+  const TOP = '0x1234567890abcdef1234567890abcdef12345678';
+  const script = (attrs: string): string =>
+    `<script src="paperwall.js" data-facilitator-url="https://gateway.kobaru.io" data-price="10000" ${attrs}></script>`;
+  const init = (config: string): string =>
+    `<script>Paperwall.init({ facilitatorUrl: 'https://gateway.kobaru.io', price: '10000', ${config} });</script>`;
+  const meta = (entry: Record<string, unknown>, siteKey = VALID_PAYLOAD.siteKey): string => makeMetaTagHtml({
+    ...VALID_PAYLOAD,
+    siteKey,
+    accepts: [{ scheme: 'exact', network: 'eip155:8453', amount: '10000', ...entry }],
+  });
+
+  const KEY_ONLY = { siteKey: 'kbr_pub_abc123', accepts: [{ scheme: 'exact', network: 'eip155:8453', amount: '10000' }] };
+
+  it.each([
+    ['a script tag', parseScriptTag, script('data-site-key="kbr_pub_abc123" data-network="eip155:8453"')],
+    ['a script tag with accepts', parseScriptTag, script(`data-site-key="kbr_pub_abc123" data-accepts='[{"network":"eip155:8453"}]'`)],
+    ['an init call', parseInitCall, init(`siteKey: 'kbr_pub_abc123', network: 'eip155:8453'`)],
+    ['an init call in client mode', parseInitCall, init(`siteKey: 'kbr_pub_abc123', mode: 'client', network: 'eip155:8453'`)],
+    ['an init call with accepts', parseInitCall, init(`siteKey: 'kbr_pub_abc123', accepts: [{ network: 'eip155:8453' }]`)],
+    ['a meta tag', parseMetaTag, meta({})],
+    ['a script tag with spaces around the key', parseScriptTag, script('data-site-key=" kbr_pub_abc123 " data-network="eip155:8453"')],
+    ['an init call with spaces around the key', parseInitCall, init(`siteKey: ' kbr_pub_abc123 ', network: 'eip155:8453'`)],
+    ['a meta tag with spaces around the key', parseMetaTag, meta({}, ' kbr_pub_abc123\n')],
+  ])('reads %s', (_name, parse, html) => {
+    const result = parse(html);
+    expect(result).toMatchObject(KEY_ONLY);
+    expect(result?.accepts[0]).not.toHaveProperty('payTo');
+  });
+
+  it('keeps the payTo of the entries that have one', () => {
+    const html = script(`data-site-key="kbr_pub_abc123"
+      data-accepts='[{"network":"eip155:8453"},{"network":"eip155:84532","payTo":"${TOP}"}]'`);
+    expect(parseScriptTag(html)?.accepts.map((entry) => entry.payTo)).toEqual([undefined, TOP]);
+  });
+
+  it.each([
+    ['server mode', `siteKey: 'kbr_pub_abc123', mode: 'server', paymentUrl: 'https://example.com/pay'`],
+    ['a mode that cannot be read', `siteKey: 'kbr_pub_abc123', mode: MODE`],
+    ['an empty key', `siteKey: ''`],
+    ['a blank key', `siteKey: '  '`],
+    ['a key that cannot be read', `siteKey: KEY`],
+    ['a payTo that cannot be read', `siteKey: 'kbr_pub_abc123', payTo: WALLET`],
+    ['an invalid payTo', `siteKey: 'kbr_pub_abc123', payTo: '0x12'`],
+  ])('refuses %s', (_name, config) => {
+    expect(parseInitCall(init(`${config}, network: 'eip155:8453'`))).toBeNull();
+    expect(parseInitCall(init(`${config}, accepts: [{ network: 'eip155:8453' }]`))).toBeNull();
+  });
+
+  it.each(['', '0x12', 42, null])('refuses a meta tag entry with a payTo of %j', (payTo) => {
+    expect(parseMetaTag(meta({ payTo }))?.accepts).toEqual([]);
+  });
+
+  it('takes a blank key in a meta tag as absent', () => {
+    expect(parseMetaTag(meta({}, ' '))).not.toHaveProperty('siteKey');
+  });
+
+  it.each(['kbr_live_abc123', ' KBR_TEST_abc123', 'Bearer kbr_live_abc123', 'kbr_\u200Blive_abc123'])(
+    'refuses the page and drops the key when it is the secret %j',
+    (key) => {
+      const results = [
+        parseMetaTag(meta({ payTo: TOP }, key)),
+        parseScriptTag(script(`data-site-key="${key}" data-pay-to="${TOP}" data-network="eip155:8453"`)),
+        parseInitCall(init(`siteKey: '${key}', payTo: '${TOP}', network: 'eip155:8453'`)),
+      ];
+      for (const result of results) {
+        expect(result?.accepts).toEqual([]);
+        expect(result).not.toHaveProperty('siteKey');
+      }
+    },
+  );
 });
