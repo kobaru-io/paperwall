@@ -221,7 +221,7 @@ A **TEST** badge appears in the payment history next to transactions that were s
 
 To make a payment, the extension sends the page address, your wallet address and the signed payment to the payment service. To read your balance, it sends your wallet address to SKALE and Base network servers.
 
-When you open Paperwall on a page that identifies its publisher only by a site key, it asks the payment service named by the page which wallets it pays. That service receives the site key and, as with any request, your IP address; your wallet address and the page address are not sent at this step.
+When you open Paperwall on a page that identifies its publisher only by a publisher key, it asks the payment service named by the page which wallets it pays. That service receives the publisher key and, as with any request, your IP address; your wallet address and the page address are not sent at this step.
 
 Data that is stored:
 - Your wallet address and encrypted private key (locally, on your device)
