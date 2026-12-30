@@ -12,7 +12,7 @@ const CLIENT_META_PAYLOAD = {
   x402Version: 2,
   mode: 'client',
   facilitatorUrl: 'https://gateway.kobaru.io',
-  siteKey: 'pwk_live_abc123',
+  publisherKey: 'kbr_pub_abc123',
   accepts: [
     {
       scheme: 'exact',
@@ -79,7 +79,8 @@ describe('orchestrateFetch with an unparseable budget.json', () => {
     if (result.ok) throw new Error('Expected failure');
     expect(result.error).toBe('invalid_budget');
     expect(result.invalidKeys).toEqual(['budget.json']);
-    expect(fetchSpy).toHaveBeenCalledTimes(1); // page only
+    const requested = fetchSpy.mock.calls.map(([input]) => String(input));
+    expect(requested.filter((target) => /\/(supported|settle)$/.test(target))).toEqual([]);
     expect(result.receipt.ap2Stage).toBe('declined');
     expect(result.receipt.authorization.requestedAmount).toBe('0.01');
     expect(result.receipt.decline).toEqual(expect.objectContaining({

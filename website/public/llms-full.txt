@@ -20,8 +20,8 @@ Built by Kobaru. Licensed under GPL-3.0.
 3. Content unlocks instantly. Publisher gets paid immediately.
 
 The system uses the x402 protocol, which brings native payments to HTTP.
-Payments are processed on supported blockchain networks (currently SKALE and Base),
-which have ultra-low transaction fees, making sub-cent payments economically viable.
+Payments are processed on low-fee blockchain networks (currently SKALE and Base),
+which makes sub-cent payments economically viable.
 
 Payment flow: Reader signs an EIP-712 typed data message. A facilitator
 service submits the transaction on-chain using EIP-3009
@@ -42,9 +42,26 @@ Add one line of code to your HTML:
 ```
 
 - `data-pay-to`: Your Ethereum wallet address (receives USDC payments)
+- `data-publisher-key`: Optional, client mode only. Public key of your account with the facilitator, used instead of `data-pay-to`
 - `data-price`: Price in USDC micro-units (10000 = $0.01)
 - `data-accepts`: JSON array of accepted networks (e.g., `[{"network":"eip155:324705682"},{"network":"eip155:84532"}]`). For single network, use `data-network` with a CAIP-2 network ID.
 - `data-facilitator-url`: Payment processing endpoint
+
+With a publisher key and no `data-pay-to`, the reader's client sends `GET /supported` to the facilitator with
+`Authorization: Bearer <publisher key>` and pays the wallet in `extra.payTo` of the same network. A network
+without a registered wallet is never paid. With both attributes, the facilitator refuses a payment when
+the wallets differ. Any facilitator can support publisher keys: it returns `extra.payTo`, and refuses a payment to
+another wallet and a key that was replaced or paused.
+
+- The key can be public: it only lets a client find your wallets and pay them.
+- Changing the wallet needs no change on the site if the script has only the key. If it also has `data-pay-to`, or a `payTo` inside `data-accepts`, update or remove it too, or the payments are refused.
+- Changing the key needs a new script on every page. With Kobaru, a replaced or paused key stops working within about a minute.
+- A key only works with the facilitator that issued it. To switch, change `data-facilitator-url` and use a key from the new facilitator, or `data-pay-to`.
+- The account can have a minimum per payment, and a lower price is refused.
+- Never put a secret API key in a page. The SDK refuses Kobaru's secret keys, but that doesn't hide them. If you pasted one, revoke it and create another: it is already in the page's source.
+- Kobaru's publisher keys start with `kbr_pub_` and come with a free account: https://console.kobaru.io/sign-up?from=paperwall
+- With Kobaru there is one publisher key per account. The same key works on all of the publisher's sites.
+- A script with only `data-pay-to` works without an account.
 
 The SDK is ~5 KB and works with any website. No backend needed.
 Wrap your paywalled content in a div with id="paperwall-content".
@@ -94,6 +111,9 @@ Key CLI commands:
 - `paperwall wallet address` — show wallet address
 - `paperwall budget set <amount>` — set spending budget
 - `paperwall budget status` — check budget usage
+- `paperwall network prefer <skale|base>` — optional: try this network family first (test networks still come before real ones). With `--no-fallback`, only this family is used, so a site that also accepts a test network of the other family can be paid with real USDC
+- `paperwall network status` — show the networks payments use, in order
+- `paperwall network reset` — go back to the automatic choice
 - `paperwall serve` — start the A2A server
 - `paperwall mcp` — start the MCP server
 
@@ -106,7 +126,7 @@ Environment variables:
 - Publishers set their own prices (typically $0.01 to $0.10 per article)
 - Publishers keep 100% of payments. No middlemen.
 - A $5 deposit lasts for 500 articles at $0.01 each
-- Transaction fees on SKALE are ultra-low (lower than Base) and on Base are near-zero
+- Readers don't pay network fees: the facilitator does
 - No monthly subscriptions required
 - No minimum commitment
 
@@ -147,7 +167,7 @@ A: Yes. Paperwall is an open project built on the x402 standard, so it works wit
 
 ## Technical Overview
 - Protocol: x402 (HTTP native payments)
-- Blockchains: SKALE (ultra-low-fee EVM chain) and Base (low-fee L2)
+- Blockchains: SKALE and Base (low-fee EVM networks)
 - Token: USDC (bridged to each supported network)
 - Default Chain IDs: eip155:324705682 (SKALE Testnet), eip155:84532 (Base Sepolia), eip155:1187947933 (SKALE Mainnet), eip155:8453 (Base Mainnet)
 - Signing: EIP-712 typed data + EIP-3009 TransferWithAuthorization

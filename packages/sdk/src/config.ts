@@ -45,10 +45,47 @@ function isPositiveInteger(value: string): boolean {
 }
 
 /**
+ * Detects Kobaru secret API keys, which must never be published in a page.
+ * Also matches keys pasted with a prefix, quotes, whitespace or invisible characters.
+ */
+function isSecretApiKey(value: string): boolean {
+  return /kbr_(live|test)_/i.test(value.replace(/[\s\p{Cf}]/gu, ''));
+}
+
+/**
+ * Picks the publisher key among its current and deprecated names: the first
+ * non-blank one wins. Each is validated, so a secret in the ignored one is
+ * refused too.
+ */
+function resolvePublisherKey(publisherKey: unknown, siteKey: unknown): string | undefined {
+  const [current, deprecated] = Object.entries({ publisherKey, siteKey }).map(([name, value]) => {
+    // Plain JavaScript callers can pass any type
+    if (value && typeof value !== 'string') {
+      throw new PaperwallError(`Invalid ${name}: must be a string`);
+    }
+    const key = ((value || '') as string).trim();
+    if (isSecretApiKey(key)) {
+      throw new PaperwallError(
+        'This is a secret API key. Never put it in a page. Use your publisher key (kbr_pub_…).'
+      );
+    }
+    return key;
+  });
+  return current || deprecated || undefined;
+}
+
+/**
  * Parses and validates a partial config into a full PaperwallConfig.
  * Throws PaperwallError for missing or invalid fields.
+ *
+ * payTo may be left out in client mode when there is a publisherKey: the facilitator
+ * then returns the wallet registered for each network.
  */
 export function parseConfig(input: Partial<PaperwallConfig>): PaperwallConfig {
+  const mode = input.mode ?? 'client';
+  const publisherKey = resolvePublisherKey(input.publisherKey, input.siteKey);
+  const payTo = input.payTo || undefined;
+
   if (!input.facilitatorUrl) {
     throw new PaperwallError('Missing required field: facilitatorUrl');
   }
@@ -56,10 +93,10 @@ export function parseConfig(input: Partial<PaperwallConfig>): PaperwallConfig {
     throw new PaperwallError('Invalid facilitatorUrl: must be a valid HTTP(S) URL');
   }
 
-  if (!input.payTo) {
+  if (!payTo && !(publisherKey && mode === 'client')) {
     throw new PaperwallError('Missing required field: payTo');
   }
-  if (!isValidEthAddress(input.payTo)) {
+  if (payTo && !isValidEthAddress(payTo)) {
     throw new PaperwallError('Invalid payTo: must be a valid Ethereum address (0x + 40 hex chars)');
   }
 
@@ -105,8 +142,6 @@ export function parseConfig(input: Partial<PaperwallConfig>): PaperwallConfig {
     throw new PaperwallError('Invalid asset: must be a valid Ethereum address (0x + 40 hex chars)');
   }
 
-  const mode = input.mode ?? 'client';
-
   if (mode === 'server' && !input.paymentUrl) {
     throw new PaperwallError('Missing paymentUrl: required when mode is "server"');
   }
@@ -117,14 +152,14 @@ export function parseConfig(input: Partial<PaperwallConfig>): PaperwallConfig {
 
   return {
     facilitatorUrl: input.facilitatorUrl,
-    payTo: input.payTo,
+    payTo,
     price: input.price,
     network: input.network,
     accepts: input.accepts,
     asset: input.asset,
     mode,
     paymentUrl: input.paymentUrl,
-    siteKey: input.siteKey,
+    publisherKey,
     onPaymentSuccess: input.onPaymentSuccess,
     onPaymentError: input.onPaymentError,
     optimistic: input.optimistic,
@@ -135,14 +170,20 @@ export function parseConfig(input: Partial<PaperwallConfig>): PaperwallConfig {
 /**
  * Reads data-* attributes from a script element and parses them into a PaperwallConfig.
  * Returns null if the script tag lacks required data attributes.
+ * Throws PaperwallError for a secret API key, even when other attributes are missing.
  */
 export function parseScriptTag(scriptElement: HTMLScriptElement): PaperwallConfig | null {
   const facilitatorUrl = scriptElement.getAttribute('data-facilitator-url');
-  const payTo = scriptElement.getAttribute('data-pay-to');
+  const payTo = scriptElement.getAttribute('data-pay-to') ?? undefined;
+  // Resolved before the checks below: a secret key is refused even on an incomplete tag
+  const publisherKey = resolvePublisherKey(
+    scriptElement.getAttribute('data-publisher-key'),
+    scriptElement.getAttribute('data-site-key'),
+  );
   const price = scriptElement.getAttribute('data-price');
   const network = scriptElement.getAttribute('data-network');
 
-  if (!facilitatorUrl || !payTo || !price) {
+  if (!facilitatorUrl || (!payTo && !publisherKey) || !price) {
     return null;
   }
 
@@ -169,7 +210,6 @@ export function parseScriptTag(scriptElement: HTMLScriptElement): PaperwallConfi
 
   const asset = scriptElement.getAttribute('data-asset') ?? undefined;
   const paymentUrl = scriptElement.getAttribute('data-payment-url') ?? undefined;
-  const siteKey = scriptElement.getAttribute('data-site-key') ?? undefined;
   const rawOptimistic = scriptElement.getAttribute('data-optimistic');
   const optimistic = rawOptimistic === 'false' ? false : undefined;
 
@@ -182,7 +222,7 @@ export function parseScriptTag(scriptElement: HTMLScriptElement): PaperwallConfi
     asset,
     mode,
     paymentUrl,
-    siteKey,
+    publisherKey,
     optimistic,
   });
 }

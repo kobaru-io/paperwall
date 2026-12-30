@@ -32,11 +32,12 @@ export function initMessaging(
       type: 'PAPERWALL_PAYMENT_REQUIRED',
       requestId,
       facilitatorUrl: config.facilitatorUrl,
-      payTo: config.payTo,
+      ...(config.payTo ? { payTo: config.payTo } : {}),
       price: config.price,
       network: config.network ?? '',
       mode: config.mode,
-      siteKey: config.siteKey,
+      publisherKey: config.publisherKey,
+      siteKey: config.publisherKey,
     },
     window.location.origin,
   );
@@ -90,11 +91,11 @@ export function initMessaging(
         network: (raw.network as string) ?? config.network ?? '',
         amount: (raw.amount as string) ?? config.price,
         from: (raw.from as string) ?? '',
-        to: (raw.to as string) ?? config.payTo,
+        to: (raw.to as string) ?? config.payTo ?? '',
         settledAt: (raw.settledAt as string) ?? new Date().toISOString(),
         success: true,
         payer: (raw.from as string) ?? '',
-        payTo: (raw.to as string) ?? config.payTo,
+        payTo: (raw.to as string) ?? config.payTo ?? '',
         resource: window.location.href,
       };
       config.onPaymentSuccess(receipt);
@@ -208,11 +209,11 @@ async function handleServerModeSignature(
         network: config.network ?? '',
         amount: config.price,
         from: (payload.from as string) ?? '',
-        to: config.payTo,
+        to: config.payTo ?? '',
         settledAt: (result.settledAt as string) ?? new Date().toISOString(),
         success: true,
         payer: (payload.from as string) ?? '',
-        payTo: config.payTo,
+        payTo: config.payTo ?? '',
         resource: window.location.href,
       });
     }

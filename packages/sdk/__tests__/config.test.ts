@@ -11,6 +11,11 @@ const VALID_CONFIG = {
   network: 'eip155:324705682',
 };
 
+const PUBLISHER_KEY = 'kbr_pub_0123456789ABCDEFGHIJabcdefghij01';
+const SECRET_KEY = 'kbr_live_s3cr3tvalue';
+const SECRET_KEY_MESSAGE =
+  'This is a secret API key. Never put it in a page. Use your publisher key (kbr_pub_…).';
+
 describe('parseConfig', () => {
   it('returns parsed config with all required fields', () => {
     const config = parseConfig(VALID_CONFIG);
@@ -123,9 +128,9 @@ describe('parseConfig', () => {
     expect(config.asset).toBeUndefined();
   });
 
-  it('preserves optional siteKey when provided', () => {
-    const config = parseConfig({ ...VALID_CONFIG, siteKey: 'my-site-key' });
-    expect(config.siteKey).toBe('my-site-key');
+  it('preserves optional publisherKey when provided', () => {
+    const config = parseConfig({ ...VALID_CONFIG, publisherKey: 'my-publisher-key' });
+    expect(config.publisherKey).toBe('my-publisher-key');
   });
 
   it('preserves optional callbacks when provided', () => {
@@ -292,11 +297,85 @@ describe('parseScriptTag', () => {
     expect(config!.paymentUrl).toBe('https://example.com/pay');
   });
 
-  it('parses optional data-site-key attribute', () => {
-    scriptElement.setAttribute('data-site-key', 'my-key');
+  it('parses optional data-publisher-key attribute', () => {
+    scriptElement.setAttribute('data-publisher-key', PUBLISHER_KEY);
     const config = parseScriptTag(scriptElement);
     expect(config).not.toBeNull();
-    expect(config!.siteKey).toBe('my-key');
+    expect(config!.publisherKey).toBe(PUBLISHER_KEY);
+  });
+
+  it('parses a script tag with only a publisher key', () => {
+    scriptElement.removeAttribute('data-pay-to');
+    scriptElement.setAttribute('data-publisher-key', PUBLISHER_KEY);
+    const config = parseScriptTag(scriptElement);
+    expect(config!.publisherKey).toBe(PUBLISHER_KEY);
+    expect(config!.payTo).toBeUndefined();
+  });
+
+  it('treats an empty data-pay-to as absent when there is a publisher key', () => {
+    scriptElement.setAttribute('data-pay-to', '');
+    scriptElement.setAttribute('data-publisher-key', PUBLISHER_KEY);
+    expect(parseScriptTag(scriptElement)!.payTo).toBeUndefined();
+  });
+
+  it('refuses an invalid data-pay-to even with a publisher key', () => {
+    scriptElement.setAttribute('data-pay-to', '0xBAD');
+    scriptElement.setAttribute('data-publisher-key', PUBLISHER_KEY);
+    expect(() => parseScriptTag(scriptElement)).toThrow(/Invalid payTo/);
+  });
+
+  it('returns null without data-pay-to and with an absent or blank data-publisher-key', () => {
+    scriptElement.removeAttribute('data-pay-to');
+    expect(parseScriptTag(scriptElement)).toBeNull();
+    scriptElement.setAttribute('data-publisher-key', '');
+    expect(parseScriptTag(scriptElement)).toBeNull();
+    scriptElement.setAttribute('data-publisher-key', '  ');
+    expect(parseScriptTag(scriptElement)).toBeNull();
+  });
+
+  it.each(['data-price', 'data-facilitator-url', 'data-network'])(
+    'refuses a secret key even when %s is missing',
+    (attribute) => {
+      scriptElement.removeAttribute(attribute);
+      scriptElement.setAttribute('data-publisher-key', SECRET_KEY);
+      expect(() => parseScriptTag(scriptElement)).toThrow(SECRET_KEY_MESSAGE);
+    },
+  );
+
+  it('requires data-pay-to in server mode even with a publisher key', () => {
+    scriptElement.removeAttribute('data-pay-to');
+    scriptElement.setAttribute('data-publisher-key', PUBLISHER_KEY);
+    scriptElement.setAttribute('data-mode', 'server');
+    scriptElement.setAttribute('data-payment-url', 'https://example.com/pay');
+    expect(() => parseScriptTag(scriptElement)).toThrow('Missing required field: payTo');
+  });
+
+  it('reads the deprecated data-site-key attribute', () => {
+    scriptElement.removeAttribute('data-pay-to');
+    scriptElement.setAttribute('data-site-key', ` ${PUBLISHER_KEY} `);
+    expect(parseScriptTag(scriptElement)!.publisherKey).toBe(PUBLISHER_KEY);
+  });
+
+  it('prefers data-publisher-key over data-site-key', () => {
+    scriptElement.setAttribute('data-publisher-key', PUBLISHER_KEY);
+    scriptElement.setAttribute('data-site-key', 'kbr_pub_other');
+    expect(parseScriptTag(scriptElement)!.publisherKey).toBe(PUBLISHER_KEY);
+  });
+
+  it('falls back to data-site-key when data-publisher-key is blank', () => {
+    scriptElement.setAttribute('data-publisher-key', '  ');
+    scriptElement.setAttribute('data-site-key', PUBLISHER_KEY);
+    expect(parseScriptTag(scriptElement)!.publisherKey).toBe(PUBLISHER_KEY);
+  });
+
+  it.each([
+    [undefined, SECRET_KEY],
+    [PUBLISHER_KEY, SECRET_KEY],
+    [SECRET_KEY, PUBLISHER_KEY],
+  ])('refuses a secret key in data-publisher-key=%s / data-site-key=%s', (publisherKey, siteKey) => {
+    if (publisherKey) scriptElement.setAttribute('data-publisher-key', publisherKey);
+    scriptElement.setAttribute('data-site-key', siteKey!);
+    expect(() => parseScriptTag(scriptElement)).toThrow(SECRET_KEY_MESSAGE);
   });
 
   it('parses optional data-asset attribute', () => {

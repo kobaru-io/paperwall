@@ -6,7 +6,7 @@
  * describing the payment terms.
  */
 
-import { findInitConfigs, findScripts } from './page-scripts.js';
+import { findInitConfigs, findScripts, UNREADABLE } from './page-scripts.js';
 
 export interface AcceptedPayment {
   readonly scheme: string;
@@ -20,11 +20,24 @@ export interface MetaTagPayload {
   readonly x402Version: 2;
   readonly mode: 'client' | 'server';
   readonly facilitatorUrl: string;
-  readonly siteKey?: string;
+  readonly publisherKey?: string;
   readonly paymentUrl?: string;
+  /** Empty when the page asks for a payment that must not be made. */
   readonly accepts: readonly AcceptedPayment[];
   readonly optimistic: boolean;
 }
+
+/**
+ * The page asks for a payment, but its terms are refused. Not null, which would
+ * mean a free page, and without the key, so it can't be sent or logged.
+ */
+const REFUSED: MetaTagPayload = {
+  x402Version: 2,
+  mode: 'client',
+  facilitatorUrl: '',
+  accepts: [],
+  optimistic: false,
+};
 
 /**
  * Regex to match the x402 payment meta tag.
@@ -87,8 +100,11 @@ export function parseMetaTag(html: string): MetaTagPayload | null {
     return null;
   }
 
-  const siteKey = parsed['siteKey'];
-  if (siteKey !== undefined && typeof siteKey !== 'string') {
+  const publisherKey = readPublisherKey(parsed);
+  if (publisherKey === null) {
+    return REFUSED;
+  }
+  if (!isOptionalString(parsed['publisherKey']) || !isOptionalString(parsed['siteKey'])) {
     return null;
   }
 
@@ -98,21 +114,6 @@ export function parseMetaTag(html: string): MetaTagPayload | null {
     return null;
   }
 
-  // Validate first accepted payment
-  const first: unknown = accepts[0];
-  if (!isRecord(first)) {
-    return null;
-  }
-
-  if (
-    typeof first['scheme'] !== 'string' ||
-    typeof first['network'] !== 'string' ||
-    typeof first['amount'] !== 'string'
-  ) {
-    return null;
-  }
-  // asset and payTo are optional — validated below if present
-
   // Validate optional paymentUrl
   const paymentUrl = parsed['paymentUrl'];
   if (paymentUrl !== undefined && typeof paymentUrl !== 'string') {
@@ -121,6 +122,7 @@ export function parseMetaTag(html: string): MetaTagPayload | null {
 
   // Build validated accepts array
   const validatedAccepts: AcceptedPayment[] = [];
+  let invalidTerms = false;
   for (const entry of accepts) {
     if (!isRecord(entry)) continue;
     if (
@@ -130,13 +132,22 @@ export function parseMetaTag(html: string): MetaTagPayload | null {
     ) {
       continue;
     }
+    // payTo may be absent, but one that is present and invalid is never replaced
+    const entryPayTo = entry['payTo'];
+    if (entryPayTo !== undefined && (typeof entryPayTo !== 'string' || !isEthAddress(entryPayTo))) {
+      invalidTerms = true;
+      continue;
+    }
+    // Same for an asset that is not text
+    const entryAsset = entry['asset'];
+    if (!isOptionalString(entryAsset)) {
+      invalidTerms = true;
+      continue;
+    }
     // Validate asset if present (must be valid Ethereum address)
-    const entryAsset = typeof entry['asset'] === 'string' ? entry['asset'] : undefined;
     if (entryAsset !== undefined && !isEthAddress(entryAsset)) {
       continue;
     }
-    // payTo is optional — let the network selector resolve it if absent
-    const entryPayTo = typeof entry['payTo'] === 'string' ? entry['payTo'] : undefined;
     validatedAccepts.push({
       scheme: entry['scheme'],
       network: entry['network'],
@@ -147,7 +158,7 @@ export function parseMetaTag(html: string): MetaTagPayload | null {
   }
 
   if (validatedAccepts.length === 0) {
-    return null;
+    return invalidTerms ? REFUSED : null;
   }
 
   // Extract data-optimistic attribute from the full meta tag
@@ -158,7 +169,7 @@ export function parseMetaTag(html: string): MetaTagPayload | null {
     x402Version: 2,
     mode,
     facilitatorUrl,
-    ...(typeof siteKey === 'string' && siteKey.length > 0 ? { siteKey } : {}),
+    ...(publisherKey ? { publisherKey } : {}),
     ...(typeof paymentUrl === 'string' ? { paymentUrl } : {}),
     accepts: validatedAccepts,
     optimistic,
@@ -187,6 +198,7 @@ export function parseScriptTag(html: string): MetaTagPayload | null {
       mode: data('mode'),
       asset: data('asset'),
       paymentUrl: data('payment-url'),
+      publisherKey: data('publisher-key'),
       siteKey: data('site-key'),
       optimistic: data('optimistic'),
     });
@@ -234,20 +246,27 @@ export function parseInitCall(html: string): MetaTagPayload | null {
 /** Build the payload from a config whose values may be missing or unreadable. */
 function buildFromConfig(config: Readonly<Record<string, unknown>>): MetaTagPayload | null {
   const { facilitatorUrl, price, payTo, network, asset, accepts } = config;
+  const publisherKey = readPublisherKey(config);
+  if (publisherKey === null) return REFUSED;
   if (typeof facilitatorUrl !== 'string') return null;
 
   const shared = {
     facilitatorUrl,
     mode: readString(config['mode']),
     paymentUrl: readString(config['paymentUrl']),
-    siteKey: readString(config['siteKey']),
+    publisherKey,
     optimistic: String(config['optimistic']),
   };
 
+  // With a publisher key, the facilitator knows the wallet of each network. Only in
+  // client mode, and a mode that cannot be read is not assumed to be one.
+  const payToOptional = Boolean(publisherKey) && (config['mode'] === undefined || config['mode'] === 'client');
+
   // Mode A: single-network with individual properties
   if (network !== undefined) {
-    if (typeof payTo !== 'string' || typeof price !== 'string' || typeof network !== 'string') return null;
-    if (!isOptionalString(asset)) return null;
+    if (typeof price !== 'string' || typeof network !== 'string') return null;
+    if (!isOptionalString(asset) || !isOptionalString(payTo)) return null;
+    if (payTo === undefined && !payToOptional) return null;
     return buildPayload({ ...shared, payTo, price, network, asset });
   }
 
@@ -256,7 +275,7 @@ function buildFromConfig(config: Readonly<Record<string, unknown>>): MetaTagPayl
   if (!Array.isArray(accepts)) return null;
   const entries: RawAcceptEntry[] = [];
   for (const entry of accepts) {
-    const resolved = isRecord(entry) ? resolveAcceptEntry(entry, { price, payTo }) : null;
+    const resolved = isRecord(entry) ? resolveAcceptEntry(entry, { price, payTo, payToOptional }) : null;
     if (!resolved) return null;
     entries.push(resolved);
   }
@@ -267,13 +286,13 @@ function buildFromConfig(config: Readonly<Record<string, unknown>>): MetaTagPayl
 
 interface RawPaymentConfig {
   readonly facilitatorUrl: string;
-  readonly payTo: string;
+  readonly payTo?: string | undefined;
   readonly price: string;
   readonly network: string;
   readonly mode?: string;
   readonly asset?: string;
   readonly paymentUrl?: string;
-  readonly siteKey?: string;
+  readonly publisherKey?: string;
   readonly optimistic?: string;
 }
 
@@ -288,6 +307,8 @@ interface RawAcceptEntry {
 interface AcceptDefaults {
   readonly price: unknown;
   readonly payTo: unknown;
+  /** Accept an entry left without a payTo, to be filled in from /supported. */
+  readonly payToOptional: boolean;
 }
 
 interface RawMultiNetworkConfig {
@@ -295,7 +316,7 @@ interface RawMultiNetworkConfig {
   readonly accepts: readonly RawAcceptEntry[];
   readonly mode?: string;
   readonly paymentUrl?: string;
-  readonly siteKey?: string;
+  readonly publisherKey?: string;
   readonly optimistic?: string;
 }
 
@@ -305,8 +326,8 @@ interface RawMultiNetworkConfig {
  * payTo when it has one.
  *
  * Only a missing value is inherited. Returns null when a value is present but
- * not a string, or when no payTo is left: filling it in could pay an address
- * the publisher did not choose for that network.
+ * not a string, or when no payTo is left and it is not optional: filling it in
+ * could pay an address the publisher did not choose for that network.
  */
 function resolveAcceptEntry(
   entry: Readonly<Record<string, unknown>>,
@@ -316,8 +337,9 @@ function resolveAcceptEntry(
   const amount = defaults.price !== undefined ? defaults.price : entry['amount'];
   const payTo = entry['payTo'] !== undefined ? entry['payTo'] : defaults.payTo;
 
-  if (typeof network !== 'string' || typeof amount !== 'string' || typeof payTo !== 'string') return null;
-  if (!isOptionalString(scheme) || !isOptionalString(asset)) return null;
+  if (typeof network !== 'string' || typeof amount !== 'string') return null;
+  if (!isOptionalString(scheme) || !isOptionalString(asset) || !isOptionalString(payTo)) return null;
+  if (payTo === undefined && !defaults.payToOptional) return null;
   return { scheme, network, amount, asset, payTo };
 }
 
@@ -327,6 +349,26 @@ function isOptionalString(value: unknown): value is string | undefined {
 
 function readString(value: unknown): string | undefined {
   return typeof value === 'string' ? value : undefined;
+}
+
+/**
+ * Read the publisher key of a page like the publisher SDK does: trimmed, and
+ * absent when blank. `siteKey` is its deprecated name, used by pages with SDK
+ * 0.2.0 and 0.3.0: the first non-blank of the two wins, `publisherKey` first.
+ *
+ * Returns null, to refuse the page, when either name holds a secret API key.
+ */
+function readPublisherKey(page: Readonly<Record<string, unknown>>): string | undefined | null {
+  const keys = [page['publisherKey'], page['siteKey']].map((value) => readString(value)?.trim());
+  if (keys.some((key) => key !== undefined && isSecretApiKey(key))) return null;
+  // Set but unreadable, such as a variable: siteKey may name another account
+  if (keys[0] === undefined && page['publisherKey'] === UNREADABLE) return undefined;
+  return keys.find((key) => key);
+}
+
+/** Detects a Kobaru secret API key, even with invisible characters in it. Same rule as the SDK. */
+function isSecretApiKey(value: string): boolean {
+  return /kbr_(live|test)_/i.test(value.replace(/[\s\p{Cf}]/gu, ''));
 }
 
 /**
@@ -342,8 +384,8 @@ function buildPayload(config: RawPaymentConfig): MetaTagPayload | null {
     return null;
   }
 
-  // Validate payTo is an Ethereum address
-  if (!isEthAddress(config.payTo)) return null;
+  // Validate payTo is an Ethereum address if present
+  if (config.payTo !== undefined && !isEthAddress(config.payTo)) return null;
 
   // Validate price is a positive integer (smallest unit)
   if (!/^\d+$/.test(config.price) || config.price === '0') return null;
@@ -372,7 +414,7 @@ function buildPayload(config: RawPaymentConfig): MetaTagPayload | null {
     x402Version: 2,
     mode,
     facilitatorUrl: config.facilitatorUrl,
-    ...(config.siteKey ? { siteKey: config.siteKey } : {}),
+    ...(config.publisherKey ? { publisherKey: config.publisherKey } : {}),
     ...(config.paymentUrl ? { paymentUrl: config.paymentUrl } : {}),
     accepts: [
       {
@@ -380,7 +422,7 @@ function buildPayload(config: RawPaymentConfig): MetaTagPayload | null {
         network: config.network,
         amount: config.price,
         ...(asset !== undefined ? { asset } : {}),
-        payTo: config.payTo,
+        ...(config.payTo !== undefined ? { payTo: config.payTo } : {}),
       },
     ],
     optimistic: config.optimistic !== 'false',
@@ -445,7 +487,7 @@ function buildMultiNetworkPayload(config: RawMultiNetworkConfig): MetaTagPayload
     x402Version: 2,
     mode,
     facilitatorUrl: config.facilitatorUrl,
-    ...(config.siteKey ? { siteKey: config.siteKey } : {}),
+    ...(config.publisherKey ? { publisherKey: config.publisherKey } : {}),
     ...(config.paymentUrl ? { paymentUrl: config.paymentUrl } : {}),
     accepts: validatedAccepts,
     optimistic: config.optimistic !== 'false',

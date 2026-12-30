@@ -18,7 +18,7 @@ Paperwall lets your readers pay tiny amounts of money (as little as one cent) to
 4. They see the price (for example, "$0.01 USDC") and click "Approve Payment"
 5. The payment happens instantly, and they can read your content
 
-Payments use USDC, a digital dollar (1 USDC = 1 US dollar) on supported blockchain networks including SKALE and Base. These networks have very low transaction fees, which means virtually every cent you charge goes to you. You can accept payments on one or more networks -- Paperwall handles the details.
+Payments use USDC, a digital dollar (1 USDC = 1 US dollar) on low-fee blockchain networks. The facilitator pays the network fee, so every cent you charge goes to you. You can accept payments on one or more networks -- Paperwall handles the details.
 
 ---
 
@@ -43,7 +43,7 @@ Paperwall supports four blockchain networks. Each network has its own USDC token
 | SKALE Mainnet | `eip155:1187947933` | `0x85889c8c714505E0c94b30fcfcF64fE3Ac8FCb20` | Production |
 | Base Mainnet | `eip155:8453` | `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913` | Production |
 
-**About SKALE on Base:** Paperwall uses [SKALE on Base](https://docs.skale.space/get-started/quick-start/skale-on-base), not SKALE Calypso or Europa. This is a dedicated SKALE chain bridged through Base, with very low gas fees that settle to Ethereum via Base.
+**About SKALE on Base:** Paperwall uses [SKALE on Base](https://docs.skale.space/get-started/quick-start/skale-on-base), not SKALE Calypso or Europa. This is a dedicated SKALE chain bridged through Base.
 
 **Testnet vs. mainnet:** Testnet networks use play money and are perfect for trying things out. Mainnet networks use real USDC. We recommend starting with a testnet (SKALE Testnet or Base Sepolia) to verify your setup before switching to mainnet.
 
@@ -73,7 +73,7 @@ Here is what each part means:
 |-----------|-------------|---------|
 | `src` | Loads the Paperwall code from a public server | Keep as-is |
 | `data-facilitator-url` | The payment processing server | Keep as-is, or see [Choosing a facilitator](#choosing-a-facilitator) |
-| `data-pay-to` | Your wallet address where payments are sent | `0x1a2b3c...` (your address) |
+| `data-pay-to` | Your wallet address where payments are sent. Optional with a [publisher key](#using-a-publisher-key) | `0x1a2b3c...` (your address) |
 | `data-price` | How much to charge, in USDC micro-units | `10000` = $0.01 |
 | `data-network` | Which blockchain network to use | Keep as-is (SKALE testnet) |
 
@@ -85,7 +85,7 @@ Here is what each part means:
 | `data-accepts` | JSON array of networks to accept payments on (mutually exclusive with `data-network`) | -- |
 | `data-mode` | Payment mode: `"client"` (extension calls facilitator) or `"server"` (your server calls facilitator) | `"client"` |
 | `data-payment-url` | Your server endpoint for server-mode payments (required when `data-mode="server"`) | -- |
-| `data-site-key` | Optional public credential for facilitator authentication | -- |
+| `data-publisher-key` | Public key of your account with the facilitator. In client mode it can replace `data-pay-to`; see [Using a publisher key](#using-a-publisher-key) | -- |
 | `data-optimistic` | Whether to unlock content before settlement confirms: `"true"` or `"false"` | `"true"` |
 
 When `data-optimistic="true"` (the default), the reader gets instant content access after payment signing, without waiting for blockchain confirmation. Settlement happens in the background. If settlement fails (rare), the `onPaymentError` callback fires. This is recommended for micropayments where speed matters more than guaranteed settlement.
@@ -107,7 +107,7 @@ If you want to give readers a choice of networks, use `data-accepts` instead of 
 ></script>
 ```
 
-Each entry in the array needs a `network` value (required). You can optionally include `asset` (token contract address) and `payTo` (wallet address) per network. If you leave out `asset`, Paperwall uses the default USDC address for that network automatically. If you leave out `payTo`, it inherits from the top-level `data-pay-to`.
+Each entry in the array needs a `network` value (required). You can optionally include `asset` (token contract address) and `payTo` (wallet address) per network. If you leave out `asset`, Paperwall uses the default USDC address for that network automatically. If you leave out `payTo`, it inherits from the top-level `data-pay-to`. With neither, the wallet comes from your [publisher key](#using-a-publisher-key).
 
 This is useful if you want to receive payments at a different wallet address on a specific network:
 
@@ -125,9 +125,13 @@ The reader's client (browser extension or agent) automatically picks the best ne
 
 **Priority order:** SKALE Testnet → Base Sepolia → SKALE Mainnet → Base Mainnet.
 
-- **Testnets first:** During development and testing, testnets are preferred to avoid accidentally spending real money. If a reader has funds on both testnet and mainnet, testnet wins.
-- **SKALE before Base within each tier:** SKALE has lower per-transaction fees than Base. All else equal, the cheaper network is preferred.
+In the extension, a reader can prefer SKALE or Base, and may use only that one. Accepting both reaches every reader.
+
+- **Testnets first:** During development and testing, testnets are preferred to avoid accidentally spending real money. If a reader has funds on both testnet and mainnet, testnet wins. In the extension, a payment approved in the popup uses the network shown there. If that is a real one and it can't be used, the reader is asked again before paying on another.
+- **Fixed order within each tier:** When both networks have enough funds, SKALE is used before Base.
 - **Priority is a tiebreaker, not a veto:** If the reader only has enough funds on Base Mainnet, that network is used -- regardless of priority.
+
+The owner of an agent can [change this order](agent-cli-guide.md#how-the-network-is-chosen).
 
 ### Choosing a facilitator
 
@@ -135,7 +139,9 @@ The facilitator is the service that checks each payment and submits it to the bl
 
 Paperwall is an open-source project maintained by [Kobaru](https://www.kobaru.io), and **we recommend Kobaru's facilitator**, `https://gateway.kobaru.io`. It works without an account, it is the one we test Paperwall with, and it is already set in every example of this guide.
 
-You aren't tied to it. Paperwall is built on the open x402 standard, so it works with any facilitator that meets the requirements below, including your own. To switch, change `data-facilitator-url` and make a test payment with the extension. The facilitator must:
+You aren't tied to it. Paperwall is built on the open x402 standard, so it works with any facilitator that meets the requirements below, including your own. To switch, change `data-facilitator-url` and make a test payment with the extension. If your script has a [publisher key](#using-a-publisher-key), change it too: a key only works with the facilitator that issued it. Use a key from the new facilitator, or remove it and use `data-pay-to`.
+
+The facilitator must:
 
 - Implement x402 v2, with the `exact` scheme on the networks you accept.
 - Have a public HTTPS address. The reader's client refuses private IP addresses.
@@ -155,7 +161,53 @@ You aren't tied to it. Paperwall is built on the open x402 standard, so it works
 }
 ```
 
-**Limits and fees.** Paperwall is free, but each facilitator may have monthly limits and charge for processing. For Kobaru, see [Plans and limits](https://docs.kobaru.io/concepts/plans-limits). When a facilitator refuses a payment, the reader isn't charged and you don't receive that payment. With `data-optimistic="true"`, an AI agent may already have received the content by then.
+Any facilitator can also support [publisher keys](#using-a-publisher-key). This is optional. To do it, the facilitator must:
+
+- Return the publisher's wallet for each network in `extra.payTo` of `GET /supported`. See [Facilitator API](architecture.md#facilitator-api).
+- Refuse a payment to a wallet that isn't the one registered for the network.
+- Refuse a key that was replaced or paused.
+
+**Limits and fees.** Paperwall is free, but each facilitator may have monthly limits and charge for processing. For Kobaru, see [Plans and limits](https://docs.kobaru.io/concepts/plans-limits). When a facilitator refuses a payment, the reader normally isn't charged and you don't receive that payment. With `data-optimistic="true"`, an AI agent may already have received the content by then.
+
+### Using a publisher key
+
+A publisher key is a public key that identifies your account with a facilitator. You register your wallets there, and the script carries the key instead of a wallet address:
+
+```html
+<script src="https://cdn.jsdelivr.net/npm/@kobaru/paperwall-sdk/dist/index.iife.js"
+  data-facilitator-url="https://gateway.kobaru.io"
+  data-publisher-key="YOUR_PUBLISHER_KEY"
+  data-price="10000"
+  data-network="eip155:324705682"
+></script>
+```
+
+Publisher keys are optional. A script with only `data-pay-to` works without an account and keeps working. With Kobaru, you get a publisher key, which starts with `kbr_pub_`, by [creating a free account](https://console.kobaru.io/sign-up?from=paperwall). There is one publisher key per account. Use the same key on all of your sites.
+
+> **Note:** `data-publisher-key` needs SDK 0.4.0 or later. The old names, `data-site-key` and `siteKey`, still work. If a script has both, the publisher key wins.
+
+**How your wallet is found.** For each payment, the reader's client sends `GET /supported` to the facilitator with the header `Authorization: Bearer <publisher key>`. It pays the address in `extra.payTo` of the entry for the same network (see the [example response](architecture.md#facilitator-api)).
+
+A network without a registered wallet is never paid, and the wallet of another network is never used in its place.
+
+**Why the key can be public.** Anyone can read it in your page, and that is expected. It only lets a client find your wallets and send payments to them. It can't change your wallets or move your money. It doesn't hide your wallet address either: the facilitator returns it, and payments are public on the blockchain.
+
+> **Warning:** Never put a secret API key in a page. The SDK refuses Kobaru's secret keys (`kbr_live_` and `kbr_test_`) and the page doesn't ask for payment, but that doesn't hide the key: it is already in the page's source. If you pasted one, revoke it in your facilitator account and create another.
+
+**What changes need a new script:**
+
+| Change | On your site |
+|--------|--------------|
+| Another wallet | Nothing, if the script has only the key. Change it in your facilitator account. With Kobaru it takes about a minute to apply, and until then a payment can still go to the old wallet. If the script also has `data-pay-to`, or a `payTo` inside `data-accepts`, update or remove it too, or the payments are refused |
+| Another publisher key | Replace `data-publisher-key` on every page. With Kobaru, the old key stops working within about a minute |
+| Key paused | Nothing, but payments are refused until you turn it on again. With Kobaru, the key stops working within about a minute |
+| Another facilitator | Change `data-facilitator-url`, and replace `data-publisher-key` with a key from the new facilitator or with `data-pay-to` |
+
+**With both `data-publisher-key` and `data-pay-to`,** the client pays the wallet in the page. The facilitator refuses the payment if that wallet isn't the one registered on your account for that network. The same goes for a `payTo` inside `data-accepts`.
+
+**Minimum per payment.** Your account can have a minimum per payment, and a lower price is refused.
+
+A publisher key replaces the wallet only in client mode. Server mode still needs `data-pay-to`.
 
 Kobaru has a [special plan for sites that use Paperwall](https://www.kobaru.io/#pricing).
 
@@ -188,7 +240,7 @@ After adding the script tag, open your page in a browser:
 
 2. **Check the page source.** Right-click the page, select "View Page Source," and search for `x402-payment-required`. You should find a `<meta>` tag in the `<head>` with this name. The Paperwall SDK automatically creates this tag when it loads. This is the signal that tells the browser extension a payment is required.
 
-3. **Test with the extension.** If you have the Paperwall browser extension installed, visit your page. You should see a purple `$` badge on the extension icon, indicating it detected your paywall.
+3. **Test with the extension.** If you have the Paperwall browser extension installed and created a wallet in it, visit your page, or reload it. You should see a purple `$` badge on the extension icon, indicating it detected your paywall.
 
 If you don't see the badge, check your browser's developer console (press F12) for error messages. Common issues are covered in the troubleshooting section below.
 
@@ -287,6 +339,8 @@ If you need more control, you can initialize Paperwall with JavaScript instead o
 </script>
 ```
 
+To use a [publisher key](#using-a-publisher-key), pass `publisherKey` instead of `payTo`.
+
 **Multi-network example** using the `accepts` array:
 
 ```html
@@ -336,7 +390,7 @@ When using `accepts`, the reader's client automatically selects the best network
 
 This callback fires immediately after the reader approves payment, before blockchain confirmation. Use it to unlock content instantly. The `onPaymentSuccess` callback will fire later when settlement confirms, or `onPaymentError` if settlement fails. If you don't provide `onOptimisticAccess`, the SDK falls back to waiting for `onPaymentSuccess`.
 
-**`onPaymentError` callback** receives an error object with:
+**`onPaymentError` callback** may be followed by `onPaymentSuccess`: after a refusal, the reader can pay again, for example on another network. Keep the page ready for it. The callback receives an error object with:
 
 | Field | Description |
 |-------|-------------|
@@ -366,7 +420,7 @@ When a reader pays, the USDC goes through the following path:
 3. The USDC is transferred directly from the reader's wallet address to **your** wallet address
 4. The transaction is confirmed on the blockchain
 
-There is no intermediary holding your funds. Payments go directly to the wallet address you specified in `data-pay-to`. The network used depends on what you advertised (via `data-network` or `data-accepts`) and what the reader's client selected. You can check your balance using any EVM wallet that supports the relevant network (SKALE, Base, etc.).
+There is no intermediary holding your funds. Payments go directly to the wallet address you specified in `data-pay-to`, or to the one registered for your [publisher key](#using-a-publisher-key). The network used depends on what you advertised (via `data-network` or `data-accepts`) and what the reader's client selected. You can check your balance using any EVM wallet that supports the relevant network (SKALE, Base, etc.).
 
 > **Note:** The facilitator service handles settlement logistics but never holds your funds. It submits the reader's signed authorization to the blockchain, which transfers USDC directly between wallets.
 
@@ -662,13 +716,15 @@ The Paperwall extension provides the same user experience in all three tiers:
 - **Check the script tag placement.** It should be inside `<body>`, ideally just before `</body>`.
 - **Check the browser console.** Press F12, open the Console tab, and look for errors mentioning "Paperwall" or "x402."
 - **Check your wallet address.** It must be exactly 42 characters: `0x` followed by 40 hexadecimal characters (0-9 and a-f). Example: `0x1a2B3c4D5e6F7a8B9c0D1e2F3a4B5c6D7e8F9a0B`.
+- **Check your publisher key,** if you use one. It must be the public key, not a secret API key. If you pasted a secret key, revoke it and create another: it is already in the page's source.
 - **Check the price format.** The price must be a whole number (no decimals, no dollar sign). Use `10000`, not `0.01` or `$0.01`.
 
 ### I added the script but readers can't pay
 
-- Make sure readers have the Paperwall browser extension installed.
+- Make sure readers have the Paperwall browser extension installed and created a wallet. They must reload a page that was already open.
 - Check that the `data-facilitator-url` is correct: `https://gateway.kobaru.io`. If you use another facilitator, check that it meets the [requirements](#choosing-a-facilitator).
 - Check that `data-network` uses a supported network ID (see [Supported networks](#supported-networks)) or that `data-accepts` contains valid network entries. Remember that `data-network` and `data-accepts` are mutually exclusive -- use one or the other.
+- If you use a [publisher key](#using-a-publisher-key), check in your facilitator account that the key is the current one and isn't paused, that you registered a wallet for each network you accept, and that the price isn't below the account's minimum. If the script also has `data-pay-to`, or a `payTo` inside `data-accepts`, it must be the registered wallet.
 
 ### I can't find my payments
 
@@ -680,7 +736,7 @@ The Paperwall extension provides the same user experience in all three tiers:
 ## Frequently asked questions
 
 **How much does Paperwall cost me as a publisher?**
-Nothing. Paperwall has no setup fees, no monthly fees, and no percentage cuts. The facilitator that processes your payments may have its own limits and fees (see [Choosing a facilitator](#choosing-a-facilitator)). All supported networks (SKALE and Base) have very low gas fees, so readers pay virtually exactly what you charge and you receive nearly that amount. Fees vary slightly by network but are minimal on all of them.
+Nothing. Paperwall has no setup fees, no monthly fees, and no percentage cuts. The facilitator that processes your payments may have its own limits and fees (see [Choosing a facilitator](#choosing-a-facilitator)). The facilitator also pays the network fee, so readers pay exactly what you charge and you receive all of it.
 
 **What if a reader doesn't have the extension?**
 They see your page normally, without any paywall. Paperwall is non-blocking by default -- the SDK emits a signal, but if no extension is listening, nothing happens. You can add custom logic (using the JavaScript API) to show a message or gate content for non-paying readers.

@@ -30,6 +30,11 @@ The Paperwall Agent CLI is a command-line tool that lets AI agents (and humans) 
   - [Set budget limits](#set-budget-limits)
   - [Check budget status](#check-budget-status)
   - [How budget checks work](#how-budget-checks-work)
+- [Network commands](#network-commands)
+  - [Prefer a network](#prefer-a-network)
+  - [Check the network status](#check-the-network-status)
+  - [Go back to automatic](#go-back-to-automatic)
+  - [How the network is chosen](#how-the-network-is-chosen)
 - [Fetch command](#fetch-command)
   - [Successful fetch with payment](#successful-fetch-with-payment)
   - [Successful fetch without payment](#successful-fetch-without-payment)
@@ -112,7 +117,7 @@ Set up your wallet, configure a budget, and fetch your first article in under a 
 # 1. Create a wallet (setup wizard prompts for storage backend)
 paperwall wallet create
 
-# 2. Fund your wallet with USDC on SKALE testnet
+# 2. Fund your wallet with USDC on a testnet (SKALE Testnet or Base Sepolia)
 #    (copy your address from the output above, then use a faucet or transfer)
 
 # 3. Check your balance
@@ -155,7 +160,7 @@ paperwall wallet create [--network <caip2>] [--mode <mode>] [--keychain] [--forc
 Generates a fresh private key dedicated to micropayments. The key is encrypted with the selected mode and stored locally, or stored in the OS keychain.
 
 **Options:**
-- `--network <caip2>` -- Default blockchain network in CAIP-2 format (default: `eip155:324705682`, SKALE testnet)
+- `--network <caip2>` -- Network recorded with the wallet, in CAIP-2 format (default: `eip155:324705682`, SKALE Testnet). It does not choose [where payments go](#how-the-network-is-chosen)
 - `--mode <mode>` -- Encryption mode: `machine-bound` (default), `password`, or `env-injected`. Cannot be combined with `--keychain`.
 - `--keychain` -- Store the private key in the OS keychain instead of an encrypted file. Cannot be combined with `--mode`.
 - `--force` -- Overwrite an existing wallet (without this flag, the command refuses to overwrite)
@@ -201,7 +206,7 @@ Imports an existing private key and encrypts it with the selected mode, or store
 
 **Options:**
 - `--key <hex>` -- Private key as hex (with or without `0x` prefix, 64 hex characters). Required.
-- `--network <caip2>` -- Default blockchain network (default: `eip155:324705682`)
+- `--network <caip2>` -- Network recorded with the wallet (default: `eip155:324705682`). It does not choose [where payments go](#how-the-network-is-chosen)
 - `--mode <mode>` -- Encryption mode: `machine-bound` (default), `password`, or `env-injected`. Cannot be combined with `--keychain`.
 - `--keychain` -- Store the private key in the OS keychain. Cannot be combined with `--mode`.
 - `--force` -- Overwrite an existing wallet
@@ -233,26 +238,49 @@ paperwall wallet balance [--network <caip2>] [--json]
 Queries the blockchain for your current USDC balance.
 
 **Options:**
-- `--network <caip2>` -- Query a specific network (default: network from wallet creation)
+- `--network <caip2>` -- Query a specific network (default: all supported networks)
 - `--json` -- Machine-readable JSON output (default is human-friendly text)
 
 **Default output (human-friendly):**
 ```
-1.00 USDC
-0xAbCd...1234
-SKALE Base Sepolia (eip155:324705682)
+  Wallet: 0xAbCd...1234
+
+  Network              Balance
+  ──────────────────────────────────────
+  SKALE Testnet        $1.00  [TEST]
+  Base Sepolia         $0.00  [TEST]
+  SKALE Mainnet        $0.00
+  Base Mainnet         $2.50
+  ──────────────────────────────────────
+  Total                $3.50
 ```
 
-**JSON output (`--json` flag):**
+**JSON output (`--json` flag), with one entry per network:**
 ```json
 {
   "ok": true,
   "address": "0xAbCd...1234",
-  "balanceFormatted": "1.00",
-  "asset": "USDC",
-  "network": "SKALE Base Sepolia (eip155:324705682)"
+  "networks": [
+    {
+      "networkId": "eip155:8453",
+      "name": "Base Mainnet",
+      "balanceFormatted": "2.50",
+      "balance": "2500000",
+      "testnet": false
+    }
+  ]
 }
 ```
+
+A network that does not answer shows `unavailable` instead of an amount, and the total says that it is incomplete. In JSON, its entry has `error` and no balance:
+
+```json
+{ "networkId": "eip155:8453", "name": "Base Mainnet", "testnet": false, "error": "unavailable" }
+```
+
+If no network answers, the command fails with `balance_error` (exit code 1).
+
+All supported networks are listed, including the ones that payments cannot use because of a [network preference](#network-commands) or `PAPERWALL_NETWORK`.
 
 ### Show address
 
@@ -416,6 +444,90 @@ Then it checks limits in this order:
 
 If any check fails, the payment is declined with exit code 2. If no budget is configured and no `--max-price` flag is provided, the payment is also declined.
 
+Payments in progress count towards the daily and lifetime limits. So does a payment that was signed but not confirmed, because the site can still collect it.
+
+---
+
+## Network commands
+
+By default, the agent chooses the network of each payment. You can say which network family to try first: `skale` or `base`. This is optional. The preference is stored at `~/.paperwall/network.json`.
+
+If `PAPERWALL_NETWORK` is not a supported network, `prefer`, `status` and `reset` fail with `unsupported_network` (exit code 2) and change nothing.
+
+### Prefer a network
+
+```bash
+paperwall network prefer <skale|base> [--no-fallback]
+```
+
+**Options:**
+- `--no-fallback` -- Use only the preferred family. Without it, the other family is used when the site does not accept the preferred one, or when it does not have enough balance.
+
+Each call replaces the stored preference, so `network prefer base` turns the fallback back on.
+
+> **With `--no-fallback`, a site can be paid with real USDC even if it also accepts a test network.** This happens when the test network is of the other family. For example, with `network prefer base --no-fallback`, a site that accepts SKALE Testnet and Base Mainnet is paid with real USDC on Base Mainnet.
+
+**Output:** Same format as `network status`.
+
+### Check the network status
+
+```bash
+paperwall network status
+```
+
+Shows the preference and the order in which networks are tried.
+
+**Output:**
+```json
+{
+  "ok": true,
+  "preferred": ["base"],
+  "fallback": true,
+  "required": null,
+  "order": ["eip155:84532", "eip155:324705682", "eip155:8453", "eip155:1187947933"]
+}
+```
+
+Without a preference, `preferred` is `[]` and `fallback` is `true`. When `PAPERWALL_NETWORK` is set, `required` has that network, `order` has only it, and the preference is ignored.
+
+If `network.json` is invalid, the command fails with `invalid_network_preference` (exit code 2). With `PAPERWALL_NETWORK` set, it succeeds and adds a `warning` field instead, because payments still work.
+
+### Go back to automatic
+
+```bash
+paperwall network reset
+```
+
+Removes the preference. **Output:** Same format as `network status`.
+
+### How the network is chosen
+
+If a network is required (`--network`, `PAPERWALL_NETWORK` or, for the A2A server, `server.json`), only that network is used and the preference is ignored.
+
+Otherwise, the agent tries the networks that the site accepts in this order. Test networks always come before real ones:
+
+| Preference | Order |
+|------------|-------|
+| none | SKALE Testnet, Base Sepolia, SKALE Mainnet, Base Mainnet |
+| `skale` | SKALE Testnet, Base Sepolia, SKALE Mainnet, Base Mainnet |
+| `base` | Base Sepolia, SKALE Testnet, Base Mainnet, SKALE Mainnet |
+| `skale` with `--no-fallback` | SKALE Testnet, SKALE Mainnet |
+| `base` with `--no-fallback` | Base Sepolia, Base Mainnet |
+
+`skale` matches the automatic order today. It stays the same if the automatic order changes.
+
+The agent pays on the first network with enough balance. A balance that cannot be read is not treated as empty: when no network that answered can pay, the agent uses the first one that did not answer.
+
+When no network can be used, nothing is signed:
+
+| Error | Exit code | When |
+|-------|-----------|------|
+| `unsupported_network` | 2 | The site does not accept the required network or, with `--no-fallback`, the preferred family |
+| `no_balance` | 1 | Every network that can be used answered, and none has enough balance |
+| `invalid_network_preference` | 2 | `network.json` cannot be read or has an invalid value. Payments are declined until you run `network prefer` or `network reset`. Free pages are still fetched |
+
+The preference is read for every payment, so a running MCP or A2A server follows a change at once.
+
 ---
 
 ## Fetch command
@@ -431,7 +543,7 @@ Fetches a URL and automatically handles payment if the page is paywalled.
 
 **Options:**
 - `--max-price <amount>` -- Maximum USDC to pay for this request (e.g., `0.05`). Overrides per-request budget limit if more restrictive. Required if no budget is configured. Uses the same amount format as `budget set`; a malformed value fails with `invalid_max_price` (exit code 1) before any request is made. An empty value (`--max-price ""`) means no cap, as if the flag were omitted.
-- `--network <caip2>` -- Force a specific blockchain network
+- `--network <caip2>` -- Pay only on this network. If the site does not accept it, the payment is declined (exit code 2). Without it, the agent [chooses the network](#how-the-network-is-chosen)
 - `--timeout <ms>` -- Request timeout in milliseconds (default: `30000`). Must be a positive integer no larger than `2147483647`; anything else fails with `invalid_args` (exit code 1) without making a request.
 - `--no-optimistic` -- Wait for on-chain settlement before returning content. By default, content is returned right after signing and settlement finishes in the background (the command still waits for it before exiting).
 
@@ -537,6 +649,8 @@ Shows recent payment history. History is stored as append-only JSONL at `~/.pape
 
 The `mode` field indicates how the payment was processed: `client` (facilitator direct), `server` (publisher endpoint), or `402` (HTTP 402 flow).
 
+Entries can also have `status` (`confirmed` or `failed`) and `error`. A `failed` entry has an empty `txHash`: the payment was signed but not confirmed. It counts as spent, because the site can still collect it.
+
 ---
 
 ## Output format
@@ -555,8 +669,8 @@ Always check the `ok` field in the JSON response before processing results.
 | Code | Meaning | Action |
 |------|---------|--------|
 | 0 | Success | Content fetched and returned |
-| 1 | Operational error | Network failure, facilitator error (may be retried), or invalid input: `invalid_args`, `invalid_url`, `invalid_max_price` (not retryable -- fix the input first). |
-| 2 | Payment declined | `budget_exceeded`, `max_price_exceeded`, `no_budget`, `unsupported_network`, or `invalid_budget` (malformed `budget.json`; run `budget status` to see the bad key). **Do not retry the same URL.** |
+| 1 | Operational error | Network failure or `facilitator_error` (may be retried); `settle_failed` or `payment_error` (the payment may have gone through -- check the wallet's balance or transactions before paying again); `payment_not_accepted` (the facilitator refused the payment and reported that nothing was charged -- do not retry automatically, a later attempt only helps with a temporary refusal; the reason, supplied by the facilitator, is in stderr); `no_viable_network` (no offered network can be used, or the publisher has no wallet there -- retrying does not help); `no_balance` (not enough USDC on the networks that can be used -- add funds first); or invalid input: `invalid_args`, `invalid_url`, `invalid_max_price` (not retryable -- fix the input first). |
+| 2 | Payment declined | `budget_exceeded`, `max_price_exceeded`, `no_budget`, `unsupported_network`, `invalid_network_preference` (invalid `network.json`; run `network prefer` or `network reset`), or `invalid_budget` (malformed `budget.json`; run `budget status` to see the bad key). **Do not retry the same URL.** |
 | 3 | No wallet | Run `paperwall wallet create` first |
 
 ---
@@ -567,7 +681,7 @@ Always check the `ok` field in the JSON response before processing results.
 |----------|---------|
 | `PAPERWALL_PRIVATE_KEY` | Private key as `0x`-prefixed hex. For automation and CI. Bypasses wallet file entirely. |
 | `PAPERWALL_WALLET_KEY` | Base64-encoded 32-byte encryption key for environment-injected wallet mode. For container deployments where wallet is encrypted at rest. |
-| `PAPERWALL_NETWORK` | Blockchain network as CAIP-2 ID (default: `eip155:324705682`) |
+| `PAPERWALL_NETWORK` | Pay only on this network (CAIP-2). Unset or empty: [chosen for each payment](#how-the-network-is-chosen). `--network` wins |
 | `PAPERWALL_OPTIMISTIC` | Set to `false` (or `0`, case-insensitive) to disable optimistic settlement for `fetch`, MCP and A2A. Any other value, or unset, keeps it enabled. The `--no-optimistic` flag always disables it. |
 
 Server-specific variables (`PAPERWALL_PORT`, `PAPERWALL_HOST`, `PAPERWALL_ACCESS_KEYS`) are documented in the [A2A server guide](a2a-server-guide.md#configuration).
@@ -606,10 +720,12 @@ paperwall fetch https://example.com/article --max-price 0.05
 
 | Network | CAIP-2 ID | Use |
 |---------|-----------|-----|
-| SKALE Base Sepolia (testnet) | `eip155:324705682` | Development and testing (default) |
-| SKALE Base (mainnet) | `eip155:1187947933` | Production |
+| SKALE Testnet | `eip155:324705682` | Development and testing (default for new wallets) |
+| Base Sepolia | `eip155:84532` | Development and testing |
+| SKALE Mainnet | `eip155:1187947933` | Production |
+| Base Mainnet | `eip155:8453` | Production |
 
-Both networks use USDC (6 decimals) with ultra-low gas fees.
+All of them use USDC (6 decimals). The facilitator pays the network fee.
 
 ---
 
@@ -621,6 +737,8 @@ All data is stored in `~/.paperwall/` with restrictive file permissions:
 |------|-------------|--------|---------|
 | `wallet.json` | `0o600` | JSON | Wallet metadata (address, network, encryption mode, key storage). When `keyStorage` is `"file"`, also contains the encrypted private key. When `keyStorage` is `"keychain"`, the key lives in the OS credential store. |
 | `budget.json` | `0o600` | JSON | Budget limits (per-request, daily, total) |
+| `network.json` | `0o600` | JSON | [Preferred network](#network-commands). Missing when there is no preference |
+| `reservations/` | `0o700` | Empty files | Payments in progress, counted towards the budget |
 | `history.jsonl` | `0o600` | JSONL (append-only) | Payment history |
 | `receipts.jsonl` | `0o600` | JSONL (append-only) | A2A server receipts ([AP2](https://ap2-protocol.org/) lifecycle) |
 | `server.json` | `0o600` | JSON | Server config (port, host, network, access keys) |
@@ -657,7 +775,9 @@ Your wallet does not have enough USDC. Check your balance:
 paperwall wallet balance
 ```
 
-Fund your wallet by sending USDC to your wallet address on the SKALE network.
+Fund your wallet by sending USDC to your wallet address on a [supported network](#supported-networks) that the publisher accepts.
+
+If you used `network prefer` with `--no-fallback`, only the preferred family can pay. Check it with `paperwall network status`.
 
 ### "Wallet already exists"
 
@@ -678,7 +798,7 @@ paperwall wallet import --key 0x... --force
 ### Network or facilitator errors
 
 - Check your internet connection
-- Verify the SKALE RPC endpoint is responding: `curl https://base-sepolia-testnet.skalenodes.com/v1/jubilant-horrible-ancha`
+- Run `paperwall wallet balance`: a network that is down shows as `unavailable`. Add `--network eip155:8453` to check only one
 - If the facilitator is down, payments will fail but free content still works
 
 > For A2A server troubleshooting (port conflicts, authentication errors, receipt issues), see the [A2A server guide](a2a-server-guide.md#troubleshooting).

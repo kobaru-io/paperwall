@@ -58,7 +58,7 @@ graph LR
 
 **Service Worker** (background.js): The core of the extension. Manages the encrypted wallet, handles message routing, creates signed payment payloads via the x402 library (`@x402/evm`), communicates with the facilitator service, and tracks payment history.
 
-**Popup UI**: Renders screens based on wallet state -- setup (create wallet), onboarding (spending limits), unlock (enter password), or the main tabbed shell. The tabbed shell has five tabs: Home (dashboard with balance, address, recent history), History (full payment list with domain filter and date buckets), Budget (auto-pay limits, trusted sites, denylist), Stats (spending charts and top sites), and Settings (export/import key, create new wallet, payment history controls, about). A payment prompt (Pay & Auto-approve / Pay once / Reject / Block) takes priority over the tabs when a payment signal is detected. An "Open in Tab" button lets you expand the popup into a full browser tab.
+**Popup UI**: Renders screens based on wallet state -- data consent and setup (create wallet), onboarding (spending limits), unlock (enter password), or the main tabbed shell. The tabbed shell has five tabs: Home (dashboard with balance, address, recent history), History (full payment list with domain filter and date buckets), Budget (auto-pay limits, trusted sites, denylist), Stats (spending charts and top sites), and Settings (export/import key, create new wallet, payment history controls, about). A payment prompt (Pay & Auto-approve / Pay once / Reject / Block) takes priority over the tabs when a payment signal is detected. An "Open in Tab" button lets you expand the popup into a full browser tab.
 
 **Facilitator Service**: External service at `https://gateway.kobaru.io`. Provides EIP-712 domain info (`/supported`), verifies signatures (`/verify`), and submits on-chain transactions (`/settle`). Not part of this repo.
 
@@ -117,6 +117,7 @@ paperwall/
             tab-bar.ts      # Tab bar with Home/History/Stats/Budget/Settings + Open in Tab
             action-button.ts # Action button builder used by the Settings screens
           screens/
+            consent.ts      # Data consent, before the first wallet
             setup.ts        # Wallet creation screen
             onboarding.ts   # First-run spending limits setup
             unlock.ts       # Password entry screen
@@ -124,20 +125,22 @@ paperwall/
             payment.ts      # Payment approval/rejection screen
             history-full.ts # History tab: domain filter, date buckets, expandable rows
             stats.ts        # Stats tab: time range selector, sparkline, top sites, bar chart
-            settings.ts     # Settings tab: wallet address, export/import key, create wallet, payment history section, about
+            settings.ts     # Settings tab: wallet address, export/import key, create wallet, preferred network and payment history sections, about
             settings-history.ts # Payment History section: recording switch, confirmed clear
+            settings-network.ts # Preferred network section: Automatic, SKALE or Base, and the fallback switch
             budget.ts       # Budget tab: auto-pay limits, trusted sites, denylist
         shared/             # Shared between background, content, popup
           constants.ts      # Network configs (SKALE testnet/mainnet, Base Sepolia/mainnet)
           format.ts         # USDC formatting (smallest unit -> human-readable, dollarToRaw/rawToDollar)
           auto-pay-types.ts # Shared types (SiteRule, AutoPayRules)
+          network-preference.ts # Preferred network: validation, read and write
           origin-security.ts # Shared URL/origin validation (HTTPS enforcement, private IP blocking, normalization)
       __tests__/            # Vitest unit tests
       dist/                 # Built extension (load this in Chrome)
 
     agent/                  # CLI tool + A2A server
       src/
-        cli.ts              # Commander-based CLI (fetch, wallet, budget, history, serve, demo)
+        cli.ts              # Commander-based CLI (fetch, wallet, budget, network, history, serve, demo)
         payment-engine.ts   # Full x402 payment flow (402, client mode, server mode)
         wallet.ts           # Wallet creation, key resolution, balance checking
         facilitator.ts      # Facilitator HTTP client
@@ -148,6 +151,10 @@ paperwall/
         crypto.ts           # PBKDF2+AES-256-GCM (Node.js crypto)
         storage.ts          # File-based storage (~/.paperwall/)
         networks.ts         # Network configs
+        network-selector.ts # Order of the networks and choice for each payment
+        network-preference.ts # Preferred network (network.json)
+        payment-networks.ts # Networks payments may use now, and why they are refused
+        balances.ts         # Balances of several networks
         output.ts           # JSON stdout output helpers
         logger.ts           # stderr logging
         server/
@@ -275,15 +282,16 @@ Follow the [extension loading instructions](#loading-the-extension-for-developme
 The extension only runs on `https://` pages and never on `localhost`, so start the demo server on a local HTTPS domain as described in the [demo README](../demo/README.md#4-use-a-local-https-domain-to-test-the-browser-extension). Then visit `https://demo.paperwall.test:8080` in Chrome. You'll see "The Daily Paper" homepage with the paywalled articles:
 
 - **Article 1**: "The Rise of Micropayments" ($0.01 USDC)
-- **Article 2**: "Zero-Gas Transactions" ($0.01 USDC)
+- **Article 2**: "The Thirty-Cent Problem" ($0.01 USDC)
 - **Article 3**: "The Ad-Free Web" ($0.01 USDC)
+- **Article 4**: "Multi-Chain Micropayments" ($0.01 USDC)
 
 **4. Test the payment flow:**
 
-- Click any article to view it
+- Open the extension, agree to the use of your data and create a wallet (first time), or unlock it with your password
+- Click any article to view it, or reload it if it was already open
 - The Paperwall extension detects the payment signal
 - Extension popup appears: "Pay $0.01 USDC to remove ads?"
-- Create wallet (first time) or unlock with password
 - Approve payment → ads are removed and thank-you banner appears
 - Decline payment → ads remain, no charge
 
@@ -357,7 +365,7 @@ paperwall budget status
 **Exit codes:**
 - `0`: Success (content fetched, with or without payment)
 - `1`: Operational error (network error, facilitator error, etc.)
-- `2`: Payment declined (budget exceeded) — **Do not retry**, increase budget first
+- `2`: Payment declined (budget, price or network setting) — **Do not retry**, change the setting first
 - `3`: No wallet configured — Run `wallet create` first
 
 ---
@@ -578,18 +586,19 @@ npm run test:watch --workspace=packages/sdk
 
 ### Testing framework
 
-All packages use **Vitest**. Tests are co-located with source files (agent) or in `__tests__/` directories (SDK, extension). 900+ tests across all packages.
+All packages use **Vitest**. Tests are co-located with source files (agent) or in `__tests__/` directories (SDK, extension). 900+ tests across all packages. Agent and integration tests run with a temporary home folder (`test/temp-home.ts`), so they never touch your `~/.paperwall/`.
 
 ### Test organization
 
 **SDK tests** (`packages/sdk/__tests__/`):
 - `index.test.ts` -- Paperwall.init() and autoInit() behavior
 - `config.test.ts` -- Config parsing and validation
+- `config-publisher-key.test.ts` -- The publisher key in `parseConfig()`: without a wallet, under its old name `siteKey`, and secret keys
 - `messaging.test.ts` -- postMessage handling and timeouts
 - `signal.test.ts` -- Meta tag emission and removal
 - `badge.test.ts` -- Badge DOM insertion and removal
 
-**Extension tests** -- 683 tests across 39 files:
+**Extension tests** -- 1054 tests across 49 files:
 
 Background tests (`packages/extension/__tests__/`):
 - `message-router.test.ts` -- All message types, auth checks, error paths
@@ -602,8 +611,14 @@ Background tests (`packages/extension/__tests__/`):
 - `detector.test.ts` -- Meta tag scanning and observation
 - `history.test.ts` -- Payment history storage (10 tests). Covers adding, paging, status updates and the 1000-record cap
 - `page-state.test.ts` -- Page state and payment records in session storage
-- `repeat-payment.test.ts` -- Never charging a page twice: repeated announcements, unclear answers, storage failures, changed prices and shared budgets
-- `content-page-lifecycle.test.ts` -- Page ID, leaving and restoring a page, and dropping results that belong to another page
+- `network-preference.test.ts` -- The stored preferred network: validation, writing, going back to automatic, and the messages for the reader
+- `preferred-network.test.ts` -- Paying with a preferred network: its messages, fallback on and off, a preference changed while the prompt is open, auto-pay, and an invalid stored value
+- `preferred-network-approval.test.ts` -- What an approval still allows when the preference changes, before or during the payment, or cannot be read
+- `second-network-approval.test.ts` -- An approval covers only the real network shown: refusals and skipped networks, the prompt that follows, offering a refused network again, prompts still open, unknown outcomes, storage failures, auto-pay, and the texts
+- `repeat-payment.test.ts` -- Never charging a page twice: repeated announcements, unclear answers, storage failures, changed prices, shared budgets, and paying on the network the popup showed
+- `publisher-key-wallets.test.ts` -- Pages with only a publisher key: the wallet read from `/supported` for each payment, networks without a wallet, a wallet changed between two payments, unknown networks, and the network shown in the popup
+- `publisher-key-refusals.test.ts` -- The neutral message for each facilitator refusal, and the cases that keep their own text (insufficient balance, unknown outcome). Both files, the two `preferred-network` ones and `second-network-approval.test.ts` share `helpers/publisher-key-setup.ts`
+- `content-page-lifecycle.test.ts` -- Page ID, the publisher key, leaving and restoring a page, and dropping results that belong to another page
 - `history-writes.test.ts` -- Payment history write queue (18 tests). Covers concurrent writes, `clearHistory` racing pending writes, status updates on cleared records, and the history recording setting
 - `x402-compliance.test.ts` -- x402 protocol compliance
 
@@ -619,11 +634,13 @@ Popup tests (`packages/extension/src/popup/__tests__/`):
 - `history-cache.test.ts` -- Singleton history cache with pending-promise deduplication (6 tests). Covers first call sends GET_HISTORY, cached second call, failure returns empty array, re-fetch after clearHistoryCache(), concurrent callers share single in-flight request, sendMessage throws returns empty array
 - `settings.test.ts` -- DOM tests for the settings screen (9 tests). Covers address truncation, button rendering, export three-step flow (warning, password input, key reveal), import destructive gate (disabled button, checkbox enable, password mismatch error), about section version
 - `settings-history.test.ts` -- DOM tests for the Payment History section of Settings (13 tests). Covers section order and scope copy, switch state from `GET_HISTORY_SETTINGS` (loading, on, off, hidden on load failure), toggle success, failure and retry, clear confirmation, cancel, clear success with cache refresh, and clear failure
-- `settings-history-edge-cases.test.ts` -- Edge cases for the same section (15 tests). Covers controls disabled while a request is in flight, unreachable service worker, responses without usable fields, and keyboard focus after each request. Both files share `helpers/settings-history-harness.ts`
+- `settings-history-edge-cases.test.ts` -- Edge cases for the same section (15 tests). Covers controls disabled while a request is in flight, unreachable service worker, responses without usable fields, and keyboard focus after each request. Both files and `settings-network.test.ts` share `helpers/settings-history-harness.ts`
+- `settings-network.test.ts` -- DOM tests for the Preferred network section of Settings
 - `tab-content.test.ts` -- Tab renderer tests (9 tests). Covers clearing the content area, passing records to the History and Stats tabs, emptying them after Settings clears the history, redrawing an open History, Stats or Home tab (but not Settings or Budget) when the clear finishes, and the Home tab's "View all" link
 - `stats-aggregations.test.ts` -- Pure function tests for stats helpers (11 tests). Covers filterByDays, sumAmountFormatted, topSites, groupByMonth, groupByDay (bucket count, accumulation, window exclusion)
 - `history-full.test.ts` -- Full history screen rendering
 - `tab-bar.test.ts` -- Tab bar component behavior
+- `index.test.ts` -- Popup start without a wallet: the data consent comes first, and the password fields only after "I agree"
 
 ### Extension testing patterns
 
@@ -671,17 +688,25 @@ This pattern is necessary for any module that holds singleton state. Without `vi
 **Agent tests** (`packages/agent/src/*.test.ts`):
 - `cli.test.ts` -- CLI command parsing and output
 - `payment-engine.test.ts` -- Full payment flow (402, client, server modes)
+- `payment-engine-publisher-key-wallets.test.ts` -- Pages with only a publisher key: the wallet read from `/supported` for each payment, networks without a wallet, pages where only some offers have one, `--network`, and a wallet changed between two payments
+- `payment-engine-publisher-key-refusals.test.ts` -- The neutral message for each facilitator refusal, the cases that keep their own text (other errors, unknown outcome), and secret keys. Both files share `__tests__/helpers/publisher-key-backend.ts`
 - `wallet.test.ts` -- Wallet creation, key resolution
 - `budget.test.ts` -- Budget checking and enforcement
 - `facilitator.test.ts` -- Facilitator client
 - `signer.test.ts` -- EIP-712 signing
 - `meta-tag.test.ts` -- HTML meta tag parsing
+- `meta-tag-publisher-key.test.ts` -- The publisher key and its old name `siteKey` in the meta tag, the script tag and the init call
 - `publisher-client.test.ts` -- Server-mode submission
 - `crypto.test.ts` -- Encryption/decryption
 - `storage.test.ts` -- File storage
-- `balance.test.ts` -- Balance queries
+- `balance.test.ts` -- Balance query of one network
+- `balances.test.ts` -- Balances of several networks, with some or all of them failing
+- `payment-networks.test.ts` -- Networks payments may use, and when payments are refused
 - `history.test.ts` -- JSONL history
 - `networks.test.ts` -- Network config
+- `network-preference.test.ts` -- Reading, writing and validating `network.json`
+- `preferred-network.test.ts` -- Payments with a preferred network: order, fallback on and off, invalid file
+- `network-commands.test.ts` -- `network prefer`, `status` and `reset`: output, exit codes, required network
 
 **A2A Server tests** (`packages/agent/src/server/__tests__/`):
 - `server.test.ts` -- Express server setup and route wiring
@@ -723,6 +748,7 @@ Log entries are prefixed with `[paperwall <ISO timestamp>]` and include:
 - **Background settlement started** — request ID
 - **Settlement confirmed** — request ID and transaction hash
 - **Settlement/Payment failed** — request ID and error message
+- **Payment refused** — why the payment was refused; the reader and the page only get a neutral message, except that an insufficient balance is still explained to the reader
 
 The regular browser console (F12 on a page) shows SDK-level messages from the content script, but all wallet and payment logic runs in the service worker.
 
@@ -739,7 +765,7 @@ Paperwall supports four networks. Publishers can accept payment on any or all of
 | SKALE Mainnet | `eip155:1187947933` | Mainnet |
 | Base Mainnet | `eip155:8453` | Mainnet |
 
-**Priority order (extension and agent auto-select):** SKALE Testnet → Base Sepolia → SKALE Mainnet → Base Mainnet. The payer's available balance on each network determines which is selected; priority breaks ties.
+**Priority order (extension and agent auto-select):** SKALE Testnet → Base Sepolia → SKALE Mainnet → Base Mainnet. The payer's available balance on each network determines which is selected; priority breaks ties. In the agent, `paperwall network prefer` [changes this order](agent-cli-guide.md#how-the-network-is-chosen).
 
 **SDK: `data-accepts` attribute (multi-network)**
 
@@ -772,16 +798,13 @@ Paperwall.init({
 
 `network` and `accepts` are mutually exclusive. `data-network` / `network` (single-network) is still supported for backwards compatibility.
 
-**Extension:** Checks balances on all configured networks and selects the best one automatically. The popup balance display shows balances across all networks. Payments made on a testnet network show a **TEST** badge in the payment history.
+**Extension:** Checks balances on all configured networks and selects the best one automatically. The reader can put SKALE or Base first in Settings (see [Preferred network messages](#preferred-network-messages)). The popup balance display shows balances across all networks. Payments made on a testnet network show a **TEST** badge in the payment history.
 
-**Agent CLI:** `paperwall wallet balance` lists balances on all four networks. `paperwall fetch <url>` auto-selects a network from the publisher's signal. Use `--network eip155:8453` to force a specific network.
+**Agent CLI:** `paperwall wallet balance` lists balances on all four networks. `paperwall fetch <url>` auto-selects a network from the publisher's signal. Use `--network eip155:8453` to pay only on that network, or `paperwall network prefer base` to try Base first.
 
-### Why SKALE network?
+### Why these networks?
 
-SKALE has ultra-low fees at the network level, making transactions nearly free for the end user. This is critical for micropayments: a $0.01 payment is worthless if it costs $0.05 in gas. SKALE makes sub-cent transactions economically viable.
-
-- Testnet chain ID: `324705682` (CAIP-2: `eip155:324705682`)
-- Mainnet chain ID: `1187947933` (CAIP-2: `eip155:1187947933`)
+A $0.01 payment is worthless if it costs $0.05 in gas, so Paperwall needs networks where a transaction costs a fraction of a cent. SKALE and Base meet that, are EVM-compatible, and have USDC with EIP-3009. The protocol isn't tied to them.
 
 ### Why EIP-712 and transferWithAuthorization?
 
@@ -919,6 +942,56 @@ The Settings tab uses three message types to control local payment history. All 
 // Response (storage write failed)
 { success: false, error: string }
 ```
+
+### Preferred network messages
+
+The Settings tab uses two message types for the preferred network. Both are restricted to extension-origin senders. The preference is stored in `chrome.storage.local` under `networkPreference`:
+
+```typescript
+interface NetworkPreference {
+  order: ('skale' | 'base')[]; // Chosen families, best first
+  fallback: boolean;           // Whether families outside `order` may be used
+}
+```
+
+**`GET_NETWORK_PREFERENCE`** -- Returns the stored preference, or `null` when the choice is automatic.
+
+```typescript
+// Request
+{ type: 'GET_NETWORK_PREFERENCE' }
+
+// Response (success)
+{ success: true, preference: NetworkPreference | null }
+
+// Response (the stored value is invalid; payments are blocked until a new choice)
+{ success: true, preference: null, invalid: true }
+
+// Response (storage read failed)
+{ success: false, error: string }
+```
+
+**`SET_NETWORK_PREFERENCE`** -- Replaces the stored preference. `null` removes it and goes back to automatic.
+
+```typescript
+// Request
+{ type: 'SET_NETWORK_PREFERENCE', preference: NetworkPreference | null }
+
+// Response (success)
+{ success: true, preference: NetworkPreference | null }
+
+// Response (invalid preference, or storage write failed)
+{ success: false, error: string }
+```
+
+The payment prompt uses the preference too:
+
+- **`GET_PAGE_STATE`** returns `networkPreference` (`NetworkPreference | null`). It adds `networkProblem` (`'not_accepted' | 'invalid_preference'`) when the preference leaves nothing to pay with.
+- **`SIGN_AND_PAY`** takes the same `networkPreference` back. A value that differs from the stored one is refused with "This page changed. Open Paperwall again to see what you are paying for." A missing value means automatic. The answer is the same when a preference saved during the payment rules the network out.
+
+An approval for a real network covers only that one (see [Architecture](architecture.md#browser-extension)):
+
+- **`SIGN_AND_PAY`** returns `approvalNeeded: true`, with `success: false`, when the approved real network can't be paid and another one can. Send `GET_PAGE_STATE` with `failedNetwork`, the network just approved, and show the prompt for the network it returns. If it is the same one, show the `error` instead.
+- **`GET_PAGE_STATE`** returns `refusedNetworks` (`string[]`), the real networks that refused a signed payment for this page. `network` is one of them only when no other real network can be paid. `realPaymentSigned` (`boolean`) stays true after the list is cleared: the prompt must then warn that an earlier payment may still go through.
 
 ### Popup tab shell architecture
 
@@ -1062,4 +1135,5 @@ Look for issues labeled `good-first-issue` on GitHub. These are typically:
 - [Publisher guide](publisher-guide.md) -- How publishers integrate the SDK
 - [User guide](user-guide.md) -- End-user extension installation and usage
 - [Releasing the extension](releasing-extension.md) -- Build, store submission and one-time setup
+- [Releasing the npm packages](releasing-npm.md) -- SDK and agent, published from a tag
 - [CONTRIBUTING.md](../CONTRIBUTING.md) -- Contribution guidelines

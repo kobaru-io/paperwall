@@ -147,12 +147,6 @@
             all friction points that cause the vast majority of potential paying readers to bounce.
           </p>
 
-          <blockquote>
-            "The perfect payment is one the user barely notices. Not because it's hidden, but
-            because the decision cost is so low that it feels effortless."
-            &mdash; Clara Weinstein, UX Research Director, Polygon Labs
-          </blockquote>
-
           <p>
             Micropayments invert the model. Instead of asking for a recurring commitment, they ask
             for a single, tiny decision: "This article costs one cent. Pay?" The cognitive load of
@@ -181,9 +175,8 @@
           </p>
 
           <p>
-            <strong>Ultra-low-fee chains:</strong> Networks like SKALE have ultra-low transaction fees at
-            the infrastructure level, making penny-level transfers economically viable for the
-            first time.
+            <strong>Ultra-low-fee chains:</strong> On some networks a transaction costs a fraction of a
+            cent, making penny-level transfers economically viable for the first time.
           </p>
 
           <p>
@@ -259,7 +252,7 @@
         &copy; 2026 The Daily Paper. This is a demo site for
         <strong>Paperwall</strong> &mdash; micropayment-powered ad-free browsing.
       </p>
-      <a href="https://github.com/nicholasgriffintn/paperwall"
+      <a href="https://github.com/kobaru-io/paperwall"
          class="site-footer__badge"
          target="_blank"
          rel="noopener noreferrer">
@@ -268,16 +261,14 @@
     </div>
   </footer>
 
-  <!-- Paperwall SDK -->
+  <!-- Paperwall SDK (testnet-only: SKALE Testnet + Base Sepolia) -->
   <script src="../js/paperwall-sdk.js"
     data-facilitator-url="https://gateway.kobaru.io"
     data-pay-to="0x742d35Cc6634C0532925a3b844Bc9e7595f0bEb7"
     data-price="10000"
     data-accepts='[
       {"network":"eip155:324705682"},
-      {"network":"eip155:84532"},
-      {"network":"eip155:1187947933"},
-      {"network":"eip155:8453"}
+      {"network":"eip155:84532"}
     ]'
   ></script>
 

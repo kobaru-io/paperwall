@@ -11,9 +11,9 @@
  * See .env.test.example for required variables.
  */
 
-import { spawn, ChildProcess } from 'child_process';
+import { spawn } from 'child_process';
 import { readFileSync } from 'fs';
-import { writeFile, mkdir, rm } from 'fs/promises';
+import { mkdir, rm } from 'fs/promises';
 import { join } from 'path';
 import { tmpdir } from 'os';
 import { randomBytes } from 'crypto';
@@ -137,8 +137,8 @@ async function findAvailablePort(startPort: number): Promise<number> {
 /**
  * Starts a simple HTTP server for the demo site
  */
-export async function startDemoServer(port?: number): Promise<{ url: string; stop: () => Promise<void> }> {
-  const actualPort = port ? await findAvailablePort(port) : await findAvailablePort(8080);
+export async function startDemoServer(): Promise<{ url: string; stop: () => Promise<void> }> {
+  const actualPort = await findAvailablePort(8080);
   return new Promise((resolve, reject) => {
     const rootDir = join(process.cwd(), '../..');
     const server = spawn('node', ['server.js', actualPort.toString()], {
@@ -155,7 +155,8 @@ export async function startDemoServer(port?: number): Promise<{ url: string; sto
         started = true;
         clearTimeout(timeoutHandle);
         resolve({
-          url: `http://localhost:${actualPort}`,
+          // Not `localhost`: it can lead to another server listening on ::1
+          url: `http://127.0.0.1:${actualPort}`,
           stop: async () => {
             return new Promise<void>((res) => {
               server.kill('SIGTERM');
@@ -191,26 +192,24 @@ export async function startDemoServer(port?: number): Promise<{ url: string; sto
 }
 
 /**
- * Starts the agent A2A server
+ * Starts the agent A2A server on a free port chosen by the system
  */
 export async function startAgentServer(
   walletDir: string,
-  port?: number,
   options?: { privateKey?: string; accessKey?: string; network?: string },
 ): Promise<{ url: string; stop: () => Promise<void> }> {
-  const actualPort = port ? await findAvailablePort(port) : await findAvailablePort(4000);
   return new Promise((resolve, reject) => {
     const rootDir = join(process.cwd(), '../..');
     const env: Record<string, string | undefined> = {
       ...process.env,
-      PAPERWALL_DATA_DIR: walletDir,
-      PAPERWALL_PORT: actualPort.toString(),
+      HOME: walletDir,
+      USERPROFILE: walletDir,
       PAPERWALL_ACCESS_KEYS: options?.accessKey ?? 'test-key-123',
     };
     if (options?.privateKey) env['PAPERWALL_PRIVATE_KEY'] = options.privateKey;
     if (options?.network) env['PAPERWALL_NETWORK'] = options.network;
 
-    const server = spawn('node', ['dist/cli.js', 'serve', '--port', actualPort.toString()], {
+    const server = spawn('node', ['dist/cli.js', 'serve', '--host', '127.0.0.1', '--port', '0'], {
       cwd: join(rootDir, 'packages/agent'),
       env,
       stdio: 'pipe',
@@ -220,13 +219,15 @@ export async function startAgentServer(
     let started = false;
     let timeoutHandle: NodeJS.Timeout;
 
+    let output = '';
     const checkStarted = (data: Buffer) => {
-      const output = data.toString();
-      if (!started && (output.includes('listening') || output.includes('started') || output.includes('A2A Server started'))) {
+      output += data.toString();
+      const url = /URL: (\S+)\n/.exec(output)?.[1];
+      if (!started && url) {
         started = true;
         clearTimeout(timeoutHandle);
         resolve({
-          url: `http://localhost:${actualPort}`,
+          url,
           stop: async () => {
             return new Promise<void>((res) => {
               server.kill('SIGTERM');
@@ -281,10 +282,14 @@ export async function setupTestEnvironment(): Promise<TestEnvironment> {
   const demo = await startDemoServer();
 
   // Start agent A2A server (with private key so it can sign payments, uses dynamic port allocation)
-  const agent = await startAgentServer(testWalletDir, undefined, {
+  const agent = await startAgentServer(testWalletDir, {
     privateKey: privateKey || undefined,
     accessKey,
     network,
+  }).catch(async (error: unknown) => {
+    await demo.stop();
+    await rm(testWalletDir, { recursive: true, force: true });
+    throw error;
   });
 
   return {

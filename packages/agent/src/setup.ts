@@ -204,7 +204,7 @@ async function setupWallet(force?: boolean): Promise<void> {
       console.log(`  ✓ Wallet created: ${result.address}`);
       console.log(`    Storage: ${keyStorage}`);
       console.log('');
-      console.log('  Fund it with USDC on SKALE network:');
+      console.log('  Fund it with USDC on a supported network:');
       console.log('    paperwall wallet address   # get your address');
       console.log('    paperwall wallet balance   # check balance');
       break;

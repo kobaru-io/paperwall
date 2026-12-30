@@ -5,6 +5,11 @@ import * as os from 'node:os';
 import { buildProgram } from './cli.js';
 import { bigintReplacer, outputJson } from './output.js';
 import { appendPayment } from './history.js';
+import { getAllNetworks } from './networks.js';
+import { setNetworkPreference } from './network-preference.js';
+
+/** Well-known Hardhat test key. */
+const TEST_PRIVATE_KEY = '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80';
 
 describe('CLI', () => {
   let originalHome: string | undefined;
@@ -274,6 +279,87 @@ describe('CLI', () => {
       expect(baseSepoliaLine).toContain('[TEST]');
       expect(skaleMainLine).not.toContain('[TEST]');
       expect(baseMainLine).not.toContain('[TEST]');
+    });
+  });
+
+  describe('wallet balance with networks that do not answer', () => {
+    /** Answer the lookups in the order of the registry: atomic units, or the text of an RPC error. */
+    async function runBalance(answers: ReadonlyArray<number | string>, ...args: string[]) {
+      vi.stubEnv('PAPERWALL_PRIVATE_KEY', TEST_PRIVATE_KEY);
+      const networks = [...getAllNetworks().values()];
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+        const answer = answers[networks.findIndex(({ rpcUrl }) => rpcUrl === String(input))];
+        if (typeof answer !== 'number') return Response.json({ jsonrpc: '2.0', id: 1, error: { message: answer } });
+        return Response.json({ jsonrpc: '2.0', id: 1, result: `0x${answer.toString(16)}` });
+      });
+      const { logs, exitCodes } = captureExit();
+      await buildProgram().parseAsync(['node', 'test', 'wallet', 'balance', ...args]);
+      return { logs, exitCodes };
+    }
+
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    it('shows them as unavailable and says that the total is incomplete', async () => {
+      const { logs, exitCodes } = await runBalance([1_500_000, 'down', 250_000, 'down']);
+      expect(logs.find((line) => line.includes('Base Sepolia'))).toMatch(/Base Sepolia +unavailable +\[TEST\]$/);
+      expect(logs.find((line) => line.includes('Base Mainnet'))).toMatch(/Base Mainnet +unavailable$/);
+      expect(logs.find((line) => line.includes('Total'))).toMatch(/Total +\$1\.75 +\(incomplete: 2 networks unavailable\)$/);
+      expect(exitCodes).toEqual([]);
+    });
+
+    it('counts a single network that did not answer', async () => {
+      const { logs } = await runBalance([1_500_000, 0, 250_000, 'down']);
+      expect(logs.find((line) => line.includes('Total'))).toMatch(/\(incomplete: 1 network unavailable\)$/);
+    });
+
+    it('does not call a total incomplete when every network answered', async () => {
+      const { logs } = await runBalance([1_500_000, 0, 250_000, 0]);
+      expect(logs.find((line) => line.includes('Total'))).toMatch(/Total +\$1\.75$/);
+    });
+
+    it('has an error instead of a balance in JSON', async () => {
+      const { logs, exitCodes } = await runBalance([1_500_000, 0, 0, 'down'], '--json');
+      const { ok, networks } = JSON.parse(logs.join('\n')) as { ok: boolean; networks: unknown[] };
+      expect(ok).toBe(true);
+      expect(networks).toHaveLength(4);
+      expect(networks[0]).toEqual({
+        networkId: 'eip155:324705682', name: 'SKALE Testnet', balanceFormatted: '1.50', balance: '1500000', testnet: true,
+      });
+      expect(networks[3]).toEqual({
+        networkId: 'eip155:8453', name: 'Base Mainnet', testnet: false, error: 'unavailable',
+      });
+      expect(exitCodes).toEqual([]);
+    });
+
+    it('lists every network, even the ones that payments may not use', async () => {
+      setNetworkPreference(['base'], false);
+      const { logs } = await runBalance([0, 0, 0, 0], '--json');
+      const { networks } = JSON.parse(logs.join('\n')) as { networks: Array<{ networkId: string }> };
+      expect(networks.map(({ networkId }) => networkId)).toEqual([...getAllNetworks().keys()]);
+    });
+
+    it.each([
+      [[], 'No network answered'],
+      [['--json'], 'No network answered'],
+      [['--network', 'eip155:8453'], 'RPC error: No wallet'],
+    ])('does not blame the wallet for the answer of an RPC, with the options %j', async (args, message) => {
+      const { logs, exitCodes } = await runBalance(Array(4).fill('No wallet'), ...args);
+      expect(JSON.parse(logs.join('\n'))).toEqual({ ok: false, error: 'balance_error', message });
+      expect(exitCodes).toEqual([1]);
+    });
+
+    it('asks no network without a wallet', async () => {
+      vi.stubEnv('PAPERWALL_PRIVATE_KEY', undefined);
+      const fetchSpy = vi.spyOn(globalThis, 'fetch');
+      const { logs, exitCodes } = captureExit();
+      await buildProgram().parseAsync(['node', 'test', 'wallet', 'balance']);
+      expect(JSON.parse(logs.join('\n'))).toEqual({
+        ok: false, error: 'no_wallet', message: 'No wallet configured. Run: paperwall wallet create',
+      });
+      expect(exitCodes).toEqual([3]);
+      expect(fetchSpy).not.toHaveBeenCalled();
     });
   });
 
@@ -698,6 +784,30 @@ describe('CLI', () => {
       expect(first?.network).toBe('eip155:324705682');
       expect(first?.txHash).toBe('0xaaa');
       expect(first?.mode).toBe('client');
+    });
+
+    it('should show the status and the error of an entry', async () => {
+      const logs: string[] = [];
+      vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => {
+        logs.push(String(args[0]));
+      });
+      const entry = {
+        ts: '2026-02-11T10:00:00.000Z',
+        url: 'https://example.com/article1',
+        amount: '10000',
+        asset: 'USDC',
+        network: 'eip155:324705682',
+        mode: 'client',
+      } as const;
+      appendPayment({ ...entry, txHash: '', status: 'failed', error: 'fetch failed' });
+      appendPayment({ ...entry, txHash: '0xaaa' });
+
+      await buildProgram().parseAsync(['node', 'test', 'history']);
+
+      const { payments } = JSON.parse(logs[0] as string) as { payments: Array<Record<string, unknown>> };
+      expect(payments[0]).toMatchObject({ status: 'failed', error: 'fetch failed' });
+      expect(payments[1]).not.toHaveProperty('status');
+      expect(payments[1]).not.toHaveProperty('error');
     });
 
     it('should respect --last flag', async () => {

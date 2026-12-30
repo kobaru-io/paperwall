@@ -153,8 +153,9 @@ describe('payment-flow', () => {
   });
 
   describe('PAGE_HAS_PAPERWALL', () => {
-    it('stores ActivePageState and sets badge to "$"', async () => {
-      const response = await sendMessage({
+    it('stores ActivePageState and sets badge to "$", only for a reader with a wallet', async () => {
+      await setupUnlockedWallet();
+      const announcement = {
         type: 'PAGE_HAS_PAPERWALL',
         origin: 'https://example.com',
         url: 'https://example.com/article',
@@ -174,12 +175,21 @@ describe('payment-flow', () => {
             payTo: '0x70997970C51812dc3A010C7d01b50e0d17dc79C8',
           }],
         },
-      });
+      };
+      const response = await sendMessage(announcement);
 
       expect(response.success).toBe(true);
       expect(setBadgeTextMock).toHaveBeenCalledWith(
         expect.objectContaining({ text: '$' }),
       );
+
+      // A reader without a wallet has not agreed to the use of their data yet
+      localStorageMock._reset();
+      sessionStorageMock._reset();
+      setBadgeTextMock.mockClear();
+      expect(await sendMessage(announcement)).toMatchObject({ success: false });
+      expect(sessionStorageMock._getStore()).toEqual({});
+      expect(setBadgeTextMock).not.toHaveBeenCalled();
     });
   });
 
@@ -222,6 +232,7 @@ describe('payment-flow', () => {
     };
 
     it('proceeds when origin matches sender.tab.url', async () => {
+      await setupUnlockedWallet();
       const response = await sendMessageWithSender(validMessage, {
         tab: { id: 1, url: 'https://example.com/article' } as chrome.tabs.Tab,
         url: 'https://example.com/article',
@@ -257,6 +268,7 @@ describe('payment-flow', () => {
 
   describe('EIP-55 address validation (S7)', () => {
     it('accepts valid EIP-55 checksummed payTo address', async () => {
+      await setupUnlockedWallet();
       const response = await sendMessage({
         type: 'PAGE_HAS_PAPERWALL',
         origin: 'https://example.com',
@@ -336,6 +348,7 @@ describe('payment-flow', () => {
 
   describe('GET_PAGE_STATE', () => {
     it('returns page info with canAfford computed', async () => {
+      await setupUnlockedWallet();
       // Set up page state first
       await sendMessage({
         type: 'PAGE_HAS_PAPERWALL',
@@ -358,9 +371,6 @@ describe('payment-flow', () => {
           }],
         },
       });
-
-      // Set up wallet with balance
-      await setupUnlockedWallet();
 
       vi.mocked(fetchBalance).mockResolvedValueOnce({
         raw: '50000',
@@ -584,8 +594,7 @@ describe('payment-flow', () => {
       });
 
       expect(response.success).toBe(false);
-      expect(response.error).toContain('eip155:324705682');
-      expect(response.error).toContain('not supported by facilitator');
+      expect(response.error).toBe('The payment could not be completed. You were not charged.');
       expect(vi.mocked(createSignedPayload)).not.toHaveBeenCalled();
       expect(vi.mocked(settle)).not.toHaveBeenCalled();
     });
@@ -713,7 +722,7 @@ describe('payment-flow', () => {
       });
 
       expect(response.success).toBe(false);
-      expect(response.error).toContain('Settlement failed');
+      expect(response.error).toBe('The payment could not be completed. You were not charged.');
 
       // In the non-optimistic failure path, addPayment is only called after a
       // successful settle. Since settle threw, addPayment must NOT have been called.
@@ -929,13 +938,14 @@ describe('payment-flow', () => {
       const response = await sendMessage({ type: 'SIGN_AND_PAY', tabId: 1 });
 
       expect(response.success).toBe(false);
-      expect(response.error).toContain('verification failed');
+      expect(response.error).toBe('The payment could not be completed. You were not charged.');
       expect(vi.mocked(settle)).not.toHaveBeenCalled();
     });
   });
 
   describe('canAfford in GET_PAGE_STATE', () => {
     it('returns canAfford: true when balance is sufficient', async () => {
+      await setupUnlockedWallet();
       await sendMessage({
         type: 'PAGE_HAS_PAPERWALL',
         origin: 'https://example.com',
@@ -958,7 +968,6 @@ describe('payment-flow', () => {
         },
       });
 
-      await setupUnlockedWallet();
       vi.mocked(fetchBalance).mockResolvedValueOnce({
         raw: '50000',
         formatted: '0.05',
@@ -972,6 +981,7 @@ describe('payment-flow', () => {
     });
 
     it('returns canAfford: false when balance is insufficient', async () => {
+      await setupUnlockedWallet();
       await sendMessage({
         type: 'PAGE_HAS_PAPERWALL',
         origin: 'https://example.com',
@@ -994,7 +1004,6 @@ describe('payment-flow', () => {
         },
       });
 
-      await setupUnlockedWallet();
       vi.mocked(fetchBalance).mockResolvedValueOnce({
         raw: '5000',
         formatted: '0.005',
@@ -1274,7 +1283,7 @@ describe('payment-flow', () => {
 
       expect(sendMessageToTabMock).toHaveBeenCalledWith(1, expect.objectContaining({
         type: 'PAYMENT_SETTLE_FAILED',
-        error: expect.stringContaining('RPC timeout'),
+        error: 'The payment could not be completed. You were not charged.',
       }));
     });
 
@@ -1354,7 +1363,7 @@ describe('payment-flow', () => {
       );
     });
 
-    it('service worker calls selectNetwork and stores selected network in page state', async () => {
+    it('shows the network that has enough balance', async () => {
       await setupUnlockedWallet();
 
       // SKALE testnet has insufficient balance, Base Sepolia has sufficient
@@ -1502,6 +1511,53 @@ describe('payment-flow', () => {
       expect(response.transaction).toBe('0xretry_txhash');
       // settle should have been called twice (first failed, second succeeded)
       expect(vi.mocked(settle)).toHaveBeenCalledTimes(2);
+    });
+
+    it('pays on the approved network, then on the next one when it is refused', async () => {
+      const SKALE = 'eip155:324705682';
+      const BASE = 'eip155:84532';
+      const fund = (...funded: string[]) => vi.mocked(fetchBalances).mockResolvedValue(
+        new Map(funded.map((network) => [network, {
+          raw: '500000', formatted: '0.50', network, asset: 'USDC', fetchedAt: Date.now(),
+        }])),
+      );
+      await setupUnlockedWallet();
+      fund(BASE);
+      await sendMessage({
+        type: 'PAGE_HAS_PAPERWALL',
+        origin: 'https://example.com',
+        url: 'https://example.com/article',
+        facilitatorUrl: 'https://gateway.kobaru.io',
+        price: '10000',
+        network: SKALE,
+        mode: 'client',
+        optimistic: 'false',
+        signal: {
+          x402Version: 2,
+          resource: { url: 'https://example.com/article' },
+          accepts: [
+            { scheme: 'exact', network: SKALE, amount: '10000', asset: '0x2e08028E3C4c2356572E096d8EF835cD5C6030bD', payTo: '0x70997970C51812dc3A010C7d01b50e0d17dc79C8' },
+            { scheme: 'exact', network: BASE, amount: '10000', asset: '0x036CbD53842c5426634e7929541eC2318f3dCF7e', payTo: '0x70997970C51812dc3A010C7d01b50e0d17dc79C8' },
+          ],
+        },
+      });
+      expect((await sendMessage({ type: 'GET_PAGE_STATE', tabId: 1 })).network).toBe(BASE);
+
+      // SKALE gets a balance while the prompt is open
+      fund(SKALE, BASE);
+      vi.mocked(getSupported).mockResolvedValue({
+        kinds: [SKALE, BASE].map((network) => ({ x402Version: 2, scheme: 'exact', network, extra: {} })),
+        extensions: [], signers: {},
+      });
+      vi.mocked(verify).mockResolvedValue({ isValid: true });
+      vi.mocked(settle)
+        .mockRejectedValueOnce(new Error('refused'))
+        .mockResolvedValueOnce({ success: true, transaction: '0xsecond', network: SKALE });
+
+      const response = await sendMessage({ type: 'SIGN_AND_PAY', tabId: 1, network: BASE });
+
+      expect(vi.mocked(settle).mock.calls.map((call) => call[3].network)).toEqual([BASE, SKALE]);
+      expect(response).toMatchObject({ success: true, transaction: '0xsecond', network: SKALE });
     });
   });
 

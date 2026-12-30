@@ -174,6 +174,12 @@ describe('wallet', () => {
       await expect(getAddress()).rejects.toThrow('No wallet configured');
     });
 
+    it.each(['{}', '{"address":null}', '[]'])('should say what is wrong with the wallet file %s', async (content) => {
+      await createWallet();
+      fs.writeFileSync(path.join(process.env['HOME'] ?? '', '.paperwall', 'wallet.json'), content);
+      await expect(getAddress()).rejects.toThrow(/^Invalid wallet file .*wallet\.json.*address/);
+    });
+
     it('should derive the address from PAPERWALL_PRIVATE_KEY without a wallet file', async () => {
       // Well-known Hardhat test key #0
       process.env['PAPERWALL_PRIVATE_KEY'] =

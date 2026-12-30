@@ -21,7 +21,7 @@ This document gives you a complete understanding of how Paperwall works -- from 
 
 ## Overview
 
-Paperwall is a micropayment system that lets readers pay publishers as little as $0.01 USDC to access content. It uses the SKALE network for ultra-low-fee blockchain transactions and EIP-3009 (`TransferWithAuthorization`) so readers never pay gas directly.
+Paperwall is a micropayment system that lets readers pay publishers as little as $0.01 USDC to access content. It uses low-fee blockchain networks and EIP-3009 (`TransferWithAuthorization`) so readers never pay gas directly.
 
 The system has five components:
 
@@ -51,7 +51,7 @@ graph TB
     SDK -->|window.postMessage| CS
 
     Facilitator["Facilitator Service<br/>GET /supported<br/>POST /settle"]
-    Blockchain["SKALE Network<br/>Blockchain<br/>USDC transfers"]
+    Blockchain["Blockchain<br/>(SKALE, Base)<br/>USDC transfers"]
 
     SW <--> Facilitator
     Facilitator --> Blockchain
@@ -116,8 +116,8 @@ The SDK is a zero-dependency library that publishers add to their pages with a s
 
 When the IIFE bundle loads via a `<script>` tag, the entry point (`iife.ts`, which re-exports `index.ts` and exposes `Paperwall.init()` on the global) checks for `document.currentScript` and calls `autoInit()`. This reads `data-*` attributes from the script element and kicks off the full initialization:
 
-1. **Parse config** -- `parseScriptTag()` reads `data-pay-to`, `data-price`, `data-network` or `data-accepts`, `data-facilitator-url`, `data-mode`, `data-asset`, `data-payment-url`, `data-site-key`, and `data-optimistic` from the script element. `parseConfig()` validates all fields: URL format, Ethereum address format (0x + 40 hex chars), CAIP-2 network format, and positive integer amounts.
-2. **Emit signal** -- `emitSignal()` creates a `<meta name="x402-payment-required">` tag in `<head>` with a base64-encoded JSON payload. The meta tag also carries `data-facilitator-url`, `data-mode`, `data-site-key`, `data-optimistic` and `data-request-id` attributes.
+1. **Parse config** -- `parseScriptTag()` reads `data-pay-to`, `data-price`, `data-network` or `data-accepts`, `data-facilitator-url`, `data-mode`, `data-asset`, `data-payment-url`, `data-publisher-key`, and `data-optimistic` from the script element. `parseConfig()` validates all fields: URL format, Ethereum address format (0x + 40 hex chars), CAIP-2 network format, and positive integer amounts. In client mode, a publisher key makes the wallet address optional. A Kobaru secret API key in `data-publisher-key` is refused and no signal is emitted.
+2. **Emit signal** -- `emitSignal()` creates a `<meta name="x402-payment-required">` tag in `<head>` with a base64-encoded JSON payload. The meta tag also carries `data-facilitator-url`, `data-mode`, `data-publisher-key`, `data-optimistic` and `data-request-id` attributes.
 3. **Start messaging** -- `initMessaging()` posts a `PAPERWALL_PAYMENT_REQUIRED` message via `window.postMessage` and registers a listener for `PAPERWALL_PAYMENT_RESULT` responses.
 4. **Show badge** -- `showBadge()` inserts a fixed-position visual indicator in the bottom-right corner of the page.
 
@@ -148,9 +148,11 @@ The `x402-payment-required` meta tag content is a base64-encoded JSON payload:
 The meta tag also carries data attributes:
 - `data-facilitator-url` -- facilitator service URL
 - `data-mode` -- `"client"` or `"server"`
-- `data-site-key` -- optional authentication key
+- `data-publisher-key` -- optional publisher key, sent to the facilitator as `Authorization: Bearer <key>`. The tag repeats the value in `data-site-key`, the old name, so that extensions already installed can read it
 - `data-optimistic` -- `"true"` (default) or `"false"`, controls optimistic settlement
 - `data-request-id` -- ID the SDK listens for in `PAPERWALL_PAYMENT_RESULT` messages
+
+An offer has no `payTo` when the page only has a publisher key. The client then reads the wallet from the facilitator (see [Facilitator API](#facilitator-api)).
 
 ### Extension detection
 
@@ -208,9 +210,11 @@ Routes all extension message types to their handlers:
 | `GET_HISTORY_SETTINGS` | Popup | `handleGetHistorySettings` | Yes |
 | `SET_HISTORY_RECORDING` | Popup | `handleSetHistoryRecording` | Yes |
 | `CLEAR_HISTORY` | Popup | `handleClearHistory` | Yes |
+| `GET_NETWORK_PREFERENCE` | Popup | `handleGetNetworkPreference` | Yes |
+| `SET_NETWORK_PREFERENCE` | Popup | `setNetworkPreference` | Yes |
 | `PAGE_HAS_PAPERWALL` | Content script | `handlePageHasPaperwall` | No |
 | `PAGE_LEFT` | Content script | `handlePageLeft` | No |
-| `GET_PAGE_STATE` | Popup | `handleGetPageState` | No |
+| `GET_PAGE_STATE` | Popup | `handleGetPageState` | Yes |
 | `SIGN_AND_PAY` | Popup | `handleSignAndPay` | Yes |
 | `GET_AUTO_PAY_RULES` | Popup | `handleGetAutoPayRules` | Yes |
 | `AUTO_PAY_TRUST_SITE` | Popup | `handleAutoPayTrustSite` | Yes |
@@ -229,11 +233,23 @@ A payment belongs to one document and URL. While it is `settling` or `paid`, the
 
 When the facilitator gives no clear answer (a timeout, a dropped connection, a 409 `settlement_pending`, a 5xx other than 503, or a service worker restart), the payment is `unknown`: it may still settle. The extension does not try another network, keeps the auto-pay budget deducted, never pays again by itself, and warns the reader before a manual retry.
 
-Only offers with the announced price can be paid, one per network. The popup shows the network that would be charged and sends back the page, price and network the reader approved. A payment approved on a testnet never falls back to a mainnet. On a page that takes both, auto-pay only uses testnets and leaves real money to the popup. If the page changed in the meantime, the payment is refused. Results carry the `pageId` and URL, and the content script drops the ones that belong to another page.
+Only offers with the announced price can be paid, one per network. Offers on networks Paperwall does not know are ignored. The popup shows the network that would be charged and sends back the page, price and network the reader approved. An approval that showed a real network covers only that one: see **One approval, one real network** below. An approval that showed a testnet covers the testnets of the page and never a mainnet. The one shown is tried first, and the others follow in priority order if it can't pay or refuses the payment before the page unlocks. The `SIGN_AND_PAY` response has the `network` the payment was signed for, and the popup names it. Auto-pay shows no network, so it always uses the priority order. On a page that takes both, auto-pay only uses testnets and leaves real money to the popup. If the page changed in the meantime, the payment is refused. Results carry the `pageId` and URL, and the content script drops the ones that belong to another page.
+
+**One approval, one real network.** A signed payment stays valid for some minutes (10 at most), even after a refusal. So when the approved real network can't be paid, for any reason, no other network is signed for under that approval.
+
+- If another real network can be paid, `SIGN_AND_PAY` returns `approvalNeeded: true` and the popup shows the prompt for it. Both check the preference, the wallets, the balances and what the facilitator supports. The pay buttons wait 1 second in the new prompt, and after any payment that failed, so that a double click pays only once. If the page or its price changed, there is no new prompt.
+- Real networks that refused a signed payment, or where `/verify` answered with an error, are kept in `refusedNetworks` in the page state. A prompt leaves them out only while another real network can be paid. When none can, the list is cleared and all of them can be tried again. A reload also starts clean.
+- In the optimistic flow, a refusal arrives after the page unlocked. The prompt for the other network is shown when the popup is opened again.
+- Auto-pay skips the real networks that can't be used and signs for one per page at most. `realPaymentSigned` is saved in the page state before the signature, also for a payment approved in the popup, and taken back if signing fails. If the payment is refused, the budget is refunded and the popup offers the other network. Auto-pay on testnets goes on.
+- After a payment was signed for a real network, no message says that the reader was not charged. Every later prompt of the page warns that it may still go through.
+
+**Preferred network.** `shared/network-preference.ts` reads and writes the reader's choice, and `network-selector.ts` applies it to the badge, the popup and every payment. It moves the preferred family (SKALE or Base) to the front of the test networks and of the real ones, so test networks still come first. With `fallback` off, networks of the other family are never used, even if that leaves only a real network on a page that also takes a test one. Auto-pay checks everything the page accepts, so it still doesn't use real money there. The preference is checked again before each signature and before settling: if it no longer allows the network, the payment stops.
+
+`GET_PAGE_STATE` returns the `networkPreference` it used (`null` when automatic) and the popup sends it back in `SIGN_AND_PAY`. If the preference changed in between, the payment is refused and the reader opens Paperwall again. When the preference leaves nothing to pay with, `GET_PAGE_STATE` also returns `networkProblem`: `not_accepted` (the page doesn't take the preferred family) or `invalid_preference` (the stored value can't be read, which blocks payments until the reader chooses again).
 
 When `optimistic` is `true` (default for Tier 1 & 2), the `SIGN_AND_PAY` handler returns an optimistic response immediately after signing and dispatching settlement to the background. The page receives content access before on-chain confirmation. Background settlement then sends `PAYMENT_CONFIRMED` or `PAYMENT_SETTLE_FAILED` via the content script bridge.
 
-Sensitive operations verify that the sender URL starts with `chrome-extension://{extensionId}/`. Content scripts and web pages cannot invoke wallet creation, unlock, payment, balance, history, or history-settings operations.
+Sensitive operations verify that the sender URL starts with `chrome-extension://{extensionId}/`. Content scripts and web pages cannot invoke wallet creation, unlock, page-state, payment, balance, history, history-settings, or network-preference operations.
 
 **Key manager** (`key-manager.ts`):
 - `generateKeyPair()` -- generates 32 random bytes via `crypto.getRandomValues` and derives the Ethereum address via viem.
@@ -246,19 +262,20 @@ Delegates EIP-712 signing to the `@x402/evm` library (`ExactEvmScheme` via `x402
 - `validAfter` = `now - 600` (10-minute past buffer, set by library)
 - `validBefore` = `now + 300` seconds (5-minute forward window)
 - `nonce` = random 32-byte hex (prevents replay)
-- Domain info (name, version, chainId, verifyingContract) comes from the facilitator's `GET /supported` response `extra` field
+- Domain info: `name` and `version` come from `extra` in the facilitator's `GET /supported` response, `chainId` from the network ID, and `verifyingContract` is the USDC contract
 
 > **Note:** The main payment flow uses the x402 library via `payment-client.ts` to ensure wire-format compatibility with the facilitator.
 
 **Facilitator client** (`facilitator.ts`):
-- `getSupported(url, siteKey)` -- `GET /supported`, returns EIP-712 domain info
-- `settle(url, siteKey, payload, requirements)` -- `POST /settle`, submits signed authorization
-- `verify(url, siteKey, payload, requirements)` -- `POST /verify`, verifies a signature
-- All requests have a 30-second timeout
+- `getSupported(url, publisherKey)` -- `GET /supported`, returns EIP-712 domain info. With a publisher key, also the publisher's wallet per network. When a page has only a publisher key, the popup calls it before any approval, to pick the network it shows. After an approval that can't be paid, it is also read to pick the next one
+- `settle(url, publisherKey, payload, requirements)` -- `POST /settle`, submits signed authorization
+- `verify(url, publisherKey, payload, requirements)` -- `POST /verify`, verifies a signature
+- All requests have a 30-second timeout, except the popup's `getSupported` read, which has 5 seconds
+- Redirects are refused
 - URL validation: HTTPS only, blocks private IPs (SSRF protection)
 
 **Balance** (`balance.ts`):
-- Queries USDC balance via raw `eth_call` to the SKALE RPC endpoint.
+- Queries USDC balance via raw `eth_call` to each network's RPC endpoint.
 - ABI-encodes `balanceOf(address)` manually (selector `0x70a08231` + padded address).
 - 30-second in-memory cache per address+network pair.
 
@@ -297,13 +314,14 @@ Delegates EIP-712 signing to the `@x402/evm` library (`ExactEvmScheme` via `x402
 The popup is a vanilla TypeScript application with no framework. It programmatically creates DOM elements.
 
 **Routing** (`index.ts`):
-1. Sends `GET_WALLET_STATE` -- if no wallet exists, renders the setup screen.
+1. Sends `GET_WALLET_STATE` -- if no wallet exists, renders the data consent and then the setup screen.
 2. If a wallet exists but is locked, renders the unlock screen.
 3. If unlocked, queries the active tab for `GET_PAGE_STATE`.
 4. If a Paperwall page is detected, renders the payment prompt.
 5. Otherwise, renders the dashboard.
 
 **Screens:**
+- **Data consent** -- shown before Setup when there is no wallet. Without a wallet, the service worker ignores pages.
 - **Setup** -- password input (12+ characters, 3-of-4 character categories), confirm, create wallet.
 - **Onboarding** -- first-run spending limits setup after wallet creation. Sets daily limit, monthly limit, and default per-site budget.
 - **Unlock** -- password input with brute-force counter display.
@@ -326,11 +344,22 @@ sequenceDiagram
     CS->>SW: chrome.runtime.sendMessage<br/>PAGE_HAS_PAPERWALL
     SW->>SW: stores page state in session storage<br/>sets badge
 
-    Note over SDK,Fac: ... user opens popup,<br/>clicks "Approve" ...
+    Note over SDK,Fac: ... user opens popup ...
+
+    opt page has only a publisher key, wallet unlocked
+        SW->>Fac: Popup: GET /supported with the publisher key<br/>(5 s limit, before approval)
+        Fac->>SW: Publisher's wallet per network
+    end
+
+    Note over SDK,Fac: ... user clicks "Approve" ...
 
     SW->>SW: SIGN_AND_PAY handler
+    opt an offer has no payTo
+        SW->>Fac: GET /supported with the publisher key
+        Fac->>SW: Publisher's wallet per network
+    end
     SW->>SW: 1. Pre-flight balance check
-    SW->>Fac: 2. GET /supported
+    SW->>Fac: 2. GET /supported<br/>(unless read in the step above)
     SW->>SW: 3. x402Client.createPaymentPayload()<br/>(EIP-712 sign)
     SW->>Fac: 4. POST /verify
     SW->>Fac: 5. POST /settle
@@ -373,7 +402,7 @@ sequenceDiagram
 
 | Permission | Why needed |
 |-----------|-----------|
-| `storage` | Persist encrypted wallet and payment history in `chrome.storage.local`; store decrypted key in `chrome.storage.session` |
+| `storage` | Persist encrypted wallet, payment history and settings in `chrome.storage.local`; store decrypted key in `chrome.storage.session` |
 | Host permissions | Service worker calls the default facilitator and the SKALE and Base RPC servers |
 | `<all_urls>` (content script) | Any site can support Paperwall, so the content script looks for its meta tag on every page |
 
@@ -381,7 +410,7 @@ sequenceDiagram
 
 ## Agent CLI
 
-**Package:** `packages/agent/` | **Key files:** `cli.ts`, `payment-engine.ts`, `wallet.ts`, `budget.ts`, `history.ts`, `storage.ts`, `crypto.ts`, `keychain.ts`, `key-cache.ts`
+**Package:** `packages/agent/` | **Key files:** `cli.ts`, `payment-engine.ts`, `wallet.ts`, `budget.ts`, `network-selector.ts`, `network-preference.ts`, `payment-networks.ts`, `balances.ts`, `history.ts`, `storage.ts`, `crypto.ts`, `keychain.ts`, `key-cache.ts`
 
 The Agent CLI replicates the extension's payment capabilities as a headless Node.js tool. It adds budget-based automated payment approval, file-based persistent storage, and support for all payment detection modes including HTTP 402.
 
@@ -400,17 +429,19 @@ The Agent CLI replicates the extension's payment capabilities as a headless Node
 
 The payment engine (`payment-engine.ts`) is the core of the agent. It handles four detection modes in priority order:
 
-1. **HTTP 402** -- The initial fetch returns a 402 status. The engine uses the `@x402/fetch` library with `ExactEvmScheme` and budget-checking hooks (`onBeforePaymentCreation`). It intercepts the first fetch to avoid a redundant request and captures payment info via the `onAfterPaymentCreation` hook.
+1. **HTTP 402** -- The initial fetch returns a 402 status. The engine checks the budget, then uses the `@x402/fetch` library with `ExactEvmScheme`. It intercepts the first fetch to avoid a redundant request and captures payment info via the `onAfterPaymentCreation` hook.
 
-2. **Client mode** (HTTP 200 + meta tag, `mode="client"`) -- The agent calls the facilitator directly: `GET /supported` to get EIP-712 domain info, signs via `x402Client.createPaymentPayload()`, then `POST /settle`. This replicates the extension's behavior in a headless environment.
+2. **Client mode** (HTTP 200 + meta tag, `mode="client"`) -- The agent calls the facilitator directly: `GET /supported` to get EIP-712 domain info, signs via `x402Client.createPaymentPayload()`, then `POST /settle`. When an offer has no `payTo`, `GET /supported` comes first, with the publisher key, because the wallets are needed before the balances are compared. This replicates the extension's behavior in a headless environment.
 
 3. **Server mode** (HTTP 200 + meta tag, `mode="server"`) -- The agent signs and POSTs the payload to the publisher's `paymentUrl`. The publisher's backend calls the facilitator for settlement and returns the gated content.
 
 4. **No payment** -- The page has no payment signal and returned HTTP 200. Content is returned as-is.
 
-The signal of modes 2 and 3 comes from the `<meta>` tag or, when the page only has the SDK, from its `<script>` tag or `Paperwall.init()` call (`meta-tag.ts`). `accepts` entries inherit the top-level price and `payTo`, as in the SDK.
+The signal of modes 2 and 3 comes from the `<meta>` tag or, when the page only has the SDK, from its `<script>` tag or `Paperwall.init()` call (`meta-tag.ts`). `accepts` entries inherit the top-level price and `payTo`, as in the SDK. In client mode with a publisher key, `payTo` may be missing.
 
-In all modes, the engine validates the USDC asset address against the expected address for the network, checks the budget before signing, and appends a history record after settlement.
+When no network is required, `network-selector.ts` orders the offers, with the reader's preference from `~/.paperwall/network.json` if there is one. The engine reads that file for every payment and refuses to pay if it is invalid. See the [agent CLI guide](agent-cli-guide.md#how-the-network-is-chosen) for the order and the errors.
+
+In all modes, the engine validates the USDC asset address against the expected address for the network, reserves the amount in the budget before signing, and appends a history record after settlement. A signed payment without confirmation is recorded as `failed` and counts as spent.
 
 ### Budget system
 
@@ -418,8 +449,8 @@ The budget system (`budget.ts`) replaces the extension's manual user confirmatio
 
 Three configurable limits (all stored in `~/.paperwall/budget.json`):
 - **Per-request** -- Maximum amount for a single payment.
-- **Daily** -- Rolling 24-hour spending cap. Checked by summing `history.jsonl` entries from the current day.
-- **Lifetime** -- Total spending cap across all time.
+- **Daily** -- Rolling 24-hour spending cap. Checked by summing `history.jsonl` entries from the current day, plus payments in progress.
+- **Lifetime** -- Total spending cap across all time. Payments in progress count too.
 
 Budget checks are **hard gates**, not advisory. If any limit is exceeded, the payment is declined and the process exits with code 2. The `--max-price` CLI flag acts as an additional per-request cap that overrides the budget's per-request limit when more restrictive. All arithmetic uses `BigInt` to avoid floating-point precision issues.
 
@@ -445,7 +476,7 @@ All agent data lives in `~/.paperwall/` (created with `0o700` permissions). File
 
 ### Output and exit codes
 
-**stdout** is valid JSON only. **stderr** is human-readable logs. Never mix them. Exit code 2 means "payment declined" (hard budget gate) and must not be retried. See the [agent CLI guide](agent-cli-guide.md#exit-codes) for the full table.
+**stdout** is valid JSON only. **stderr** is human-readable logs. Never mix them. Exit code 2 means "payment declined" (by the budget or a network setting) and must not be retried. See the [agent CLI guide](agent-cli-guide.md#exit-codes) for the full table.
 
 ---
 
@@ -470,7 +501,7 @@ The skill directory contains `SKILL.md` (the main skill prompt) and a `reference
 - When to use the tool (paywalled content, HTTP 402 responses, `<meta>` payment tags)
 - Available commands (`fetch`, `budget status`, `wallet balance`)
 - Output format (JSON on stdout, logs on stderr)
-- Exit code semantics (0=success, 2=budget exceeded, 3=no wallet)
+- Exit code semantics (0=success, 1=error, 2=payment declined, 3=no wallet)
 - Budget-checking workflow (check budget before fetching)
 
 The AI agent invokes the CLI as a shell command based on these instructions. No special API or SDK integration is required -- the skill is pure documentation that guides the agent's tool use.
@@ -503,7 +534,7 @@ When an AI agent sends a `message/send` JSON-RPC request to `/rpc`, the flow is:
 
 ### AP2 receipt lifecycle
 
-Each request produces a receipt that tracks a payment through one of three stages: **intent** (request received, authorization context built), **settled** (payment completed on-chain), or **declined** (budget check failed). Receipts are stored as append-only JSONL. See the [A2A server guide](a2a-server-guide.md#ap2-receipt-lifecycle) for full stage details and the receipt viewer's filtering options.
+Each request produces a receipt that tracks a payment through one of three stages: **intent** (request received, authorization context built), **settled** (payment completed on-chain), or **declined** (budget check failed, or a stored setting is invalid). Receipts are stored as append-only JSONL. See the [A2A server guide](a2a-server-guide.md#ap2-receipt-lifecycle) for full stage details and the receipt viewer's filtering options.
 
 The receipt viewer (`receipt-viewer.ts`) sets security headers: `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, and a strict Content Security Policy (`default-src 'none'; style-src 'unsafe-inline'`).
 
@@ -553,13 +584,21 @@ sequenceDiagram
     Note over SW: ... user clicks Paperwall icon ...
 
     SW->>SW: 6. Popup: GET_PAGE_STATE<br/>→ detected = true
+    opt page has only a publisher key, wallet unlocked
+        SW->>Fac: Popup: GET /supported with the publisher key<br/>(5 s limit, before approval)
+        Fac->>SW: Publisher's wallet per network
+    end
     SW->>SW: 7. Render payment prompt<br/>(origin, price, network)
 
     Note over SW: ... user clicks "Approve Payment" ...
 
     SW->>SW: 8. SIGN_AND_PAY
+    opt an offer has no payTo
+        SW->>Fac: GET /supported with the publisher key
+        Fac->>SW: Publisher's wallet per network<br/>(offers without one are dropped)
+    end
     SW->>SW: 9. fetchBalance()<br/>(pre-flight check)
-    SW->>Fac: 10. GET /supported
+    SW->>Fac: 10. GET /supported<br/>(unless read in the step above)
     Fac->>SW: 11. Return EIP-712<br/>domain info
     SW->>SW: 12. x402Client.createPaymentPayload()<br/>(EIP-712 via @x402/evm)
     SW->>Fac: 13. POST /settle
@@ -616,9 +655,12 @@ When `data-optimistic="false"`, the standard sequential flow is used (sign → s
 
 | Step | Failure | Result |
 |------|---------|--------|
+| Before 9 | No registered wallet on any network of the page, or publisher key refused | Error response, red `!` badge, nothing is signed |
+| Before 9 | Preferred network not accepted by the page (`fallback` off), changed since the prompt, or unreadable | Error response, nothing is signed |
 | 9 | Insufficient balance | Error response, red `!` badge |
 | 10 | Facilitator unreachable | Error response, red `!` badge |
 | 12 | Signing fails | Error response, red `!` badge |
+| 9 to 13 | The approved real network can't be paid and another one can | `approvalNeeded: true`, and the popup asks to approve the other one. Red `!` badge if a signed payment was refused |
 | 13 | Settlement fails | Error response, red `!` badge, failed payment recorded |
 | Any | Concurrent payment for same tab | "Payment already in progress" error |
 
@@ -638,6 +680,7 @@ When `data-optimistic="false"`, the standard sequential flow is used (sign → s
 | Facilitator URL SSRF | HTTPS-only + private IP blocklist (10.x, 172.x, 192.168.x, localhost, link-local, fe80, fc00, fd00) |
 | Brute-force password guessing | 5-attempt lockout with 5-minute cooldown |
 | Weak wallet password | Minimum 12 characters, 3-of-4 character categories required |
+| Secret API key pasted in a page | The SDK, the extension and the CLI refuse Kobaru's secret keys as a publisher key and never send them. The key is still in the page's source, so the publisher must revoke it |
 | Replay attack on payment | Random 32-byte nonce per transaction, 300-second validity window |
 | Wallet file theft (agent) | File permissions 0o600, encryption keyed to machine/password/env var -- wallet is useless without the correct decryption context. Keychain backend delegates protection to the OS credential manager. |
 
@@ -732,7 +775,7 @@ The meta tag format and decoded JSON payload are documented in the [Publisher SD
 }
 ```
 
-Domain parameters come from the facilitator's `GET /supported` response.
+`name` and `version` come from `extra` in the facilitator's `GET /supported` response. `chainId` comes from the network ID, and `verifyingContract` is the USDC contract on that network.
 
 **Message (TransferWithAuthorization):**
 
@@ -758,17 +801,31 @@ Response:
 {
   "kinds": [
     {
-      "kind": "eip155:transferWithAuthorization",
+      "x402Version": 2,
+      "scheme": "exact",
+      "network": "eip155:324705682",
       "extra": {
+        "asset": "0x2e08028E3C4c2356572E096d8EF835cD5C6030bD",
         "name": "USD Coin",
         "version": "2",
-        "chainId": 324705682,
-        "verifyingContract": "0x2e08028E3C4c2356572E096d8EF835cD5C6030bD"
+        "payTo": "0x<publisher_address>"
       }
     }
   ]
 }
 ```
+
+`extra.payTo` is optional. A facilitator that supports publisher keys returns it when the request has a publisher key in `Authorization: Bearer <key>`: it is the publisher's wallet on that network. The client uses it in client mode, for the offers without a `payTo`:
+
+- It pays `extra.payTo` of the entry for the same network. A network without a wallet is never paid, and the wallet of another network is never used.
+- It reads the wallets again for each payment, so a change applies without editing the page.
+
+When the page has a `payTo`, the client pays that one. A facilitator that supports publisher keys must also:
+
+- Refuse a payment whose `payTo` isn't the wallet registered for the network.
+- Refuse a key that was replaced or paused.
+
+Any facilitator can implement this. Without a publisher key, nothing changes.
 
 **`POST /settle`**
 
@@ -822,8 +879,10 @@ Response (x402 `SettleResponse`):
 
 | Network | CAIP-2 | Chain ID | RPC URL | USDC Contract |
 |---------|--------|----------|---------|---------------|
-| SKALE Testnet | `eip155:324705682` | 324705682 | `https://testnet.skalenodes.com/v1/lanky-ill-funny-testnet` | `0x2e08028E3C4c2356572E096d8EF835cD5C6030bD` |
-| SKALE Mainnet | `eip155:1187947933` | 1187947933 | `https://mainnet.skalenodes.com/v1/wan-red-ain` | `0x85889c8c714505E0c94b30fcfcF64fE3Ac8FCb20` |
+| SKALE Testnet | `eip155:324705682` | 324705682 | `https://base-sepolia-testnet.skalenodes.com/v1/jubilant-horrible-ancha` | `0x2e08028E3C4c2356572E096d8EF835cD5C6030bD` |
+| Base Sepolia | `eip155:84532` | 84532 | `https://sepolia.base.org` | `0x036CbD53842c5426634e7929541eC2318f3dCF7e` |
+| SKALE Mainnet | `eip155:1187947933` | 1187947933 | `https://skale-base.skalenodes.com/v1/base` | `0x85889c8c714505E0c94b30fcfcF64fE3Ac8FCb20` |
+| Base Mainnet | `eip155:8453` | 8453 | `https://mainnet.base.org` | `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913` |
 
 ---
 
@@ -836,6 +895,7 @@ Response (x402 `SettleResponse`):
 | Decrypted private key | `chrome.storage.session` | Service worker + popup only, cleared on browser close |
 | Payment history | `chrome.storage.local` | Persistent, max 1000 records; the reader can clear it from Settings |
 | History recording setting | `chrome.storage.local` (`historyRecordingEnabled`) | Persistent; absent means recording is on |
+| Preferred network | `chrome.storage.local` (`networkPreference`: `{ order, fallback }`) | Persistent, never sent; absent means automatic. Kept when the wallet is replaced or imported |
 | Active page state | `chrome.storage.session` (`activePage:<tabId>`) | Survives a service worker restart, removed with the tab |
 | Payments per page | `chrome.storage.session` (`pagePayments:<tabId>:<pageId>`) | Survives a service worker restart, removed with the tab |
 | Payment-in-progress lock | In-memory `Set<tabId>` | Service worker only, prevents concurrent payments |
@@ -856,8 +916,8 @@ Integration tests (`test/integration/`) validate cross-package interactions -- e
 
 **Numbered sequence:** Test files have numeric prefixes (`01-sdk-extension.test.ts`, `02-agent-cli-demo.test.ts`, etc.) that group them by area. The prefix does not set execution order: Vitest schedules files from its results cache (previously failed and slower files first), so each file sets up its own state and does not depend on another file having run.
 
-**Sequential execution:** The integration Vitest config sets `fileParallelism: false`, so only one test file runs at a time. `05-end-to-end` starts a demo server and an A2A server on the first free ports from 8080 and 4000, while `02-agent-cli-demo` and `03-a2a-server` probe those fixed ports, so overlapping files could reach each other's servers.
+**Sequential execution:** The integration Vitest config sets `fileParallelism: false`, so only one test file runs at a time. The demo server takes the first free port from 8080, and two files looking for it together could pick the same one. The A2A server takes a free port chosen by the system.
 
 **Build requirement:** Most integration tests use built artifacts (the agent CLI at `packages/agent/dist/cli.js`, the SDK bundle at `packages/sdk/dist/index.iife.js`); `07-optimistic-settlement` and `08-multi-network` also import modules from `packages/*/src` directly. Always run `npm run build` before `npm run test:integration`.
 
-**Graceful skip:** `05-end-to-end`, the only file that settles on-chain through the facilitator at `TEST_FACILITATOR_URL`, is skipped unless `.env.test` or the environment provides testnet credentials (use a testnet-only key: `PAPERWALL_PRIVATE_KEY` is also the agent's real key variable, so an exported funded key would be used). `03-a2a-server` returns early when no A2A server listens on port 4000, and `04-extension-payment-flow` mocks `fetch`. The suite therefore runs offline.
+**Graceful skip:** `05-end-to-end`, the only file that settles on-chain through the facilitator at `TEST_FACILITATOR_URL`, is skipped unless `.env.test` or the environment provides testnet credentials (use a testnet-only key: `PAPERWALL_PRIVATE_KEY` is also the agent's real key variable, so an exported funded key would be used). `03-a2a-server` starts its own A2A and demo servers and makes no payment, and `04-extension-payment-flow` mocks `fetch`. The suite therefore runs offline.

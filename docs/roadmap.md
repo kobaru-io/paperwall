@@ -34,18 +34,16 @@ This document outlines development priorities for Paperwall, organized by timeli
 
 ✅ **Multi-Network Support**
 
-- SKALE Mainnet — gasless USDC transfers
-- Base (Coinbase L2) — alternative network option
+- SKALE and Base, each with a testnet
 - Multi-network publisher SDK (`data-accepts` array)
 - Automatic network selection based on reader funds
 
 ✅ **Payment Flow**
 
-- Gasless USDC transfers via SKALE
+- USDC transfers without gas for the reader
 - EIP-3009 TransferWithAuthorization
 - Real on-chain settlement
 - Sub-$0.01 viable payments
-- Ultra-low fees (SKALE network)
 - Optimistic (delayed) settlement for instant UX
 
 ✅ **Agent CLI + A2A Server**
@@ -87,7 +85,7 @@ This document outlines development priorities for Paperwall, organized by timeli
 
 ### 2. Kobaru Console Integration
 
-- **Public key registration** - Publishers register their public key on Kobaru Console
+- **Publisher keys** - Publishers register their wallets on Kobaru Console and get a public key for their script
 - **Improved dashboard** - Better integration with existing real-time dashboard
 
 ---
@@ -115,7 +113,6 @@ Planning in progress — check back soon.
 
 - **Facilitator-signed receipts** - SDK verifies payment on the client side
 - **Server-side verification** - Publishers verify payments on their backend
-- **Site key system** - Public credentials safe for client-side use
 
 ### 3. Fiat On-Ramp
 
@@ -259,7 +256,7 @@ Every feature ships with:
 
 This covers Paperwall itself: the protocol, SDK, extension, CLI and A2A server. The facilitator that processes payments is a separate service, chosen by the publisher, and may charge for processing.
 
-**Gasless for readers:**
+**No network fees for readers:**
 
 - Readers pay exactly the listed price
 - No gas surprises

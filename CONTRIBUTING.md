@@ -283,21 +283,18 @@ Understanding why we chose specific technologies helps you make consistent decis
 - Deprecated, will be removed from Chrome
 - Not accepted on Chrome Web Store for new extensions
 
-### SKALE Network
+### Blockchain networks
 
-**Why SKALE:**
-- **Ultra-low fees** - makes $0.01 payments economically viable
+Paperwall isn't tied to one network. It supports SKALE and Base today, each with a testnet.
+
+**What a network needs:**
+- **Low fees** - a transaction must cost a small part of a $0.01 payment
 - EVM-compatible - same tooling as Ethereum (viem, contracts)
-- Fast blocks (~1 second) - quick payment confirmation
-- USDC support - stablecoin avoids price volatility
-- **Hackathon partner** - aligns with project goals
+- USDC with EIP-3009 - a stablecoin avoids price volatility, and the reader doesn't pay gas
+- Fast blocks - quick payment confirmation
 
 **Why not Ethereum mainnet:**
-- Gas fees ($1-50) make micropayments impossible
-
-**Why not Optimism/Arbitrum:**
-- Still have gas fees ($0.01-$0.50) - too high for $0.01 payments
-- SKALE is specifically designed for ultra-low fees
+- Gas fees make micropayments impossible
 
 **Why not Solana:**
 - Non-EVM - different tooling, wallet ecosystem
@@ -308,7 +305,7 @@ Understanding why we chose specific technologies helps you make consistent decis
 **Why this over standard ERC-20 transfer:**
 - **Gasless** - reader signs, facilitator submits (reader pays $0 gas)
 - Standard ERC-20 requires reader to pay gas
-- Supported by USDC contract on SKALE
+- Supported by the USDC contract on every network Paperwall uses
 
 ### npm Workspaces
 

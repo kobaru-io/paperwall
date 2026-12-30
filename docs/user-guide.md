@@ -35,7 +35,7 @@ Before you start, make sure you have:
 - **A supported browser:** Chrome 120+, Firefox 140+, or Microsoft Edge 120+ on Windows, Mac, or Linux
 - Firefox for Android (version 142+) is also supported. iOS Safari and Android Chrome are not yet supported.
 
-That's all you need to install the extension. To actually pay for content, you will also need some USDC on the SKALE testnet, which we cover in a later section.
+That's all you need to install the extension. To actually pay for content, you will also need some USDC on a test network, which we cover in a later section.
 
 ---
 
@@ -69,7 +69,7 @@ To make Paperwall easy to access:
 
 ## Step 2: Create your wallet
 
-The first time you click the Paperwall icon, you will see a screen that says **"Create Wallet."**
+The first time you click the Paperwall icon, it shows what the extension keeps on your device and what it sends. None of your data is stored or sent before you click **"I agree"**. Then you create your wallet.
 
 ### Choose a strong password
 
@@ -83,7 +83,7 @@ Your password protects your money. Choose a strong password:
 ### Create the wallet
 
 1. Click the **Paperwall icon** in your Chrome toolbar
-2. You will see the "Create Wallet" screen
+2. Read how your data is used and click **"I agree"**
 3. Type your password in the **"Password"** field
 4. Type the same password again in the **"Confirm Password"** field
 5. Click the **"Create Wallet"** button
@@ -106,13 +106,13 @@ You will then see your **dashboard** with:
 - Your **balance** (it will show $0.00 since your wallet is new)
 - Your **wallet address** (a long string starting with `0x` -- this is like your account number)
 
-Your wallet has been created and is ready to receive funds.
+Your wallet has been created and is ready to receive funds. If a page that asks for payment was already open, reload it.
 
 ---
 
 ## Step 3: Add money to your wallet (USDC)
 
-To pay for content, you need USDC (a digital dollar) on the SKALE testnet.
+To pay for content, you need USDC (a digital dollar) on a test network. Paperwall supports two: SKALE Testnet and Base Sepolia. Use one that the site you want to pay accepts.
 
 > **Since Paperwall is in testnet phase, you use test money that has no real value.** This lets you try everything without spending real money.
 
@@ -122,7 +122,9 @@ To get testnet USDC for your wallet:
 
 1. **Copy your wallet address.** Click the Paperwall icon, then click the **"Copy"** button next to your address. You will see "Copied!" confirming it worked.
 
-2. **Get testnet funds.** Visit the [SKALE Testnet Faucet](https://www.sfuelstation.com/) and select the Paperwall testnet chain. Paste your wallet address and request test USDC. If that faucet is unavailable, check the [SKALE documentation](https://docs.skale.network/) for alternative testnet faucet URLs.
+2. **Get testnet funds.** A faucet is a site that gives away test money. Paste your wallet address and request test USDC:
+   - **Base Sepolia:** use the [Circle faucet](https://faucet.circle.com), choosing USDC and Base Sepolia.
+   - **SKALE Testnet:** use the [SKALE Testnet Faucet](https://www.sfuelstation.com/) and select the Paperwall testnet chain. If it is unavailable, check the [SKALE documentation](https://docs.skale.network/).
 
 3. **Wait a moment.** After requesting funds, it may take a few seconds for them to appear. Click the **"Refresh"** button on your Paperwall dashboard to check.
 
@@ -144,7 +146,7 @@ A payment screen appears showing:
 
 - **Site** -- the website asking for payment (for example, `https://example.com`)
 - **Price** -- how much it costs (for example, `$0.01 USDC`)
-- **Network** -- the payment network (SKALE Testnet)
+- **Network** -- the payment network (for example, `Base Sepolia`). You can choose a [preferred network](#settings-tab) in Settings
 
 ### Choose how to pay
 
@@ -152,7 +154,7 @@ You have three options:
 
 - **"Pay & Auto-approve"** (primary button) -- Pay now and trust this site for future payments. The next time you visit this site, payments within your budget limits will be approved automatically without a prompt.
 - **"Pay once"** (secondary button) -- Pay this one time only. You will be prompted again on your next visit.
-- **"Reject"** -- Don't pay. You won't be charged. If you also click **"Block this site"**, Paperwall will never ask you about this site again (you can unblock it later in the Budget tab).
+- **"Reject"** -- Nothing more is paid. If you also click **"Block this site"**, Paperwall will never ask you about this site again (you can unblock it later in the Budget tab).
 
 If auto-pay is paused for a site you previously trusted (for example, because your daily budget ran out or the price increased), you will see an alert banner at the top of the payment prompt explaining why. When a spending limit was reached, the prompt offers **"Pay once"** and **"Change limits"**, which opens the Budget tab.
 
@@ -215,6 +217,19 @@ You can also edit your global limits (daily, monthly, and default per-site budge
 ### Settings tab
 
 The Settings tab lets you manage your wallet. See [Wallet management](#wallet-management) below for details on exporting, importing, and creating wallets.
+
+The **Preferred network** section is optional. With **Automatic**, the default, Paperwall picks a network that the site accepts and where you have enough balance.
+
+Choose **SKALE** or **Base** to use that network first. Test networks still come before real ones. A switch then appears: **"Use the other network when this one can't pay"**.
+
+- **On** (default) -- Paperwall uses the other network when the site doesn't accept your preferred one, or when you don't have enough balance on it. When you approve a payment with real USDC, it covers only the network shown: Paperwall asks you again before it uses the other one.
+- **Off** -- Paperwall only pays on your preferred network. You can't pay on sites that don't accept it.
+
+> **Warning:** With the switch off, you may be asked for **real USDC** on a site that also accepts test money. For example, this happens if you prefer Base and the site accepts SKALE Testnet and Base Mainnet. Check the network on the payment screen before you pay.
+
+Auto-pay never uses real money on a page that also accepts a test network at the same price, whatever you choose here.
+
+Your choice is stored only on your device. It stays the same when you create or import a wallet.
 
 The **Payment History** section controls the list of payments that Paperwall keeps on your device. The Home, History and Stats tabs are built from this list, and each record includes the URL of the page you paid for.
 
@@ -295,11 +310,26 @@ If you enter the wrong password:
 
 Your wallet does not have enough USDC to cover the payment.
 
-**What to do:** Add more USDC to your wallet. See Step 3 above.
+**What to do:** Add more USDC to your wallet. See Step 3 above. If you chose a preferred network and turned the switch off, only the balance on that network counts.
+
+### "This site doesn't accept Base, your preferred network."
+
+You chose a preferred network that this site doesn't accept, and the other network is turned off. The message names the network you chose.
+
+**What to do:** In **Settings**, turn on **"Use the other network when this one can't pay"** or choose **Automatic**. Then open Paperwall on the page again.
+
+### "The payment on SKALE Mainnet could not be completed, but it may still go through for up to 10 minutes. You can pay on Base Mainnet instead."
+
+The payment service refused your payment on the first network, or answered with an error, and you have enough USDC on another one that the site accepts. Your approval covered only the network you saw, so Paperwall asks you again. The pay buttons work after 1 second.
+
+**What to do:** To be sure that you don't pay twice, wait and check your balance first. Then click a pay button to pay on the network shown, or **"Reject"** to stop.
+
+If the message says **"SKALE Mainnet can't be used now"**, no payment was sent for this page. You can approve the network shown right away.
 
 ### The Paperwall icon doesn't show a purple $ on a website
 
 This means either:
+- You have not created a wallet yet, or the page was already open when you created it (reload the page)
 - The website does not use Paperwall
 - The page hasn't finished loading yet (wait a moment and check again)
 - The extension is disabled (go to `chrome://extensions` and make sure Paperwall is turned on)
@@ -320,7 +350,7 @@ Unfortunately, there is no way to recover a forgotten password. Your wallet is e
 
 If a payment fails:
 - The Paperwall icon shows a red **!** badge
-- Your money was NOT taken -- failed payments do not cost you anything
+- A refused payment normally costs you nothing. With real USDC it may still go through for up to 10 minutes, so check your balance before you pay again
 - Try again by clicking the Paperwall icon and approving the payment again
 - If it keeps failing, the website's payment server may be temporarily unavailable -- try again later
 
@@ -353,7 +383,7 @@ If you run into a problem not covered here:
 | **Wallet** | A secure place on your computer that holds your USDC |
 | **Wallet address** | Your unique account number (starts with `0x`), like a bank account number that people can send money to |
 | **Private key** | A secret code that lets you spend your USDC -- Paperwall keeps this encrypted and never shares it |
-| **SKALE** | The blockchain network that Paperwall uses -- it has zero transaction fees |
+| **Network** | The blockchain where a payment happens. Paperwall supports SKALE and Base. You don't pay network fees |
 | **Testnet** | A practice version of the blockchain that uses fake money for testing |
 | **Micropayment** | A very small payment, usually less than $1 |
 | **Extension** | A small program that adds features to your browser (Chrome, Firefox, or Edge) |

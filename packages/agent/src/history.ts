@@ -1,4 +1,6 @@
-import { appendJsonlFile, readJsonlFile } from './storage.js';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { appendJsonlFile, getConfigDir, readJsonlFile } from './storage.js';
 
 const HISTORY_FILENAME = 'history.jsonl';
 const DEFAULT_RECENT_COUNT = 20;
@@ -21,6 +23,19 @@ export interface HistoryEntry {
  */
 export function appendPayment(entry: HistoryEntry): void {
   appendJsonlFile(HISTORY_FILENAME, entry);
+}
+
+/**
+ * Throw if history.jsonl exists and cannot be written.
+ */
+export function assertHistoryWritable(): void {
+  const file = path.join(getConfigDir(), HISTORY_FILENAME);
+  if (!fs.existsSync(file)) return;
+  try {
+    fs.accessSync(file, fs.constants.W_OK);
+  } catch {
+    throw new Error(`the payment history (${HISTORY_FILENAME}) cannot be written`);
+  }
 }
 
 /**

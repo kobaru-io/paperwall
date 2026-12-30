@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
+import { getAllNetworks } from './networks.js';
 import { fetchWithPayment, flushPendingSettlements, resolveOptimistic } from './payment-engine.js';
 
 /**
@@ -15,7 +16,7 @@ const VALID_META_PAYLOAD = {
   x402Version: 2,
   mode: 'client',
   facilitatorUrl: 'https://gateway.kobaru.io',
-  siteKey: 'pwk_live_abc123',
+  publisherKey: 'kbr_pub_abc123',
   accepts: [
     {
       scheme: 'exact',
@@ -76,6 +77,18 @@ function makeBalanceRpcResponse(balanceSmallest: number = 5_000_000): Response {
     JSON.stringify({ jsonrpc: '2.0', id: 1, result: balanceHex }),
     { status: 200, headers: { 'Content-Type': 'application/json' } },
   );
+}
+
+/**
+ * Answer balance lookups with 5 USDC on every network, and pass every other
+ * request to the mock, so that its call list has only the payment requests.
+ */
+function answerBalances(mock: typeof globalThis.fetch): typeof globalThis.fetch {
+  const rpcUrls = new Set([...getAllNetworks().values()].map((network) => network.rpcUrl));
+  return async (input, init) => {
+    const target = input instanceof Request ? input.url : String(input);
+    return rpcUrls.has(target) ? makeBalanceRpcResponse() : mock(input, init);
+  };
 }
 
 describe('fetchWithPayment', () => {
@@ -148,7 +161,7 @@ describe('fetchWithPayment', () => {
           headers: { 'Content-Type': 'application/json' },
         }),
       );
-    globalThis.fetch = fetchSpy;
+    globalThis.fetch = answerBalances(fetchSpy);
 
     // Set budget so it passes
     const budgetDir = path.join(tmpDir, '.paperwall');
@@ -178,7 +191,7 @@ describe('fetchWithPayment', () => {
     const supportedCall = fetchSpy.mock.calls[1] as [string, RequestInit];
     expect(supportedCall[0]).toBe('https://gateway.kobaru.io/supported');
     expect(supportedCall[1]?.headers).toEqual(
-      expect.objectContaining({ Authorization: 'Bearer pwk_live_abc123' }),
+      expect.objectContaining({ Authorization: 'Bearer kbr_pub_abc123' }),
     );
 
     // Verify /settle was called with correct auth
@@ -186,7 +199,7 @@ describe('fetchWithPayment', () => {
     expect(settleCall[0]).toBe('https://gateway.kobaru.io/settle');
     expect(settleCall[1]?.headers).toEqual(
       expect.objectContaining({
-        Authorization: 'Bearer pwk_live_abc123',
+        Authorization: 'Bearer kbr_pub_abc123',
         'Content-Type': 'application/json',
       }),
     );
@@ -273,7 +286,7 @@ describe('fetchWithPayment', () => {
           headers: { 'Content-Type': 'application/json' },
         }),
       );
-    globalThis.fetch = fetchSpy;
+    globalThis.fetch = answerBalances(fetchSpy);
 
     const result = await fetchWithPayment('https://example.com/premium', { maxPrice: '0.05', optimistic: false });
 
@@ -287,16 +300,18 @@ describe('fetchWithPayment', () => {
       vi.unstubAllEnvs();
     });
 
-    function mockClientModeFetch(): void {
-      globalThis.fetch = vi.fn()
+    function mockClientModeFetch(): ReturnType<typeof vi.fn> {
+      const paymentRequests = vi.fn()
         .mockResolvedValueOnce(new Response(META_TAG_HTML, { status: 200, headers: { 'Content-Type': 'text/html' } }))
         .mockResolvedValueOnce(new Response(JSON.stringify(SUPPORTED_RESPONSE), { status: 200, headers: { 'Content-Type': 'application/json' } }))
         .mockResolvedValueOnce(new Response(JSON.stringify(SETTLE_RESPONSE), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+      globalThis.fetch = answerBalances(paymentRequests);
+      return paymentRequests;
     }
 
     it('waits for settlement when env is "false" and no explicit option is given', async () => {
       vi.stubEnv('PAPERWALL_OPTIMISTIC', 'false');
-      mockClientModeFetch();
+      const paymentRequests = mockClientModeFetch();
 
       const result = await fetchWithPayment('https://example.com/premium', { maxPrice: '0.05' });
 
@@ -306,7 +321,7 @@ describe('fetchWithPayment', () => {
       // path does not set a status), and /settle already called before returning
       expect(result.payment?.status).toBeUndefined();
       expect(result.payment?.txHash).toBe('0xsettled_tx_hash_abc123');
-      expect(globalThis.fetch).toHaveBeenCalledTimes(3);
+      expect(paymentRequests).toHaveBeenCalledTimes(3);
     });
 
     it('settles optimistically when env is unset and no explicit option is given', async () => {
@@ -342,7 +357,7 @@ describe('fetchWithPayment', () => {
           headers: { 'Content-Type': 'application/json' },
         }),
       );
-    globalThis.fetch = fetchSpy;
+    globalThis.fetch = answerBalances(fetchSpy);
 
     const budgetDir = path.join(tmpDir, '.paperwall');
     fs.mkdirSync(budgetDir, { recursive: true });
@@ -373,7 +388,7 @@ describe('fetchWithPayment', () => {
     'should reject invalid maxPrice %j before any network request',
     async (maxPrice) => {
       const fetchSpy = vi.fn();
-      globalThis.fetch = fetchSpy;
+      globalThis.fetch = answerBalances(fetchSpy);
 
       const result = await fetchWithPayment('https://example.com/premium', { maxPrice, optimistic: false });
 
@@ -389,7 +404,7 @@ describe('fetchWithPayment', () => {
     'should reject non-http(s) URL %j before any network request',
     async (url) => {
       const fetchSpy = vi.fn();
-      globalThis.fetch = fetchSpy;
+      globalThis.fetch = answerBalances(fetchSpy);
 
       const result = await fetchWithPayment(url, { optimistic: false });
 
@@ -406,7 +421,7 @@ describe('fetchWithPayment', () => {
     const fetchSpy = vi.fn().mockResolvedValueOnce(
       new Response(FREE_HTML, { status: 200, headers: { 'Content-Type': 'text/html' } }),
     );
-    globalThis.fetch = fetchSpy;
+    globalThis.fetch = answerBalances(fetchSpy);
 
     const result = await fetchWithPayment('https://example.com/free', { maxPrice: '', optimistic: false });
 
@@ -431,7 +446,7 @@ describe('fetchWithPayment', () => {
       const fetchSpy = vi.fn().mockResolvedValueOnce(
         new Response(META_TAG_HTML, { status: 200, headers: { 'Content-Type': 'text/html' } }),
       );
-      globalThis.fetch = fetchSpy;
+      globalThis.fetch = answerBalances(fetchSpy);
       writeRawBudget(budget);
 
       // A valid maxPrice does not bypass the broken stored budget
@@ -491,7 +506,7 @@ describe('fetchWithPayment', () => {
           headers: { 'Content-Type': 'application/json' },
         }),
       );
-    globalThis.fetch = fetchSpy;
+    globalThis.fetch = answerBalances(fetchSpy);
 
     const budgetDir = path.join(tmpDir, '.paperwall');
     fs.mkdirSync(budgetDir, { recursive: true });
@@ -544,7 +559,7 @@ describe('fetchWithPayment', () => {
           headers: { 'Content-Type': 'application/json' },
         }),
       );
-    globalThis.fetch = fetchSpy;
+    globalThis.fetch = answerBalances(fetchSpy);
 
     const budgetDir = path.join(tmpDir, '.paperwall');
     fs.mkdirSync(budgetDir, { recursive: true });
@@ -572,7 +587,7 @@ describe('fetchWithPayment', () => {
       x402Version: 2,
       mode: 'server',
       facilitatorUrl: 'https://gateway.kobaru.io',
-      siteKey: 'pwk_live_abc123',
+      publisherKey: 'kbr_pub_abc123',
       paymentUrl: 'https://nature.com/api/paperwall/pay',
       accepts: [
         {
@@ -602,6 +617,12 @@ describe('fetchWithPayment', () => {
       contentType: 'text/html',
     };
 
+    function readHistory(): unknown[] {
+      const file = path.join(tmpDir, '.paperwall', 'history.jsonl');
+      if (!fs.existsSync(file)) return [];
+      return fs.readFileSync(file, 'utf-8').trim().split('\n').map((line): unknown => JSON.parse(line));
+    }
+
     it('should perform full server-mode payment flow', async () => {
       // Mock: 1) initial page fetch, 2) GET /supported, 3) POST to paymentUrl
       const fetchSpy = vi.fn()
@@ -623,7 +644,7 @@ describe('fetchWithPayment', () => {
             headers: { 'Content-Type': 'application/json' },
           }),
         );
-      globalThis.fetch = fetchSpy;
+      globalThis.fetch = answerBalances(fetchSpy);
 
       const budgetDir = path.join(tmpDir, '.paperwall');
       fs.mkdirSync(budgetDir, { recursive: true });
@@ -676,7 +697,7 @@ describe('fetchWithPayment', () => {
             headers: { 'Content-Type': 'application/json' },
           }),
         );
-      globalThis.fetch = fetchSpy;
+      globalThis.fetch = answerBalances(fetchSpy);
 
       const budgetDir = path.join(tmpDir, '.paperwall');
       fs.mkdirSync(budgetDir, { recursive: true });
@@ -690,6 +711,7 @@ describe('fetchWithPayment', () => {
       expect(result.ok).toBe(false);
       if (result.ok) throw new Error('Expected not ok');
       expect(result.error).toBe('payment_url_error');
+      expect(readHistory()).toMatchObject([{ amount: '10000', txHash: '', mode: 'server', status: 'failed' }]);
     });
 
     it('should return error when paymentUrl HTTP request fails', async () => {
@@ -712,7 +734,7 @@ describe('fetchWithPayment', () => {
             headers: { 'Content-Type': 'text/plain' },
           }),
         );
-      globalThis.fetch = fetchSpy;
+      globalThis.fetch = answerBalances(fetchSpy);
 
       const budgetDir = path.join(tmpDir, '.paperwall');
       fs.mkdirSync(budgetDir, { recursive: true });
@@ -726,6 +748,20 @@ describe('fetchWithPayment', () => {
       expect(result.ok).toBe(false);
       if (result.ok) throw new Error('Expected not ok');
       expect(result.error).toBe('payment_url_error');
+      expect(readHistory()).toMatchObject([{ amount: '10000', txHash: '', mode: 'server', status: 'failed' }]);
+    });
+
+    it('should refuse a blocked paymentUrl before signing', async () => {
+      const html = `<meta name="x402-payment-required" content="${encodeMetaTag({ ...SERVER_META_PAYLOAD, paymentUrl: 'https://127.0.0.1/pay' })}">`;
+      const fetchSpy = vi.fn().mockResolvedValueOnce(new Response(html, { headers: { 'Content-Type': 'text/html' } }));
+      globalThis.fetch = answerBalances(fetchSpy);
+
+      const result = await fetchWithPayment('https://nature.com/article/123', { maxPrice: '1.00' });
+
+      expect(result).toMatchObject({ ok: false, error: 'payment_url_error' });
+      // Only the page: no /supported request
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      expect(readHistory()).toEqual([]);
     });
 
     it('should record server-mode payment in history', async () => {
@@ -748,7 +784,7 @@ describe('fetchWithPayment', () => {
             headers: { 'Content-Type': 'application/json' },
           }),
         );
-      globalThis.fetch = fetchSpy;
+      globalThis.fetch = answerBalances(fetchSpy);
 
       const budgetDir = path.join(tmpDir, '.paperwall');
       fs.mkdirSync(budgetDir, { recursive: true });
@@ -808,7 +844,7 @@ describe('fetchWithPayment', () => {
             headers: { 'Content-Type': 'application/json' },
           }),
         );
-      globalThis.fetch = fetchSpy;
+      globalThis.fetch = answerBalances(fetchSpy);
 
       const budgetDir = path.join(tmpDir, '.paperwall');
       fs.mkdirSync(budgetDir, { recursive: true });
@@ -894,7 +930,7 @@ describe('fetchWithPayment', () => {
             },
           }),
         );
-      globalThis.fetch = fetchSpy;
+      globalThis.fetch = answerBalances(fetchSpy);
 
       const budgetDir = path.join(tmpDir, '.paperwall');
       fs.mkdirSync(budgetDir, { recursive: true });
@@ -934,9 +970,9 @@ describe('fetchWithPayment', () => {
       it('is cleared when the paid retry returns 200', async () => {
         vi.useFakeTimers();
         try {
-          globalThis.fetch = vi.fn()
+          globalThis.fetch = answerBalances(vi.fn()
             .mockResolvedValueOnce(payment402Response())
-            .mockResolvedValueOnce(new Response('paid', { status: 200, headers: { 'Content-Type': 'text/plain' } }));
+            .mockResolvedValueOnce(new Response('paid', { status: 200, headers: { 'Content-Type': 'text/plain' } })));
           writeBudget();
 
           const result = await fetchWithPayment('https://api.example.com/paid-data', { timeout: 60_000, optimistic: false });
@@ -976,7 +1012,7 @@ describe('fetchWithPayment', () => {
           },
         }),
       );
-      globalThis.fetch = fetchSpy;
+      globalThis.fetch = answerBalances(fetchSpy);
 
       // No budget set, no --max-price => should decline
       const result = await fetchWithPayment('https://api.example.com/paid-data', { optimistic: false });
@@ -996,7 +1032,7 @@ describe('fetchWithPayment', () => {
           },
         }),
       );
-      globalThis.fetch = fetchSpy;
+      globalThis.fetch = answerBalances(fetchSpy);
 
       const budgetDir = path.join(tmpDir, '.paperwall');
       fs.mkdirSync(budgetDir, { recursive: true });
@@ -1046,7 +1082,7 @@ describe('fetchWithPayment', () => {
             },
           }),
         );
-      globalThis.fetch = fetchSpy;
+      globalThis.fetch = answerBalances(fetchSpy);
 
       const budgetDir = path.join(tmpDir, '.paperwall');
       fs.mkdirSync(budgetDir, { recursive: true });
@@ -1090,7 +1126,7 @@ describe('fetchWithPayment', () => {
             },
           }),
         );
-      globalThis.fetch = fetchSpy;
+      globalThis.fetch = answerBalances(fetchSpy);
 
       const budgetDir = path.join(tmpDir, '.paperwall');
       fs.mkdirSync(budgetDir, { recursive: true });
@@ -1141,7 +1177,7 @@ describe('fetchWithPayment', () => {
   data-pay-to="0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
   data-price="10000"
   data-network="eip155:324705682"
-  data-site-key="pwk_live_abc123">
+  data-publisher-key="kbr_pub_abc123">
 </script>
 </head><body><h1>Premium Article</h1></body></html>`;
 
@@ -1164,7 +1200,7 @@ describe('fetchWithPayment', () => {
             headers: { 'Content-Type': 'application/json' },
           }),
         );
-      globalThis.fetch = fetchSpy;
+      globalThis.fetch = answerBalances(fetchSpy);
 
       const budgetDir = path.join(tmpDir, '.paperwall');
       fs.mkdirSync(budgetDir, { recursive: true });
@@ -1191,7 +1227,7 @@ Paperwall.init({
   payTo: '0x70997970C51812dc3A010C7d01b50e0d17dc79C8',
   price: '10000',
   network: 'eip155:324705682',
-  siteKey: 'pwk_live_abc123',
+  publisherKey: 'kbr_pub_abc123',
 });
 </script>
 </head><body><h1>Premium Article</h1></body></html>`;
@@ -1215,7 +1251,7 @@ Paperwall.init({
             headers: { 'Content-Type': 'application/json' },
           }),
         );
-      globalThis.fetch = fetchSpy;
+      globalThis.fetch = answerBalances(fetchSpy);
 
       const budgetDir = path.join(tmpDir, '.paperwall');
       fs.mkdirSync(budgetDir, { recursive: true });
@@ -1233,8 +1269,8 @@ Paperwall.init({
       expect(result.payment?.txHash).toBe('0xsettled_tx_hash_abc123');
     });
 
-    it('200 + script tag without siteKey = client mode payment (no auth header)', async () => {
-      const noSiteKeyHtml = `<html><head>
+    it('200 + script tag without publisherKey = client mode payment (no auth header)', async () => {
+      const noPublisherKeyHtml = `<html><head>
 <script src="https://cdn.paperwall.io/sdk.js"
   data-facilitator-url="https://gateway.kobaru.io"
   data-pay-to="0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
@@ -1245,7 +1281,7 @@ Paperwall.init({
 
       const fetchSpy = vi.fn()
         .mockResolvedValueOnce(
-          new Response(noSiteKeyHtml, {
+          new Response(noPublisherKeyHtml, {
             status: 200,
             headers: { 'Content-Type': 'text/html' },
           }),
@@ -1262,7 +1298,7 @@ Paperwall.init({
             headers: { 'Content-Type': 'application/json' },
           }),
         );
-      globalThis.fetch = fetchSpy;
+      globalThis.fetch = answerBalances(fetchSpy);
 
       const budgetDir = path.join(tmpDir, '.paperwall');
       fs.mkdirSync(budgetDir, { recursive: true });
@@ -1277,7 +1313,7 @@ Paperwall.init({
       if (!result.ok) throw new Error('Expected ok');
       expect(result.payment?.mode).toBe('client');
 
-      // Verify /supported was called without Authorization header (no siteKey)
+      // Verify /supported was called without Authorization header (no publisherKey)
       const supportedCall = fetchSpy.mock.calls[1] as [string, RequestInit];
       const headers = supportedCall[1]?.headers as Record<string, string> | undefined;
       expect(headers?.['Authorization']).toBeUndefined();
@@ -1303,7 +1339,7 @@ Paperwall.init({
             headers: { 'Content-Type': 'application/json' },
           }),
         );
-      globalThis.fetch = fetchSpy;
+      globalThis.fetch = answerBalances(fetchSpy);
 
       const budgetDir = path.join(tmpDir, '.paperwall');
       fs.mkdirSync(budgetDir, { recursive: true });
@@ -1390,7 +1426,7 @@ Paperwall.init({
             headers: { 'Content-Type': 'application/json' },
           }),
         );
-      globalThis.fetch = fetchSpy;
+      globalThis.fetch = answerBalances(fetchSpy);
 
       const budgetDir = path.join(tmpDir, '.paperwall');
       fs.mkdirSync(budgetDir, { recursive: true });
@@ -1408,7 +1444,7 @@ Paperwall.init({
         x402Version: 2,
         mode: 'server',
         facilitatorUrl: 'https://gateway.kobaru.io',
-        siteKey: 'pwk_live_abc123',
+        publisherKey: 'kbr_pub_abc123',
         paymentUrl: 'https://nature.com/api/paperwall/pay',
         accepts: [
           {
@@ -1448,7 +1484,7 @@ Paperwall.init({
             headers: { 'Content-Type': 'application/json' },
           }),
         );
-      globalThis.fetch = fetchSpy;
+      globalThis.fetch = answerBalances(fetchSpy);
 
       const budgetDir = path.join(tmpDir, '.paperwall');
       fs.mkdirSync(budgetDir, { recursive: true });
@@ -1506,7 +1542,7 @@ Paperwall.init({
             },
           }),
         );
-      globalThis.fetch = fetchSpy;
+      globalThis.fetch = answerBalances(fetchSpy);
 
       const budgetDir = path.join(tmpDir, '.paperwall');
       fs.mkdirSync(budgetDir, { recursive: true });
@@ -1605,7 +1641,7 @@ describe('fetchWithPayment multi-network', () => {
       x402Version: 2,
       mode: 'client',
       facilitatorUrl: 'https://gateway.kobaru.io',
-      siteKey: 'pwk_test_multi',
+      publisherKey: 'kbr_pub_multi',
       accepts: [
         {
           scheme: 'exact',

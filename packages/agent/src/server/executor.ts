@@ -10,13 +10,17 @@ import { orchestrateFetch } from './request-orchestrator.js';
 
 export interface PaperwallExecutorOptions {
   readonly authTtl: number;
+  /** The only network to pay on. Undefined means automatic. */
+  readonly network?: string;
 }
 
 export class PaperwallExecutor implements AgentExecutor {
   private readonly authTtl: number;
+  private readonly network: string | undefined;
 
   constructor(options: PaperwallExecutorOptions) {
     this.authTtl = options.authTtl;
+    this.network = options.network;
   }
 
   async execute(
@@ -40,6 +44,7 @@ export class PaperwallExecutor implements AgentExecutor {
         url: params.url,
         maxPrice: params.maxPrice,
         agentId: params.agentId,
+        network: this.network,
         requestSource: 'a2a-rpc',
         authTtl: this.authTtl,
       });

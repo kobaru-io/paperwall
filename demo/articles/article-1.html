@@ -100,12 +100,6 @@
             a cent per page view, the economics of content creation would fundamentally change.
           </p>
 
-          <blockquote>
-            "The reason micropayments never worked wasn't that people didn't want to pay.
-            It was that the transaction costs were higher than the payments themselves."
-            &mdash; Dr. Anna Lehmann, MIT Media Lab
-          </blockquote>
-
           <p>
             Traditional payment rails make sub-dollar transactions economically impossible. Credit
             card processors charge a minimum of $0.30 per transaction, which means a $0.01
@@ -131,10 +125,9 @@
           </p>
 
           <p>
-            The SKALE Network, for example, operates a model where gas fees are ultra-low at the
-            network level. Transactions on SKALE have ultra-low fees, making it possible
-            to process a one-cent payment without losing much of that cent to network fees. This
-            fundamentally changes the micropayment equation.
+            On these networks, a one-cent payment no longer loses most of its value to fees. In some
+            systems, a service called a facilitator pays the network fee, so the whole cent reaches
+            the publisher. This fundamentally changes the micropayment equation.
           </p>
 
           <h2>A New Protocol: x402</h2>
@@ -219,7 +212,7 @@
         &copy; 2026 The Daily Paper. This is a demo site for
         <strong>Paperwall</strong> &mdash; micropayment-powered ad-free browsing.
       </p>
-      <a href="https://github.com/nicholasgriffintn/paperwall"
+      <a href="https://github.com/kobaru-io/paperwall"
          class="site-footer__badge"
          target="_blank"
          rel="noopener noreferrer">
@@ -228,16 +221,14 @@
     </div>
   </footer>
 
-  <!-- Paperwall SDK -->
+  <!-- Paperwall SDK (testnet-only: SKALE Testnet + Base Sepolia) -->
   <script src="../js/paperwall-sdk.js"
     data-facilitator-url="https://gateway.kobaru.io"
     data-pay-to="0x742d35Cc6634C0532925a3b844Bc9e7595f0bEb7"
     data-price="10000"
     data-accepts='[
       {"network":"eip155:324705682"},
-      {"network":"eip155:84532"},
-      {"network":"eip155:1187947933"},
-      {"network":"eip155:8453"}
+      {"network":"eip155:84532"}
     ]'
   ></script>
 

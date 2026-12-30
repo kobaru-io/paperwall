@@ -2,7 +2,8 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { createStorageMock } from './helpers/storage-mock.js';
 
 const session = createStorageMock();
-vi.stubGlobal('chrome', { storage: { session } });
+const local = createStorageMock();
+vi.stubGlobal('chrome', { storage: { session, local } });
 
 import {
   currentRequestId,
@@ -42,8 +43,16 @@ const receipt = { txHash: '0xabc', network: 'eip155:324705682', amount: '10000',
 const paid = { status: 'paid', receipt } as const;
 
 describe('page state', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     session._reset();
+    await local.set({ wallet: {} });
+  });
+
+  it('is not kept for a reader without a wallet', async () => {
+    local._reset();
+
+    expect(await setActivePage(7, page())).toBe(false);
+    expect(session._getStore()).toEqual({});
   });
 
   it('is kept in session storage, so it outlives the service worker', async () => {
@@ -92,8 +101,9 @@ describe('page state', () => {
 });
 
 describe('page payments', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     session._reset();
+    await local.set({ wallet: {} });
   });
 
   it('are kept while another page is shown in the tab', async () => {

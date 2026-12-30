@@ -24,6 +24,7 @@ import { KeyCache } from './key-cache.js';
 
 const DEFAULT_NETWORK = 'eip155:324705682';
 const WALLET_FILENAME = 'wallet.json';
+const BALANCE_TIMEOUT_MS = 5000;
 
 // -- Types ---
 
@@ -382,6 +383,9 @@ export async function getAddress(): Promise<string> {
   if (!wallet) {
     throw new Error('No wallet configured. Run: paperwall wallet create');
   }
+  if (typeof wallet.address !== 'string') {
+    throw new Error(`Invalid wallet file (~/.paperwall/${WALLET_FILENAME}): it has no address`);
+  }
   return wallet.address;
 }
 
@@ -454,17 +458,13 @@ export function getWalletEncryptionMode(): EncryptionModeName | undefined {
   return detector.detectMode({ encryptionMode: wallet.encryptionMode });
 }
 
-export async function getBalance(network?: string): Promise<BalanceInfo> {
-  const wallet = readJsonFile<WalletFile>(WALLET_FILENAME);
-  if (!wallet) {
-    throw new Error('No wallet configured. Run: paperwall wallet create');
-  }
-
-  const networkId = network ?? wallet.networkId;
-  const networkConfig = getNetwork(networkId);
+export async function getBalance(network: string): Promise<BalanceInfo> {
+  // The address that signs: PAPERWALL_PRIVATE_KEY wins over the wallet file
+  const address = await getAddress();
+  const networkConfig = getNetwork(network);
 
   // ABI-encode balanceOf(address): selector 0x70a08231 + address padded to 32 bytes
-  const addressWithoutPrefix = wallet.address.toLowerCase().replace('0x', '');
+  const addressWithoutPrefix = address.toLowerCase().replace('0x', '');
   const paddedAddress = addressWithoutPrefix.padStart(64, '0');
   const callData = `0x70a08231${paddedAddress}`;
 
@@ -483,24 +483,29 @@ export async function getBalance(network?: string): Promise<BalanceInfo> {
         'latest',
       ],
     }),
+    signal: AbortSignal.timeout(BALANCE_TIMEOUT_MS),
   });
 
-  const json = (await response.json()) as { result?: string; error?: { message: string } };
+  const json = (await response.json()) as { result?: unknown; error?: { message: string } };
 
   if (json.error) {
     throw new Error(`RPC error: ${json.error.message}`);
   }
 
   const hexBalance = json.result;
-  const balance = (!hexBalance || hexBalance === '0x') ? 0n : BigInt(hexBalance);
+  // balanceOf always returns 32 bytes, so "0x" is an unknown balance, not an empty one
+  if (typeof hexBalance !== 'string' || !/^0x[0-9a-f]+$/i.test(hexBalance)) {
+    throw new Error('RPC error: the answer has no balance');
+  }
+  const balance = BigInt(hexBalance);
   const balanceFormatted = smallestToUsdc(balance.toString());
 
   return {
-    address: wallet.address,
+    address,
     balance: balance.toString(),
     balanceFormatted,
     asset: 'USDC',
-    network: networkId,
+    network,
   };
 }
 

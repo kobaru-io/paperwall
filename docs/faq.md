@@ -8,9 +8,9 @@ Common questions about Paperwall from publishers, readers, and developers.
 
 ### How much does Paperwall cost me?
 
-**Zero.** Paperwall has no setup fees, no monthly fees, and no percentage cuts. SKALE network has ultra-low gas fees, so readers pay nearly exactly what you charge and you receive nearly that amount.
+**Zero.** Paperwall has no setup fees, no monthly fees, and no percentage cuts. Readers pay exactly what you charge, and you receive all of it.
 
-The facilitator that processes your payments is a separate service. It may have monthly limits and charge for processing. For Kobaru's, the default, see [Plans and limits](https://docs.kobaru.io/concepts/plans-limits).
+The facilitator that processes your payments is a separate service, and it pays the network fee. It may have monthly limits and charge for processing. For Kobaru's, the default, see [Plans and limits](https://docs.kobaru.io/concepts/plans-limits).
 
 ### What if a reader doesn't have the extension installed?
 
@@ -74,19 +74,37 @@ iOS Safari and Android Chrome are not yet supported.
 
 Payments cannot be processed while the facilitator is unavailable. The reader's funds remain in their wallet. No money is lost.
 
-You can switch to another facilitator by changing `data-facilitator-url`. See the next question.
+You can switch to another facilitator by changing `data-facilitator-url`. If your script has a [publisher key](#what-is-a-publisher-key), replace it with a key from the new facilitator or with `data-pay-to`. See the next question.
 
 ### Can I use a facilitator other than Kobaru's?
 
 **Yes.** Paperwall is maintained by [Kobaru](https://www.kobaru.io), and we recommend its facilitator: it is the default and works without an account. But Paperwall is built on the open x402 standard, so any facilitator that meets the [requirements](publisher-guide.md#choosing-a-facilitator) works.
 
+### What is a publisher key?
+
+A public key that identifies your account with a facilitator. The script carries it in `data-publisher-key` instead of your wallet address, and the reader's client asks the facilitator which wallet to pay on each network. It is optional and works in client mode only: a script with just `data-pay-to` needs no account. With Kobaru, each account has one publisher key, and it works on all of your sites.
+
+A publisher key only works with the facilitator that issued it. Any facilitator can support publisher keys: see the [requirements](publisher-guide.md#choosing-a-facilitator) and [Using a publisher key](publisher-guide.md#using-a-publisher-key).
+
+### Is it safe to publish my publisher key?
+
+**Yes.** It only lets a client find your wallets and pay them. It can't change your wallets or move your money. A secret API key is different: never put one in a page. The SDK refuses Kobaru's secret keys, but that doesn't hide them. If you pasted one, revoke it and create another: it is already in the page's source.
+
+### Do I need to edit my site to change my wallet?
+
+**Not if the script has only a publisher key.** Change the wallet in your facilitator account and leave the script as it is. If the script also has `data-pay-to`, or a `payTo` inside `data-accepts`, update or remove it too, or the payments are refused.
+
+If you replace the key itself, update the script on every page. With Kobaru, the old key stops working within about a minute.
+
+Without a publisher key, the wallet is in the script, so you need to edit it there.
+
 ### What if I reach my facilitator's monthly limit?
 
-It depends on your plan with the facilitator. It may refuse new payments until the limit resets, or charge you for the extra ones. When it refuses a payment, the reader isn't charged and you don't receive it.
+It depends on your plan with the facilitator. It may refuse new payments until the limit resets, or charge you for the extra ones. When it refuses a payment, the reader normally isn't charged and you don't receive it.
 
 ### How do I track my revenue?
 
-**MVP:** Check your wallet address on the SKALE block explorer. Payments appear as USDC token transfers.
+**MVP:** Check your wallet address on the block explorer of each network you accept. Payments appear as USDC token transfers.
 
 **Phase 1:** Kobaru Console will show a publisher dashboard with payment history, revenue graphs, and CSV export.
 
@@ -141,7 +159,7 @@ You pay only for the content you choose to unlock (typically $0.01-$0.10 per art
 ### Do I need cryptocurrency knowledge?
 
 **For MVP:** Somewhat. You need to:
-- Fund your wallet with USDC on SKALE (requires finding a faucet for testnet, or using an exchange for mainnet)
+- Fund your wallet with USDC on a supported network (requires finding a faucet for testnet, or using an exchange for mainnet)
 - Understand wallet addresses
 
 **For Phase 2:** No. We'll integrate a fiat on-ramp (MoonPay or similar) so you can fund your wallet with a credit card.
@@ -187,13 +205,38 @@ Paperwall supports four networks:
 | SKALE Mainnet | `eip155:1187947933` | Production |
 | Base Mainnet | `eip155:8453` | Production |
 
-You can hold USDC on any or all of these networks. The extension and agent will use whichever one the publisher accepts and you have funds on.
+You can hold USDC on any or all of these networks. By default, the extension and agent will use whichever one the publisher accepts and you have funds on.
 
 ### How does the extension choose which network to use?
 
 When a publisher accepts multiple networks, the extension checks your balance on each supported network and selects the best one automatically. The priority order (used as a tiebreaker when you have funds on multiple networks) is: SKALE Testnet → Base Sepolia → SKALE Mainnet → Base Mainnet.
 
-SKALE Testnet is prioritized because it has the lowest fees. If you have a zero balance on all networks, the extension will show you which networks the publisher accepts so you know where to add funds.
+If you have a zero balance on all networks, the extension will show you which networks the publisher accepts so you know where to add funds. With the other network turned off, only your preferred one is listed.
+
+To put one network first, see [Can I choose which network to pay with?](#can-i-choose-which-network-to-pay-with).
+
+### Can I choose which network to pay with?
+
+**Yes, in the extension.** Open **Settings** and find **Preferred network**. It is optional: with **Automatic**, the default, Paperwall uses the order above. With **SKALE** or **Base**, it tries that network first. Test networks still come before real ones.
+
+The switch **"Use the other network when this one can't pay"** is on by default. The other network is then used when the site doesn't accept your preferred one, or when you don't have enough balance on it. When you approve a payment with real USDC, it covers only the network shown: Paperwall asks you again before it uses the other one. See [What happens if a payment with real USDC is refused?](#what-happens-if-a-payment-with-real-usdc-is-refused)
+
+With the switch off, Paperwall only pays on your preferred network:
+
+- If a site doesn't accept it, you see "This site doesn't accept Base, your preferred network." and can't pay there.
+- You may be asked for **real USDC** on a site that also accepts test money. For example, this happens if you prefer Base and the site accepts SKALE Testnet and Base Mainnet.
+
+Auto-pay never uses real money on a page that also accepts a test network at the same price, whatever you prefer.
+
+If you change this setting while a payment prompt is open, the prompt can no longer be approved. Open Paperwall again to see the current one.
+
+### What happens if a payment with real USDC is refused?
+
+The refused payment may still go through for up to 10 minutes, so check your balance before you pay again.
+
+Your approval covers only the network you saw. If you can pay on another real network that the site accepts, the extension shows a new prompt for it, and pays nothing there until you approve. It does the same when the first network can't be used, for example because its balance changed.
+
+The refused network is offered again when no other real one can be paid, or when you reload the page. Between test networks, the extension tries the next one by itself.
 
 ### What does the TEST badge mean in the extension?
 
@@ -221,11 +264,14 @@ A **TEST** badge appears in the payment history next to transactions that were s
 
 To make a payment, the extension sends the page address, your wallet address and the signed payment to the payment service. To read your balance, it sends your wallet address to SKALE and Base network servers.
 
+When you open Paperwall on a page that identifies its publisher only by a publisher key, it asks the payment service named by the page which wallets it pays. That service receives the publisher key and, as with any request, your IP address; your wallet address and the page address are not sent at this step.
+
 Data that is stored:
 - Your wallet address and encrypted private key (locally, on your device)
 - Your auto-pay limits, trusted sites and blocked sites (locally, on your device)
+- Your preferred network, if you choose one (locally, on your device; it is never sent)
 - Your payment history (locally, on your device; you can stop recording it or clear it in Settings)
-- Transaction records (on SKALE blockchain, public but pseudonymous)
+- Transaction records (on the blockchain, public but pseudonymous)
 
 Publishers see your wallet address when you pay (like a credit card number), but it's not linked to your name or email.
 
@@ -237,7 +283,7 @@ In fact, **that's the point** — pay a penny to remove ads instead of seeing th
 
 ### What if a site charges too much?
 
-Click "Reject" instead of "Approve". You won't be charged.
+Click "Reject" instead of "Approve". Nothing more is paid.
 
 Both the extension and the agent CLI support budget controls. In the extension, open the **Budget tab** to set per-site limits, daily caps, and monthly caps. See the [Auto-Pay FAQ](#for-readers-auto-pay) for details.
 
@@ -286,7 +332,7 @@ Daily budgets reset after 24 hours. Monthly budgets reset at the start of each c
 
 **Yes, auto-pay is safe.** Your spending is always capped by your daily, monthly, and per-site limits. Paperwall checks all limits before every auto-payment.
 
-If a payment is refused after the budget was charged, Paperwall refunds the amount back to your budget. Your wallet balance is not affected by failed payments -- only successful on-chain transactions move real money.
+If a payment is refused after the budget was charged, Paperwall refunds the amount back to your budget. If it was a payment with real USDC, auto-pay uses no more real money on that page, and you decide in the popup whether to pay again. A refused payment normally costs you nothing, but one with real USDC may still go through for up to 10 minutes.
 
 Sometimes the payment service gives no clear answer, for example when the connection drops. The payment may still go through, so the amount stays counted in your budget and Paperwall does not pay that page again by itself. If you open the popup, it warns you to check your balance before paying again.
 
@@ -321,7 +367,7 @@ See [Developer Guide](developer-guide.md) for full details.
 
 ### Can I self-host a facilitator?
 
-**Yes.** Set `data-facilitator-url` to its address. It must meet the [facilitator requirements](publisher-guide.md#choosing-a-facilitator). If you don't want to run one, we recommend Kobaru's, the default.
+**Yes.** Set `data-facilitator-url` to its address. It must meet the [facilitator requirements](publisher-guide.md#choosing-a-facilitator). A publisher key from another facilitator doesn't work there: use one from yours, or `data-pay-to`. If you don't want to run one, we recommend Kobaru's, the default.
 
 ### Does Paperwall work with other x402 tools?
 

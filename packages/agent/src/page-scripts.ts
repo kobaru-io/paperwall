@@ -64,8 +64,8 @@ export const UNREADABLE = Symbol('unreadable');
 
 /**
  * Returns the config object of every `Paperwall.init({ ... })` call in a script,
- * in source order. Strings, booleans, arrays and nested objects are read;
- * everything else becomes UNREADABLE. A config that spreads another object or
+ * in source order. Strings, booleans, arrays and nested objects are read, null
+ * and undefined become null, and everything else becomes UNREADABLE. A config that spreads another object or
  * computes a key is left out, because any of its values could be replaced.
  */
 export function findInitConfigs(code: string, isModule: boolean): Array<Record<string, unknown>> {
@@ -136,7 +136,9 @@ function readObject(node: ObjectExpression): Record<string, unknown> | null {
 }
 
 function readValue(node: Expression): unknown {
+  if (node.type === 'Identifier' && node.name === 'undefined') return null;
   if (node.type === 'Literal') {
+    if (node.raw === 'null') return null;
     return typeof node.value === 'string' || typeof node.value === 'boolean' ? node.value : UNREADABLE;
   }
   if (node.type === 'TemplateLiteral') {

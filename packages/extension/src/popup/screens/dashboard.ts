@@ -116,7 +116,7 @@ export function renderDashboard(
 
   const pageStatus = document.createElement('p');
   pageStatus.className = 'page-status';
-  pageStatus.textContent = 'No Paperwall content detected.';
+  pageStatus.textContent = 'Checking this page...';
   pageStatus.setAttribute('aria-live', 'polite');
 
   pageSection.append(pageHeading, pageStatus);
@@ -325,6 +325,7 @@ export function renderDashboard(
       const response = await chrome.runtime.sendMessage({
         type: 'GET_PAGE_STATE',
         tabId,
+        statusOnly: true,
       });
 
       if (response.success && response.detected) {
@@ -337,11 +338,11 @@ export function renderDashboard(
           : `Paperwall detected on ${origin} -- $${formatUsdcFromString(price)}`;
         pageStatus.className = 'page-status page-status--detected';
       } else {
-        pageStatus.textContent = 'No Paperwall content detected.';
+        pageStatus.textContent = 'No Paperwall content detected. If this page asks for payment, reload it.';
         pageStatus.className = 'page-status';
       }
     } catch {
-      // Page state fetch failed silently
+      pageStatus.textContent = 'Could not check this page.';
     }
   }
 

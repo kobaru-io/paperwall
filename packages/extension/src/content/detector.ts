@@ -2,6 +2,8 @@
 // Scans the page for Paperwall <meta> tags and observes for dynamically
 // added tags via MutationObserver.
 
+import { resolvePublisherKey } from '../shared/publisher-key.js';
+
 const META_NAME = 'x402-payment-required';
 
 /**
@@ -17,7 +19,8 @@ export interface DetectedPage {
       network: string;
       amount: string;
       asset: string;
-      payTo: string;
+      /** Missing when the page only names a publisher key (`kbr_pub_…`). */
+      payTo?: string;
       maxTimeoutSeconds?: number;
       extra?: Record<string, unknown>;
     }>;
@@ -29,8 +32,8 @@ export interface DetectedPage {
   facilitatorUrl: string;
   /** Payment mode from data-mode attribute (defaults to 'client'). */
   mode: string;
-  /** Optional site key from data-site-key attribute. */
-  siteKey?: string;
+  /** Optional publisher key from data-publisher-key (or the deprecated data-site-key). */
+  publisherKey?: string;
   /** ID the publisher SDK listens for in payment results. */
   requestId?: string;
   /** Whether optimistic delivery is enabled (defaults to 'true'). */
@@ -110,11 +113,14 @@ function parseMetaTag(meta: HTMLMetaElement): DetectedPage | null {
     const facilitatorUrl =
       meta.getAttribute('data-facilitator-url') ?? '';
     const mode = meta.getAttribute('data-mode') ?? 'client';
-    const siteKey = meta.getAttribute('data-site-key') ?? undefined;
+    const publisherKey = resolvePublisherKey(
+      meta.getAttribute('data-publisher-key'),
+      meta.getAttribute('data-site-key'),
+    );
     const requestId = meta.getAttribute('data-request-id') ?? undefined;
     const optimistic = meta.getAttribute('data-optimistic') ?? 'true';
 
-    return { signal, facilitatorUrl, mode, siteKey, requestId, optimistic };
+    return { signal, facilitatorUrl, mode, publisherKey, requestId, optimistic };
   } catch {
     // Malformed base64 or invalid JSON
     return null;

@@ -56,7 +56,7 @@ The MCP server runs as a subprocess of your AI assistant, communicating over std
 
 4. **Resources** -- The assistant can read wallet balance, budget status, and payment history at any time as live context, without requiring a tool call.
 
-All payments settle on the SKALE network with ultra-low fees. The full payment amount goes to the publisher.
+The payment settles on a network that the publisher accepts and your wallet has funds on. To try SKALE or Base first, use [`paperwall network prefer`](agent-cli-guide.md#network-commands): a running server follows the change at once. The facilitator pays the network fee, so the reader pays exactly the listed price and the publisher receives all of it.
 
 ---
 
@@ -113,7 +113,7 @@ This generates a fresh keypair. The CLI prompts you to choose how the private ke
 
 The key is stored at `~/.paperwall/wallet.json` (encrypted file modes) or in the OS credential store (keychain mode).
 
-Fund the wallet by sending USDC to its address on the SKALE network:
+Fund the wallet by sending USDC to its address on a [supported network](agent-cli-guide.md#supported-networks). The [wallet balance resource](#paperwallwalletbalance) shows the networks that payments can use; `wallet balance` shows every supported network:
 
 ```bash
 node packages/agent/dist/cli.js wallet address   # get your address
@@ -462,13 +462,13 @@ The MCP server exposes 4 read-only resources. All return JSON.
 
 ### `paperwall://wallet/info`
 
-Wallet address and configured network.
+Wallet address, and the network recorded with the wallet. That network does not choose [where payments go](agent-cli-guide.md#how-the-network-is-chosen).
 
 ```json
 {
   "address": "0x742d35Cc6634C0532925a3b844Bc9e7595f2bD28",
   "network": "eip155:324705682",
-  "networkName": "SKALE Base Sepolia"
+  "networkName": "SKALE Testnet"
 }
 ```
 
@@ -476,18 +476,27 @@ Returns `{"error": "no_wallet", "message": "..."}` if no wallet is configured.
 
 ### `paperwall://wallet/balance`
 
-Current USDC balance on the configured network. Queries the blockchain in real time.
+Current USDC balance on each network that payments can use. Queries the blockchain in real time.
 
 ```json
 {
   "address": "0x742d35Cc6634C0532925a3b844Bc9e7595f2bD28",
-  "balance": "12.50",
   "currency": "USDC",
-  "network": "eip155:324705682"
+  "networks": [
+    { "network": "eip155:324705682", "name": "SKALE Testnet", "testnet": true, "balance": "12.50" },
+    { "network": "eip155:84532", "name": "Base Sepolia", "testnet": true, "balance": "0.00" },
+    { "network": "eip155:1187947933", "name": "SKALE Mainnet", "testnet": false, "balance": "3.00" },
+    { "network": "eip155:8453", "name": "Base Mainnet", "testnet": false, "error": "unavailable" }
+  ]
 }
 ```
 
-Returns `{"error": "rpc_error", "message": "..."}` on RPC failure, `{"error": "no_wallet", "message": "..."}` if no wallet.
+- **Order:** the one [payments use](agent-cli-guide.md#how-the-network-is-chosen). A payment goes to the first network that the site accepts and that has enough balance.
+- **Networks left out:** with `PAPERWALL_NETWORK` or `mcp --network`, the list has only that network. With `paperwall network prefer --no-fallback`, it has only the preferred family.
+- **`error` instead of `balance`:** the network did not answer. Its balance is unknown, not zero.
+- **`warning`:** present when every payment is refused because `network.json` is invalid. It says how to fix it. The list then has every supported network.
+
+Returns `{"error": "rpc_error", "message": "..."}` if no network answered (with the same `warning` when payments are refused), `{"error": "no_wallet", "message": "..."}` if no wallet.
 
 ### `paperwall://budget/status`
 
@@ -548,6 +557,8 @@ Last 20 payment transactions.
 
 The `mode` field indicates the payment flow: `client` (facilitator direct), `server` (publisher endpoint), or `402` (HTTP 402 flow).
 
+Entries can also have `status` (`confirmed` or `failed`) and `error`. A `failed` entry has an empty `txHash`: the payment was signed but not confirmed. It counts as spent, because the site can still collect it.
+
 ---
 
 ## Error codes
@@ -560,8 +571,13 @@ All tool errors set `isError: true` on the MCP result and return a JSON payload 
 | `max_price_exceeded` | URL costs more than `maxPrice` | No | Increase `maxPrice` parameter |
 | `no_wallet` | No wallet at `~/.paperwall/wallet.json` | No | Run `paperwall wallet create` |
 | `no_budget` | No budget set and no `maxPrice` given | No | Set budget or provide `maxPrice` |
-| `payment_error` | Payment signing or settlement failed | Maybe | Transient -- retry once |
-| `settle_failed` | Facilitator settlement failed | Maybe | Transient -- retry once |
+| `payment_error` | Payment signing or submission failed; a signed payment may already have been sent | No | Do not pay again before checking the wallet's balance or transactions |
+| `settle_failed` | The facilitator did not confirm the settlement; the payment may have gone through | No | Do not pay again before checking the wallet's balance or transactions |
+| `payment_not_accepted` | The facilitator refused the payment and reported that nothing was charged | Not automatically | Read the reason, supplied by the facilitator, in stderr; a later attempt only helps with a temporary refusal |
+| `no_viable_network` | No offered network can be used, or the publisher has no wallet there | No | Skip the URL |
+| `no_balance` | Not enough USDC on the networks that can be used | No | Add funds |
+| `unsupported_network` | The site does not accept the network set with `--network` or `PAPERWALL_NETWORK`, or the family preferred with `--no-fallback` | No | Skip the URL, or change the network setting |
+| `invalid_network_preference` | `~/.paperwall/network.json` is unreadable or invalid; every payment is refused | No | Run `paperwall network prefer` or `paperwall network reset` |
 | `network_error` | HTTP fetch or RPC failed | Maybe | Check connectivity |
 | `invalid_input` | Invalid `set_budget` parameters (missing, or not a valid amount; the message names the parameter) | No | Fix the input |
 | `invalid_url` | `fetch_url` URL is not an absolute `http://` or `https://` URL | No | Fix the input |
@@ -583,7 +599,7 @@ paperwall mcp [--network <caip2>]
 
 | Option | Description | Default |
 |--------|-------------|---------|
-| `-n, --network <caip2>` | Blockchain network in CAIP-2 format | Network from wallet (or `eip155:324705682`) |
+| `-n, --network <caip2>` | Pay only on this network (CAIP-2) | Automatic |
 
 The command validates that a wallet exists before starting. If no wallet is found, it exits with code 3.
 
@@ -592,7 +608,7 @@ The command validates that a wallet exists before starting. If no wallet is foun
 | Variable | Purpose |
 |----------|---------|
 | `PAPERWALL_PRIVATE_KEY` | Private key (bypasses wallet file, for CI/automation) |
-| `PAPERWALL_NETWORK` | Default network (overridden by `--network` flag) |
+| `PAPERWALL_NETWORK` | Pay only on this network (CAIP-2). Unset or empty: [chosen for each payment](agent-cli-guide.md#how-the-network-is-chosen). `--network` wins |
 | `PAPERWALL_OPTIMISTIC` | `"false"` or `"0"` (case-insensitive) makes `fetch_url` wait for on-chain settlement before returning. Any other value, or unset, keeps optimistic settlement (default). |
 
 ---
@@ -626,12 +642,13 @@ For clients with existing config files, the wizard merges the Paperwall entry in
 |---------|-------|----------|
 | MCP server not starting | No wallet configured | Run `paperwall wallet create` |
 | MCP server not starting | Wrong path in config | Verify the path in your MCP config points to the actual `dist/cli.js` file |
+| MCP server not starting | `PAPERWALL_NETWORK` or `mcp --network` is not a supported network | Use one of the [supported networks](agent-cli-guide.md#supported-networks), or remove the setting |
 | Tool not appearing in AI assistant | MCP config not loaded | Restart your MCP client after editing the config file |
 | `fetch_url` returns `no_wallet` | Wallet missing or env var not set | Run `paperwall wallet create` or set `PAPERWALL_PRIVATE_KEY` |
 | `fetch_url` returns `budget_exceeded` | Spending limit hit | Use `set_budget` tool or run `paperwall budget set` with higher limits |
 | `fetch_url` returns `no_budget` | No budget set and no `maxPrice` | Either set a budget first or pass `maxPrice` in the tool call |
 | `fetch_url` returns `invalid_budget` | `budget.json` has a malformed limit (e.g. written by an older version), or cannot be parsed | Replace the limit named in `invalidKeys` with `set_budget` or `paperwall budget set`; if `invalidKeys` is `["budget.json"]`, repair or delete the file |
-| Balance resource shows error | RPC node unreachable | Check internet connection; SKALE RPC may be temporarily down |
+| Balance resource returns `rpc_error`, or a network has `"error": "unavailable"` | RPC node unreachable | Check internet connection; the network's RPC may be temporarily down |
 | Codex shows "invalid TOML" | Syntax error in `config.toml` | Check for mismatched quotes or brackets in `~/.codex/config.toml` |
 | OpenCode ignores the server | Wrong JSON structure | Ensure you use `"mcp"` key (not `"mcpServers"`) and `"command"` as array |
 | Gemini CLI ignores the server | Config not in right file | Ensure `~/.gemini/settings.json` has `"mcpServers"` key (not `"mcp"`) |

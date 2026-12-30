@@ -1,7 +1,9 @@
+import { renderConsent } from './screens/consent.js';
 import { renderSetup } from './screens/setup.js';
 import { renderUnlock } from './screens/unlock.js';
-import { renderPaymentPrompt } from './screens/payment.js';
+import { renderPaymentPrompt, type PageState } from './screens/payment.js';
 import { renderOnboarding } from './screens/onboarding.js';
+import { focusNetworkSection } from './screens/settings-network.js';
 import { renderTabBar, type TabName } from './components/tab-bar.js';
 import { loadHistoryCache, clearHistoryCache } from './history-cache.js';
 import { createTabContentRenderer } from './tab-content.js';
@@ -23,10 +25,12 @@ async function init(): Promise<void> {
     });
 
     if (!state.exists) {
-      renderSetup(app, (address: string) => {
-        clearHistoryCache();
-        // Check if onboarding needed before showing dashboard
-        void checkOnboardingThenRender(app, address);
+      renderConsent(app, () => {
+        renderSetup(app, (address: string) => {
+          clearHistoryCache();
+          // Check if onboarding needed before showing dashboard
+          void checkOnboardingThenRender(app, address);
+        });
       });
     } else if (!state.unlocked) {
       renderUnlock(app, async () => {
@@ -77,37 +81,51 @@ async function showMainOrPayment(
   initialTab: TabName,
 ): Promise<void> {
   try {
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    const tabId = tab?.id ?? 0;
-    const pageState = await chrome.runtime.sendMessage({ type: 'GET_PAGE_STATE', tabId });
-
-    if (pageState.success && pageState.detected && (!pageState.payment || pageState.payment === 'unknown')) {
-      renderPaymentPrompt(
-        app,
-        {
-          origin: pageState.origin as string,
-          price: pageState.price as string,
-          network: pageState.network as string,
-          facilitatorUrl: pageState.facilitatorUrl as string,
-          autoPayReason: pageState.autoPayReason as string | undefined,
-          paymentUnknown: pageState.payment === 'unknown',
-          pageId: pageState.pageId as string,
-          url: pageState.url as string,
-        },
-        () => {
-          clearHistoryCache();
-          renderMainShell(app, address, 'dashboard');
-        },
-        () => {
-          renderMainShell(app, address, 'budget');
-        },
-      );
-    } else {
-      await renderMainShell(app, address, initialTab);
+    const page = await readPageToPay();
+    if (page) {
+      showPaymentPrompt(app, address, page);
+      return;
     }
   } catch {
-    await renderMainShell(app, address, initialTab);
+    // Without the page state there is nothing to pay
   }
+  await renderMainShell(app, address, initialTab);
+}
+
+/** The page of the active tab, when it can still be paid. */
+async function readPageToPay(options: { readonly failedNetwork?: string } = {}): Promise<PageState | undefined> {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  const page = await chrome.runtime.sendMessage({ type: 'GET_PAGE_STATE', tabId: tab?.id ?? 0, ...options });
+  if (!page.success || !page.detected || (page.payment && page.payment !== 'unknown')) return undefined;
+  return { ...page, paymentUnknown: page.payment === 'unknown' } as PageState;
+}
+
+function showPaymentPrompt(app: HTMLElement, address: string, page: PageState): void {
+  /** Shows the prompt for another network, unless the page is no longer the one approved. */
+  async function showNextPrompt(): Promise<'drawn' | 'same' | 'changed'> {
+    const next = await readPageToPay({ failedNetwork: page.network }).catch(() => undefined);
+    if (!next || next.pageId !== page.pageId || next.url !== page.url || next.price !== page.price) return 'changed';
+    if (next.network === page.network) return 'same';
+    showPaymentPrompt(app, address, { ...next, approvedNetwork: page.network });
+    return 'drawn';
+  }
+
+  renderPaymentPrompt(
+    app,
+    page,
+    () => {
+      clearHistoryCache();
+      void renderMainShell(app, address, 'dashboard');
+    },
+    () => {
+      void renderMainShell(app, address, 'budget');
+    },
+    async () => {
+      await renderMainShell(app, address, 'settings');
+      focusNetworkSection();
+    },
+    showNextPrompt,
+  );
 }
 
 async function renderMainShell(

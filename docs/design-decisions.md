@@ -337,7 +337,7 @@ Paperwall delivers content to the reader **immediately after signing**, before b
 
 #### 1. Latency Is the Enemy of Micropayments
 
-On-chain settlement on SKALE takes 1-5 seconds. For a $0.01 article payment, making the reader wait for blockchain confirmation is absurd — it's like waiting for ACH clearance before reading a newspaper. The perceived value of the content doesn't justify the wait.
+On-chain settlement takes 1-5 seconds. For a $0.01 article payment, making the reader wait for blockchain confirmation is absurd — it's like waiting for ACH clearance before reading a newspaper. The perceived value of the content doesn't justify the wait.
 
 **Traditional flow:** Sign → Settle (1-5s) → Deliver content
 **Optimistic flow:** Sign → Deliver content immediately → Settle in background
@@ -459,7 +459,7 @@ Paperwall supports four networks: SKALE Testnet (`eip155:324705682`), Base Sepol
 
 ### Why These Four Networks
 
-**SKALE** was the original choice: EVM-compatible, ultra-low fees, making $0.01 transactions viable. Adding **Base** (Coinbase's L2) gives readers an on-ramp they may already have funds on via Coinbase and Coinbase Wallet.
+Both SKALE and Base are EVM-compatible, have USDC with EIP-3009, and have fees low enough for $0.01 payments. SKALE was the first one supported. Base came next, and many readers already have funds there through Coinbase and Coinbase Wallet. Nothing in the protocol ties Paperwall to these two.
 
 Having testnet and mainnet variants of both chains means:
 - Developers test end-to-end with free funds on a realistic stack
@@ -467,11 +467,18 @@ Having testnet and mainnet variants of both chains means:
 
 ### Priority Order Rationale
 
-The auto-selection priority is: SKALE Testnet → Base Sepolia → SKALE Mainnet → Base Mainnet.
+The auto-selection priority is: SKALE Testnet → Base Sepolia → SKALE Mainnet → Base Mainnet. The agent applies this order to meta tags and to HTTP 402.
 
-- **Testnets first:** during development and testing, testnet should be used preferentially to avoid accidentally spending real money. If a wallet has funds on both testnet and mainnet, testnet wins.
-- **SKALE before Base within each tier:** SKALE has lower per-transaction fees than Base. All else equal, the cheaper network is preferred.
+- **Testnets first:** during development and testing, testnet should be used preferentially to avoid accidentally spending real money. If a wallet has funds on both testnet and mainnet, testnet wins. In the extension, a payment approved in the popup uses the network shown there. If that is a real one and it can't be used, the reader is asked again before paying on another.
+- **Fixed order within each tier:** When both networks have enough funds, SKALE is used before Base.
 - **Priority is a tiebreaker, not a veto:** if the reader has a sufficient balance only on Base Mainnet, that network is used — regardless of priority.
+- **The reader can prefer a family in the agent:** `paperwall network prefer` moves SKALE or Base to the front inside each tier. Testnets still come first, so a preference alone never spends real money while test money can pay. With `--no-fallback` the other family is ruled out, testnet included.
+- **An unknown balance is not an empty one:** when no network that answered can pay, the agent uses the first one that did not answer. Otherwise, one RPC failure would look like a wallet without funds.
+- **An invalid preference blocks payments:** ignoring the file could pay on a family the reader ruled out.
+
+See the [agent CLI guide](agent-cli-guide.md#how-the-network-is-chosen) for the full order.
+
+In the extension, the reader can prefer SKALE or Base. The preference changes the order within each tier, so testnets still come first. It becomes a veto only if the reader turns off the use of the other network.
 
 ### Two-Tier Balance Cache
 
@@ -483,7 +490,7 @@ The extension (browser) and agent (Node.js CLI/server) both implement network se
 
 **The constraint:** sharing runtime logic between a Chrome extension (MV3 service worker, Web Crypto API, `chrome.*` APIs) and a Node.js process requires a package that works cleanly in both environments. At the time of implementation, the added packaging complexity of a shared `@paperwall/core` package was not justified for a ~50-line selection function.
 
-**The trade-off accepted:** the priority order and selection logic must be kept in sync manually. The logic is simple (sort by priority, filter by sufficient balance), well-tested in each package separately, and unlikely to diverge in practice. If the selection logic grows substantially (e.g., fee estimation, latency probing), extracting a shared package is the right next step.
+**The trade-off accepted:** the automatic order and selection logic must be kept in sync manually. The logic is simple (sort by priority, filter by sufficient balance), well-tested in each package separately, and unlikely to diverge in practice. If the selection logic grows substantially (e.g., fee estimation, latency probing), extracting a shared package is the right next step.
 
 ---
 
@@ -597,7 +604,20 @@ The rate limiter caps auto-pay at **5 attempts per origin per 60-second window**
 
 ### Why EIP-55 Address Validation
 
-The `payTo` address in the payment signal comes from the publisher's meta tag — it's publisher-controlled input that enters the extension unsanitized. A typo or manipulation in the address could send funds to the wrong destination. EIP-55 checksum validation (via `viem/getAddress`) catches malformed addresses before signing.
+The `payTo` address comes from one of two places: the payment signal in the publisher's page, or, when an offer has none and the page has a publisher key, `extra.payTo` in the facilitator's `GET /supported` response. Both are external input that enters the extension unsanitized. A typo or manipulation in the address could send funds to the wrong destination. Before signing, `viem/getAddress` rejects an address with the wrong length or wrong characters, and writes the others in the EIP-55 format.
+
+It doesn't detect a wrong digit: it ignores upper and lower case, which is where EIP-55 keeps the checksum. Publishers should make a small test payment after they set or change a wallet.
+
+An invalid `payTo` in the page is refused, never replaced by the facilitator's. An offer without a wallet on its own network is dropped, because the wallet of another network may not belong to the publisher there.
+
+### Why a Publisher Key Can Replace the Wallet
+
+A static page can't keep a secret, so the only credential it can carry is one that is safe to read. The publisher key identifies an account with the facilitator and gives no access to it: a client can use it to find the publisher's wallets and to pay them, nothing else. When the script has only the key, the publisher can change the wallet in the facilitator account without editing the site.
+
+- **The wallets are read again for every payment.** Without a publisher key, the extension caches `GET /supported` for 1 hour. With one, a cached answer could send a payment to a wallet the publisher replaced.
+- **The facilitator compares the wallets when the page has both.** A page with a publisher key and a `payTo` is only paid if that wallet is the one registered for the network. This catches a mistyped or outdated wallet. It doesn't protect against a tampered page: whoever can change the wallet there can also change the key.
+- **Client mode only.** In server mode the publisher's server calls the facilitator and already knows its wallet.
+- **Not tied to Kobaru.** The wallet travels in `extra.payTo`, which any facilitator can return.
 
 ### Why Normalize Origins Before Matching
 

@@ -32,31 +32,31 @@ export function clearSupportedCache(): void {
 
 /**
  * Fetches supported payment kinds from the facilitator.
- * Results are cached in-memory for 1 hour per facilitatorUrl+siteKey combo.
+ * Without a publisher key, results are cached in-memory for 1 hour per facilitatorUrl.
+ * With one, the answer holds the publisher's current wallets, so it is always
+ * fetched again: a cached one could send a payment to a wallet they replaced.
  */
 export async function getSupported(
   facilitatorUrl: string,
-  siteKey?: string,
+  publisherKey?: string,
+  timeoutMs?: number,
 ): Promise<SupportedResponse> {
-  // Validate facilitator URL for security
-  if (!isAllowedFacilitatorUrl(facilitatorUrl)) {
-    throw new FacilitatorError(
-      'Facilitator URL must be HTTPS and cannot be a private IP address',
-      'INVALID_URL',
-    );
-  }
+  requireAllowedUrl(facilitatorUrl);
 
-  const cacheKey = `${facilitatorUrl}|${siteKey ?? ''}`;
-  const cached = supportedCache.get(cacheKey);
+  const cached = publisherKey ? undefined : supportedCache.get(facilitatorUrl);
   if (cached && Date.now() - cached.timestamp < SUPPORTED_CACHE_TTL) {
     return cached.data;
   }
 
   const url = `${facilitatorUrl.replace(/\/$/, '')}/supported`;
-  const headers = buildHeaders(siteKey);
-
-  const data = await fetchWithTimeout(url, { method: 'GET', headers }, readJson<SupportedResponse>);
-  supportedCache.set(cacheKey, { data, timestamp: Date.now() });
+  const headers = buildHeaders(publisherKey);
+  const data = await fetchWithTimeout(
+    url,
+    { method: 'GET', headers, ...(publisherKey ? { cache: 'no-store' as const } : {}) },
+    readSupported,
+    timeoutMs,
+  );
+  if (!publisherKey) supportedCache.set(facilitatorUrl, { data, timestamp: Date.now() });
   return data;
 }
 
@@ -65,20 +65,14 @@ export async function getSupported(
  */
 export async function verify(
   facilitatorUrl: string,
-  siteKey: string | undefined,
+  publisherKey: string | undefined,
   payload: PaymentPayload,
   requirements: PaymentRequirements,
 ): Promise<VerifyResponse> {
-  // Validate facilitator URL for security
-  if (!isAllowedFacilitatorUrl(facilitatorUrl)) {
-    throw new FacilitatorError(
-      'Facilitator URL must be HTTPS and cannot be a private IP address',
-      'INVALID_URL',
-    );
-  }
+  requireAllowedUrl(facilitatorUrl);
 
   const url = `${facilitatorUrl.replace(/\/$/, '')}/verify`;
-  const headers = buildHeaders(siteKey);
+  const headers = buildHeaders(publisherKey);
 
   return fetchWithTimeout(url, {
     method: 'POST',
@@ -105,20 +99,14 @@ const REFUSED_STATUSES: ReadonlySet<number> = new Set([400, 401, 402, 403, 404, 
  */
 export async function settle(
   facilitatorUrl: string,
-  siteKey: string | undefined,
+  publisherKey: string | undefined,
   payload: PaymentPayload,
   requirements: PaymentRequirements,
 ): Promise<SettleResponse> {
-  // Validate facilitator URL for security
-  if (!isAllowedFacilitatorUrl(facilitatorUrl)) {
-    throw new FacilitatorError(
-      'Facilitator URL must be HTTPS and cannot be a private IP address',
-      'INVALID_URL',
-    );
-  }
+  requireAllowedUrl(facilitatorUrl);
 
   const url = `${facilitatorUrl.replace(/\/$/, '')}/settle`;
-  const headers = buildHeaders(siteKey);
+  const headers = buildHeaders(publisherKey);
 
   let status: number;
   let result: Partial<SettleResponse> & { readonly error?: unknown };
@@ -161,6 +149,11 @@ export async function settle(
 
 // ── URL Validation ──────────────────────────────────────────────
 
+function requireAllowedUrl(url: string): void {
+  if (isAllowedFacilitatorUrl(url)) return;
+  throw new FacilitatorError('Facilitator URL must be HTTPS and cannot be a private IP address', 'INVALID_URL');
+}
+
 /**
  * Validates that a facilitator URL is safe to use.
  * Enforces HTTPS and blocks private/internal IPs to prevent SSRF.
@@ -188,11 +181,11 @@ function isAllowedFacilitatorUrl(url: string): boolean {
 // ── Internal Helpers ─────────────────────────────────────────────
 
 function buildHeaders(
-  siteKey?: string,
+  publisherKey?: string,
 ): Record<string, string> {
   const headers: Record<string, string> = {};
-  if (siteKey) {
-    headers['Authorization'] = `Bearer ${siteKey}`;
+  if (publisherKey) {
+    headers['Authorization'] = `Bearer ${publisherKey}`;
   }
   return headers;
 }
@@ -202,16 +195,19 @@ async function fetchWithTimeout<T>(
   url: string,
   options: RequestInit,
   read: (response: Response) => Promise<T>,
+  timeoutMs = REQUEST_TIMEOUT_MS,
 ): Promise<T> {
   const controller = new AbortController();
   const timeoutId = setTimeout(
     () => controller.abort(),
-    REQUEST_TIMEOUT_MS,
+    timeoutMs,
   );
 
   try {
     return await read(await fetch(url, {
       ...options,
+      // A redirect could lead to an address that requireAllowedUrl refuses
+      redirect: 'error',
       signal: controller.signal,
     }));
   } finally {
@@ -221,16 +217,34 @@ async function fetchWithTimeout<T>(
 
 async function readJson<T>(response: Response): Promise<T> {
   await assertOk(response);
-  return (await response.json()) as T;
+  const body: unknown = await response.json().catch((err: unknown) => {
+    // A dropped or timed out body is a network error, not an answer
+    if (err instanceof SyntaxError) return null;
+    throw err;
+  });
+  if (body === null || typeof body !== 'object') throw malformedAnswer();
+  return body as T;
+}
+
+async function readSupported(response: Response): Promise<SupportedResponse> {
+  const data = await readJson<SupportedResponse>(response);
+  if (!Array.isArray(data.kinds)) throw malformedAnswer();
+  return { ...data, kinds: data.kinds.filter((kind) => kind !== null && typeof kind === 'object') };
+}
+
+function malformedAnswer(): FacilitatorError {
+  return new FacilitatorError('The facilitator sent a malformed answer', 'FACILITATOR_ERROR');
 }
 
 async function assertOk(response: Response): Promise<void> {
   if (response.ok) return;
+  const refused = REFUSED_STATUSES.has(response.status);
 
   if (response.status === 401) {
     throw new FacilitatorError(
-      'Unauthorized: invalid or missing site key',
+      'Unauthorized: invalid or missing publisher key',
       'UNAUTHORIZED',
+      refused,
     );
   }
 
@@ -238,21 +252,23 @@ async function assertOk(response: Response): Promise<void> {
     throw new FacilitatorError(
       'Facilitator rate limit exceeded',
       'RATE_LIMITED',
+      refused,
     );
   }
 
   // Try to parse error body
   let message = `Facilitator error: HTTP ${response.status}`;
   try {
-    const body = (await response.json()) as { error?: string };
-    if (body.error) {
-      message = body.error;
+    const body = (await response.json()) as { error?: unknown; invalidReason?: unknown };
+    const reason = body.invalidReason ?? body.error;
+    if (typeof reason === 'string' && reason) {
+      message = reason.slice(0, MAX_TEXT_LENGTH);
     }
   } catch {
     // Ignore parse errors
   }
 
-  throw new FacilitatorError(message, 'FACILITATOR_ERROR');
+  throw new FacilitatorError(message, 'FACILITATOR_ERROR', refused);
 }
 
 /** The payment may have gone through, although no confirmation arrived. */
@@ -268,10 +284,13 @@ export class SettlementUnknownError extends Error {
 
 export class FacilitatorError extends Error {
   readonly code: string;
+  /** Set by /supported and /verify for a status in REFUSED_STATUSES. From settle(), every FacilitatorError is a refusal. */
+  readonly refused: boolean;
 
-  constructor(message: string, code: string) {
+  constructor(message: string, code: string, refused = false) {
     super(message);
     this.name = 'FacilitatorError';
     this.code = code;
+    this.refused = refused;
   }
 }

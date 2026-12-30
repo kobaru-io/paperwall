@@ -48,7 +48,7 @@ export interface ActivePageState extends PageIdentity {
   readonly price: string;
   readonly network: string;
   readonly mode: string;
-  readonly siteKey?: string;
+  readonly publisherKey?: string;
   readonly signal: {
     readonly x402Version: number;
     readonly resource: { readonly url: string; readonly mimeType?: string };
@@ -57,12 +57,20 @@ export interface ActivePageState extends PageIdentity {
       readonly network: string;
       readonly amount: string;
       readonly asset: string;
-      readonly payTo: string;
+      /** Missing when the page only names a publisher key. */
+      readonly payTo?: string;
       readonly maxTimeoutSeconds?: number;
       readonly extra?: Record<string, unknown>;
     }>;
   };
   readonly optimistic: boolean;
+  /** Real networks that refused a signed payment. Cleared when no other real one can be paid. */
+  readonly refusedNetworks?: readonly string[];
+  /**
+   * Set before a payment is signed for a real network. From then on only the reader
+   * may use real money, and that payment may go through even after a refusal.
+   */
+  readonly realPaymentSigned?: boolean;
 }
 
 type PagePayments = Readonly<Record<string, PagePayment>>;
@@ -86,8 +94,24 @@ export function getActivePage(tabId: number): Promise<ActivePageState | undefine
   return read<ActivePageState>(PAGE_PREFIX + tabId);
 }
 
-export function setActivePage(tabId: number, page: ActivePageState): Promise<void> {
-  return enqueueWrite(() => chrome.storage.session.set({ [PAGE_PREFIX + tabId]: page }));
+/**
+ * Remembers the page a tab shows, only for a reader who has a wallet: they agree
+ * to the use of their data before creating one. Returns whether it did. The
+ * wallet is read inside the queue, or a reader leaving the page could be
+ * handled first and the page would stay open. A page that announces itself again
+ * keeps what is known about its refused payments.
+ */
+export function setActivePage(tabId: number, page: ActivePageState): Promise<boolean> {
+  return enqueueWrite(async () => {
+    const { wallet } = await chrome.storage.local.get('wallet');
+    if (!wallet) return false;
+    const stored = await getActivePage(tabId);
+    const known = stored && isSamePage(stored, page)
+      ? { refusedNetworks: stored.refusedNetworks, realPaymentSigned: stored.realPaymentSigned }
+      : {};
+    await chrome.storage.session.set({ [PAGE_PREFIX + tabId]: { ...page, ...known } });
+    return true;
+  });
 }
 
 /**

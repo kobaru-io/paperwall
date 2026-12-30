@@ -2,7 +2,7 @@
 
 Paperwall's A2A (Agent-to-Agent) server enables autonomous AI agents to discover and pay for paywalled web content using the [A2A protocol](https://a2a-protocol.org/). It wraps the existing `fetchWithPayment()` engine behind a standard A2A interface -- JSON-RPC 2.0 over HTTP, with structured [AP2 payment receipts](https://ap2-protocol.org/).
 
-The server follows an operator-funded wallet model: you (the operator) fund a wallet with USDC on SKALE, configure spending limits, and start the server. Other AI agents make requests against your wallet's budget.
+The server follows an operator-funded wallet model: you (the operator) fund a wallet with USDC, configure spending limits, and start the server. Other AI agents make requests against your wallet's budget.
 
 ---
 
@@ -14,7 +14,7 @@ The server follows an operator-funded wallet model: you (the operator) fund a wa
 - [Getting started (Local)](#getting-started-local)
   - [1. Install the CLI](#1-install-the-cli)
   - [2. Create a wallet](#2-create-a-wallet)
-  - [3. Fund the wallet with USDC on SKALE](#3-fund-the-wallet-with-usdc-on-skale)
+  - [3. Fund the wallet with USDC](#3-fund-the-wallet-with-usdc)
   - [4. Set spending limits](#4-set-spending-limits)
   - [5. Start the server](#5-start-the-server)
   - [6. (Optional) Set access keys](#6-optional-set-access-keys)
@@ -60,7 +60,7 @@ The [A2A protocol](https://a2a-protocol.org/) defines a standard way for AI agen
 
 4. **Response** -- The server returns the fetched content (or a decline reason) along with the structured receipt.
 
-All payments settle on the SKALE network, which has ultra-low fees. This makes sub-cent micropayments economically viable -- nearly the full payment amount goes to the publisher.
+The payment settles on a network that the publisher accepts and your wallet has funds on. The facilitator pays the network fee, so the reader pays exactly the listed price and the publisher receives all of it.
 
 ---
 
@@ -77,7 +77,7 @@ Every request through the A2A server produces an AP2 receipt that tracks the pay
 
 - **settled** -- Payment completed on-chain and content was delivered. The receipt includes transaction hash (`txHash`), network identifier (CAIP-2 format), payer and payee addresses, amount paid (both raw smallest-unit and human-readable), and block explorer verification URL.
 
-- **declined** -- A budget check failed before payment was attempted. The receipt includes decline reason (`budget_exceeded`, `max_price_exceeded`, or `invalid_budget`), which limit was hit (`per_request`, `daily`, `total`, `max_price`, or `invalid_budget` when the stored budget itself is malformed), the limit value that was exceeded, and the requested amount.
+- **declined** -- A budget check failed, or a stored setting is invalid, before payment was attempted. The receipt includes decline reason (`budget_exceeded`, `max_price_exceeded`, `invalid_budget`, or `invalid_network_preference`), which limit was hit (`per_request`, `daily`, `total`, `max_price`, or the reason itself when the stored budget or [network preference](agent-cli-guide.md#network-commands) is invalid), the limit value that was exceeded, and the requested amount. For `invalid_network_preference`, the limit value is always `0.00` and the requested amount is `null`.
 
 Receipts are stored as append-only JSONL at `~/.paperwall/receipts.jsonl`. Each line is a self-contained JSON object, making the file easy to parse, stream, and back up.
 
@@ -101,7 +101,7 @@ Blockchain-native with direct wallet usage. The wallet IS the payment method (EV
 EVM addresses captured in receipts. On-chain verification via CAIP-2 network identifiers and block explorer URLs. Every payment is publicly verifiable on the blockchain.
 
 **Decline reasons and accountability**
-Structured decline context maps to budget violations: `budget_exceeded` (which limit: per_request, daily, total), `max_price_exceeded`, or `invalid_budget` (the stored budget is malformed, so every payment is refused). Agents know exactly why requests fail and can adjust behavior.
+Structured decline context maps to budget violations and invalid settings: `budget_exceeded` (which limit: per_request, daily, total), `max_price_exceeded`, `invalid_budget` (the stored budget is malformed, so every payment is refused), or `invalid_network_preference` (the same for the stored network preference). Agents know exactly why requests fail and can adjust behavior.
 
 **Agent activity tracking and risk signals**
 Receipts include request source (`a2a-rpc`, `cli`, `direct-api`), agent first-seen timestamp, and historical request count. Enables fraud detection (unusual request spikes, new agent sudden high volume) without collecting IP addresses or user agents.
@@ -167,7 +167,7 @@ This generates an Ethereum keypair, encrypts the private key with machine-bound 
 
 **Note for Docker/K8s:** If you plan to containerize the server, see [Docker deployment](#docker-deployment) for how to use environment-injected encryption instead.
 
-### 3. Fund the wallet with USDC on SKALE
+### 3. Fund the wallet with USDC
 
 Get your wallet address:
 
@@ -175,7 +175,7 @@ Get your wallet address:
 paperwall wallet address
 ```
 
-Transfer USDC to this address on the SKALE network. SKALE has ultra-low fees, so the wallet does not need native tokens for gas.
+Transfer USDC to this address on any [supported network](agent-cli-guide.md#supported-networks). The wallet does not need native tokens for gas, because the facilitator pays the network fee.
 
 ### 4. Set spending limits
 
@@ -199,7 +199,7 @@ The server logs its status to stderr:
 [paperwall]   Discovery: http://localhost:4000/.well-known/agent-card.json
 [paperwall]   Receipts: http://localhost:4000/receipts
 [paperwall]   Wallet: 0x1234...abcd
-[paperwall]   Network: eip155:324705682
+[paperwall]   Network: automatic
 [paperwall]   Auth TTL: 300s
 [paperwall]   Access control: open
 ```
@@ -252,7 +252,7 @@ PAPERWALL_WALLET_KEY=base64-32bytes   # 32-byte encryption key for wallet (recom
 # Common variables
 PAPERWALL_ACCESS_KEYS=key1,key2       # Bearer tokens for auth (optional)
 PAPERWALL_AUTH_TTL=600                # Authorization TTL in seconds (default: 300)
-PAPERWALL_NETWORK=eip155:324705682    # Network (default: SKALE testnet)
+PAPERWALL_NETWORK=eip155:324705682    # Pay only on this network (default: automatic)
 PAPERWALL_OPTIMISTIC=false            # Wait for on-chain settlement before returning content (default: optimistic)
 ```
 
@@ -335,7 +335,7 @@ Config values are resolved with the following precedence (highest to lowest):
 |---------|----------|---------------------|-------------|---------|
 | Port | `--port` | `PAPERWALL_PORT` | `server.json` | `4000` |
 | Host | `--host` | `PAPERWALL_HOST` | `server.json` | `0.0.0.0` |
-| Network | `--network` | `PAPERWALL_NETWORK` | `server.json` | `eip155:324705682` |
+| Network | `--network` | `PAPERWALL_NETWORK` | `server.json` | automatic |
 | Auth TTL | `--auth-ttl` | `PAPERWALL_AUTH_TTL` | `server.json` | `300` (5 minutes) |
 | Access keys | -- | `PAPERWALL_ACCESS_KEYS` (comma-separated) | `server.json` | none (open access) |
 | Optimistic settlement | -- | `PAPERWALL_OPTIMISTIC` (`false` or `0`, case-insensitive, disables it; any other value keeps it on) | -- | enabled |
@@ -360,6 +360,8 @@ The config file is located at `~/.paperwall/server.json`. Example:
   "accessKeys": ["my-secret-key-1", "my-secret-key-2"]
 }
 ```
+
+Remove `network` to let the server choose for each payment. It then follows the preference set with [`paperwall network prefer`](agent-cli-guide.md#network-commands), and a change applies at once.
 
 ---
 
@@ -743,7 +745,7 @@ Environment-injected encryption stores the wallet file encrypted (at `~/.paperwa
 
 > **Security warning:** Never commit `PAPERWALL_PRIVATE_KEY` or `PAPERWALL_WALLET_KEY` to source control. Use Docker secrets, a secrets manager, or encrypted environment variables in production.
 
-Mount a volume at `/app/.paperwall` to persist receipts and budget configuration across container restarts. Without a volume, receipt history is lost when the container stops.
+Mount a volume at `/app/.paperwall` to persist receipts, budget configuration and the [network preference](agent-cli-guide.md#network-commands) across container restarts. Without a volume, they are lost when the container stops, and the network choice becomes automatic again: without persistent storage, set `PAPERWALL_NETWORK` to allow only one network.
 
 The default `CMD` in the Dockerfile is `serve`, so `paperwall serve` runs automatically. You can override it to run other commands (e.g., `paperwall budget status`).
 
@@ -1343,6 +1345,7 @@ if (data?.ok) {
 | `message/send` returns `"error": "url parameter is required"` | The message parts do not contain a `data` part with a `url` field | Send a `data` part with `{ "url": "https://..." }` (see request format above) |
 | Receipt shows `ap2Stage: "declined"` with `budget_exceeded` | A budget limit was hit | Check budget with `paperwall budget status` and increase limits with `budget set` |
 | Request fails with `invalid_budget` | `~/.paperwall/budget.json` is unreadable or holds a malformed limit (e.g. written by an older version); all payments are refused | Run `paperwall budget status` to see the bad key, then replace it with `paperwall budget set`. If the key is `budget.json`, the file itself cannot be parsed or is not a JSON object: repair or delete it |
+| Request fails with `invalid_network_preference` | `~/.paperwall/network.json` is unreadable or invalid; all payments are refused | Run `paperwall network prefer` or `paperwall network reset` |
 | Request fails with `invalid_max_price` or `invalid_url` | The request's `maxPrice` or `url` is malformed | Fix the request data; retrying it unchanged will not help |
 | Receipt shows `ap2Stage: "declined"` with `max_price_exceeded` | The content price exceeds the `maxPrice` in the request | Increase the `maxPrice` value in the request data, or omit it to use the per-request budget limit |
 | Content returned but no payment in response | The page was not paywalled | This is normal. Free content returns `"payment": null` with an `intent` receipt |

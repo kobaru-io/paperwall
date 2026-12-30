@@ -1,7 +1,8 @@
 /**
  * Integration Test: A2A Server
  *
- * Tests the Agent-to-Agent protocol server:
+ * Tests the Agent-to-Agent protocol server, started for this file on a free
+ * port with its own home:
  * - Agent card discovery
  * - JSON-RPC 2.0 message/send endpoint
  * - Receipt tracking and viewing
@@ -10,11 +11,10 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { tmpdir } from 'os';
-import { join } from 'path';
-import { mkdir, rm } from 'fs/promises';
+import { rm } from 'fs/promises';
 import { randomBytes } from 'crypto';
 import { readFileSync } from 'fs';
+import { createTestDir, createTestWallet, startAgentServer, startDemoServer } from './setup';
 
 const AGENT_VERSION = (
   JSON.parse(
@@ -24,44 +24,66 @@ const AGENT_VERSION = (
 
 describe('A2A Server Integration', () => {
   let testDir: string;
-  let serverUrl: string;
-  let accessKey: string;
+  let demo: Awaited<ReturnType<typeof startDemoServer>>;
+  let server: Awaited<ReturnType<typeof startAgentServer>>;
+  const accessKey = 'test-key-' + randomBytes(16).toString('hex');
 
   beforeAll(async () => {
-    testDir = join(tmpdir(), 'paperwall-a2a-test-' + randomBytes(8).toString('hex'));
-    await mkdir(testDir, { recursive: true });
-
-    serverUrl = 'http://localhost:4000';
-    accessKey = 'test-key-' + randomBytes(16).toString('hex');
-
-    // Note: In real tests, we'd start the A2A server here
-    // spawn('node', ['dist/cli.js', 'serve', '--port', '4000'])
+    testDir = await createTestDir();
+    demo = await startDemoServer();
+    const { privateKey } = await createTestWallet();
+    // With one network the price is checked first, without reading balances from the network
+    server = await startAgentServer(testDir, { privateKey, accessKey, network: 'eip155:324705682' });
   });
 
-  // Helper to check if server is available
-  async function isServerAvailable(): Promise<boolean> {
-    try {
-      const response = await fetch(`${serverUrl}/health`, {
-        signal: AbortSignal.timeout(1000),
-      });
-      return response.ok;
-    } catch {
-      return false;
-    }
-  }
-
   afterAll(async () => {
+    await server?.stop();
+    await demo?.stop();
     await rm(testDir, { recursive: true, force: true });
   });
 
-  it('exposes agent card at /.well-known/agent-card.json (public endpoint)', async () => {
-    const available = await isServerAvailable();
-    if (!available) {
-      console.log('⊘ A2A server not running, skipping test');
-      return;
-    }
+  function rpc(body: unknown, key: string | null = accessKey): Promise<Response> {
+    return fetch(`${server.url}/rpc`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(key !== null && { Authorization: `Bearer ${key}` }),
+      },
+      body: JSON.stringify(body),
+    });
+  }
 
-    const response = await fetch(`${serverUrl}/.well-known/agent-card.json`);
+  /** Ask the agent for a page and return the message it answers with. */
+  async function askFor(url: string, maxPrice: string) {
+    const response = await rpc({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'message/send',
+      params: {
+        message: {
+          kind: 'message',
+          messageId: 'test-' + randomBytes(8).toString('hex'),
+          role: 'user',
+          parts: [{ kind: 'data', data: { url, maxPrice } }],
+        },
+      },
+    });
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body).toMatchObject({ jsonrpc: '2.0', id: 1, result: { status: { state: 'completed' } } });
+    return body.result.status.message;
+  }
+
+  async function receipts(query = ''): Promise<string> {
+    const response = await fetch(`${server.url}/receipts${query}`, {
+      headers: { Authorization: `Bearer ${accessKey}` },
+    });
+    expect(response.status).toBe(200);
+    return response.text();
+  }
+
+  it('exposes agent card at /.well-known/agent-card.json (public endpoint)', async () => {
+    const response = await fetch(`${server.url}/.well-known/agent-card.json`);
 
     expect(response.status).toBe(200);
 
@@ -84,13 +106,7 @@ describe('A2A Server Integration', () => {
   });
 
   it('health check endpoint returns ok', async () => {
-    const available = await isServerAvailable();
-    if (!available) {
-      console.log('⊘ A2A server not running, skipping test');
-      return;
-    }
-
-    const response = await fetch(`${serverUrl}/health`);
+    const response = await fetch(`${server.url}/health`);
 
     expect(response.status).toBe(200);
 
@@ -98,382 +114,67 @@ describe('A2A Server Integration', () => {
     expect(health).toEqual({ status: 'ok' });
   });
 
-  it('RPC endpoint requires authentication when access keys configured', async () => {
-    const available = await isServerAvailable();
-    if (!available) {
-      console.log('⊘ A2A server not running, skipping test');
-      return;
-    }
+  it.each([['no key', null], ['a wrong key', 'wrong-key-12345']])('RPC endpoint rejects %s', async (_name, key) => {
+    const response = await rpc({ jsonrpc: '2.0', id: 1, method: 'message/send', params: {} }, key);
 
-    const response = await fetch(`${serverUrl}/rpc`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        jsonrpc: '2.0',
-        id: 1,
-        method: 'message/send',
-        params: {
-          message: {
-            kind: 'message',
-            messageId: 'test-' + randomBytes(8).toString('hex'),
-            role: 'user',
-            parts: [],
-          },
-        },
-      }),
-    });
-
-    if (response.status === 401) {
-      // Access keys are configured, auth required
-      expect(response.status).toBe(401);
-    } else {
-      // No access keys configured, should work
-      expect(response.status).toBe(200);
-    }
+    expect(response.status).toBe(401);
   });
 
-  it('RPC endpoint accepts valid Bearer token', async () => {
-    const available = await isServerAvailable();
-    if (!available) {
-      console.log('⊘ A2A server not running, skipping test');
-      return;
-    }
+  it('fetches a free page and records its receipt', async () => {
+    const url = `${demo.url}/index.html`;
 
-    const response = await fetch(`${serverUrl}/rpc`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${accessKey}`,
-      },
-      body: JSON.stringify({
-        jsonrpc: '2.0',
-        id: 1,
-        method: 'message/send',
-        params: {
-          message: {
-            kind: 'message',
-            messageId: 'test-' + randomBytes(8).toString('hex'),
-            role: 'user',
-            parts: [
-              {
-                kind: 'data',
-                data: {
-                  url: 'http://example.com/test',
-                  maxPrice: '0.10',
-                },
-              },
-            ],
-          },
-        },
-      }),
+    const message = await askFor(url, '0.10');
+
+    expect(message.role).toBe('agent');
+    expect(message.parts[0].data).toMatchObject({
+      ok: true,
+      content: expect.stringContaining('<!DOCTYPE html>'),
+      payment: null,
+      receipt: { ap2Stage: 'intent', url },
     });
-
-    // Should either succeed or return 401 if access key doesn't match
-    expect([200, 401]).toContain(response.status);
+    expect(await receipts('?stage=intent')).toContain(url);
   });
 
-  it('RPC endpoint processes fetch requests and returns content', async () => {
-    const available = await isServerAvailable();
-    if (!available) {
-      console.log('⊘ A2A server not running, skipping test');
-      return;
-    }
+  it('declines a price above maxPrice and records its receipt', async () => {
+    const url = `${demo.url}/articles/article-1.html`;
 
-    const messageId = 'test-' + randomBytes(8).toString('hex');
+    const message = await askFor(url, '0.001');
 
-    const response = await fetch(`${serverUrl}/rpc`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${accessKey}`,
-      },
-      body: JSON.stringify({
-        jsonrpc: '2.0',
-        id: 1,
-        method: 'message/send',
-        params: {
-          message: {
-            kind: 'message',
-            messageId,
-            role: 'user',
-            parts: [
-              {
-                kind: 'data',
-                data: {
-                  url: 'https://example.com',
-                  maxPrice: '0.10',
-                },
-              },
-            ],
-          },
-        },
-      }),
+    expect(message.parts[0].data).toMatchObject({
+      ok: false,
+      error: 'max_price_exceeded',
+      receipt: { ap2Stage: 'declined' },
     });
-
-    if (response.status === 200) {
-      const result = await response.json();
-
-      expect(result.jsonrpc).toBe('2.0');
-      expect(result.id).toBe(1);
-
-      // Should have a result (A2A Task object)
-      if (result.result) {
-        const task = result.result;
-        // Response message is in status.message (A2A SDK format)
-        if (task.status?.message) {
-          expect(task.status.message.role).toBe('agent');
-          expect(task.status.message.parts).toBeDefined();
-        }
-      }
-    }
+    expect(await receipts('?stage=declined')).toContain(url);
+    expect(await receipts('?stage=settled')).not.toContain(url);
+    expect(await receipts('?from=2020-01-01&to=2099-12-31')).toContain(url);
+    expect(await receipts('?from=2020-01-01&to=2020-12-31')).not.toContain(url);
+    expect(await receipts('?from=2099-01-01')).not.toContain(url);
   });
 
   it('receipts endpoint requires authentication', async () => {
-    const available = await isServerAvailable();
-    if (!available) {
-      console.log('⊘ A2A server not running, skipping test');
-      return;
-    }
+    const response = await fetch(`${server.url}/receipts`);
 
-    const response = await fetch(`${serverUrl}/receipts`);
-
-    // Either 401 (auth required) or 200 (no auth configured)
-    expect([200, 401]).toContain(response.status);
+    expect(response.status).toBe(401);
   });
 
-  it('receipts endpoint returns HTML with valid Bearer token', async () => {
-    const available = await isServerAvailable();
-    if (!available) {
-      console.log('⊘ A2A server not running, skipping test');
-      return;
-    }
-
-    const response = await fetch(`${serverUrl}/receipts`, {
-      headers: {
-        'Authorization': `Bearer ${accessKey}`,
-      },
+  it('receipts endpoint returns HTML with security headers', async () => {
+    const response = await fetch(`${server.url}/receipts`, {
+      headers: { Authorization: `Bearer ${accessKey}` },
     });
 
-    if (response.status === 200) {
-      const html = await response.text();
-
-      expect(html).toContain('<!DOCTYPE html>');
-      expect(html).toContain('Receipt');
-
-      // Should have security headers
-      expect(response.headers.get('x-frame-options')).toBe('DENY');
-      expect(response.headers.get('x-content-type-options')).toBe('nosniff');
-    }
-  });
-
-  it('receipts endpoint supports filtering by stage', async () => {
-    const available = await isServerAvailable();
-    if (!available) {
-      console.log('⊘ A2A server not running, skipping test');
-      return;
-    }
-
-    const response = await fetch(`${serverUrl}/receipts?stage=settled`, {
-      headers: {
-        'Authorization': `Bearer ${accessKey}`,
-      },
-    });
-
-    if (response.status === 200) {
-      const html = await response.text();
-      expect(html).toContain('<!DOCTYPE html>');
-    }
-  });
-
-  it('receipts endpoint supports date range filtering', async () => {
-    const available = await isServerAvailable();
-    if (!available) {
-      console.log('⊘ A2A server not running, skipping test');
-      return;
-    }
-
-    const response = await fetch(
-      `${serverUrl}/receipts?from=2026-01-01&to=2026-12-31`,
-      {
-        headers: {
-          'Authorization': `Bearer ${accessKey}`,
-        },
-      }
-    );
-
-    if (response.status === 200) {
-      const html = await response.text();
-      expect(html).toContain('<!DOCTYPE html>');
-    }
-  });
-
-  it('creates AP2 receipts for payment requests', async () => {
-    const available = await isServerAvailable();
-    if (!available) {
-      console.log('⊘ A2A server not running, skipping test');
-      return;
-    }
-
-    const messageId = 'receipt-test-' + randomBytes(8).toString('hex');
-
-    // Make a payment request
-    await fetch(`${serverUrl}/rpc`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${accessKey}`,
-      },
-      body: JSON.stringify({
-        jsonrpc: '2.0',
-        id: 1,
-        method: 'message/send',
-        params: {
-          message: {
-            kind: 'message',
-            messageId,
-            role: 'user',
-            parts: [
-              {
-                kind: 'data',
-                data: {
-                  url: 'http://example.com/article',
-                  maxPrice: '0.01',
-                },
-              },
-            ],
-          },
-        },
-      }),
-    });
-
-    // Check receipts
-    const receiptsResponse = await fetch(`${serverUrl}/receipts`, {
-      headers: {
-        'Authorization': `Bearer ${accessKey}`,
-      },
-    });
-
-    if (receiptsResponse.status === 200) {
-      const html = await receiptsResponse.text();
-      // Should contain some receipt data (if any payments were made)
-      expect(html).toBeTruthy();
-    }
-  });
-
-  it('handles budget exceeded with declined receipt', async () => {
-    const available = await isServerAvailable();
-    if (!available) {
-      console.log('⊘ A2A server not running, skipping test');
-      return;
-    }
-
-    // This would require setting a very low budget and requesting expensive content
-    const messageId = 'budget-test-' + randomBytes(8).toString('hex');
-
-    const response = await fetch(`${serverUrl}/rpc`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${accessKey}`,
-      },
-      body: JSON.stringify({
-        jsonrpc: '2.0',
-        id: 1,
-        method: 'message/send',
-        params: {
-          message: {
-            kind: 'message',
-            messageId,
-            role: 'user',
-            parts: [
-              {
-                kind: 'data',
-                data: {
-                  url: 'http://example.com/expensive',
-                  maxPrice: '0.001', // Very low max price
-                },
-              },
-            ],
-          },
-        },
-      }),
-    });
-
-    // Should handle gracefully (either success if within budget, or error)
-    expect([200, 400, 500]).toContain(response.status);
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain('<!DOCTYPE html>');
+    expect(html).toContain('Receipt');
+    expect(response.headers.get('x-frame-options')).toBe('DENY');
+    expect(response.headers.get('x-content-type-options')).toBe('nosniff');
   });
 
   it('rejects requests with invalid JSON-RPC format', async () => {
-    const available = await isServerAvailable();
-    if (!available) {
-      console.log('⊘ A2A server not running, skipping test');
-      return;
-    }
+    const response = await rpc({ foo: 'bar' }); // Missing required fields
 
-    const response = await fetch(`${serverUrl}/rpc`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${accessKey}`,
-      },
-      body: JSON.stringify({
-        // Missing required fields
-        foo: 'bar',
-      }),
-    });
-
-    if (response.status === 200) {
-      const result = await response.json();
-      // Should be a JSON-RPC error response
-      expect(result.error).toBeDefined();
-    } else {
-      expect([400, 401]).toContain(response.status);
-    }
-  });
-
-  it('handles timing-safe key comparison for access control', async () => {
-    const available = await isServerAvailable();
-    if (!available) {
-      console.log('⊘ A2A server not running, skipping test');
-      return;
-    }
-
-    // Try with wrong key
-    const response1 = await fetch(`${serverUrl}/rpc`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': 'Bearer wrong-key-12345',
-      },
-      body: JSON.stringify({
-        jsonrpc: '2.0',
-        id: 1,
-        method: 'message/send',
-        params: {},
-      }),
-    });
-
-    // Try with correct key
-    const response2 = await fetch(`${serverUrl}/rpc`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${accessKey}`,
-      },
-      body: JSON.stringify({
-        jsonrpc: '2.0',
-        id: 1,
-        method: 'message/send',
-        params: {},
-      }),
-    });
-
-    // If access keys are configured, wrong key should fail
-    if (response1.status === 401 || response2.status === 401) {
-      expect(response1.status).toBe(401);
-      expect([200, 400]).toContain(response2.status); // May fail on validation but not auth
-    }
+    expect(response.status).toBe(200);
+    expect((await response.json()).error).toMatchObject({ code: -32600 });
   });
 });
