@@ -4,7 +4,7 @@ import { showBadge, removeBadge } from './badge';
 import { initMessaging, destroyMessaging } from './messaging';
 import type { PaperwallConfig } from './types';
 
-export const VERSION = '0.3.0';
+export const VERSION = '0.4.0';
 
 /**
  * A live Paperwall SDK instance with a destroy() method.
