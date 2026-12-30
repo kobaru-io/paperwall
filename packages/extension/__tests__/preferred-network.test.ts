@@ -143,7 +143,7 @@ describe('preferred network', () => {
       expect(Object.keys((await approve(shown))['networkBalances'] as object)).toEqual([BASE, SKALE]);
     });
 
-    it('tries the others in the preferred order after the approved one', async () => {
+    it('signs for no other network after a real one was approved', async () => {
       setBalances({ [SKALE_MAINNET]: '1000000' });
       facilitatorTakesEverything();
       answers['/verify'] = () => json({ isValid: false });
@@ -153,9 +153,9 @@ describe('preferred network', () => {
       expect(shown).toMatchObject({ network: SKALE_MAINNET });
 
       setBalances(RICH);
-      expect((await approve(shown))['success']).toBe(false);
+      expect(await approve(shown)).toMatchObject({ success: false, approvalNeeded: true });
 
-      expect(signedOn()).toEqual([SKALE_MAINNET, BASE, SKALE, BASE_MAINNET]);
+      expect(signedOn()).toEqual([SKALE_MAINNET]);
     });
   });
 
@@ -228,9 +228,6 @@ describe('preferred network', () => {
     it('refuses an approved network of another family', async () => {
       await prefer(BASE_ONLY);
       await announce(withWallets(SKALE, BASE));
-      await chrome.storage.session.set({
-        'activePage:1': { ...(await chrome.storage.session.get('activePage:1'))['activePage:1'], network: SKALE },
-      });
 
       const url = 'https://example.com/article';
       expect(await approve({ pageId: 'doc-1', url, price: '10000', network: SKALE, networkPreference: BASE_ONLY }))

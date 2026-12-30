@@ -17,6 +17,7 @@ PAY FOR CONTENT
 • Once you have a wallet, the Paperwall icon shows a $ badge when a page asks for payment. Open it to see the site, the price and the network.
 • Paperwall picks a network where you have enough balance.
 • If you want, choose Base or SKALE as your preferred network in Settings, and whether the other one can be used when it can't pay.
+• With real USDC, your approval covers only the network shown. Paperwall asks again before paying on another one.
 • Pay once, pay and auto-approve the site, or reject. You can also block a site so it never asks again.
 
 AUTO-PAY AND BUDGETS

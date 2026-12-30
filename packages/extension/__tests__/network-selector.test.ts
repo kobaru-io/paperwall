@@ -1,12 +1,17 @@
 import { describe, it, expect } from 'vitest';
 import {
-  PAGE_CHANGED_MESSAGE,
   applyPreference,
   orderNetworks,
+  otherRealOffers,
   planPayment,
   selectNetwork,
+  selectNetworkToOffer,
 } from '../src/background/network-selector.js';
-import type { NetworkPreference, StoredNetworkPreference } from '../src/shared/network-preference.js';
+import {
+  PAGE_CHANGED_MESSAGE,
+  type NetworkPreference,
+  type StoredNetworkPreference,
+} from '../src/shared/network-preference.js';
 
 function balancesFrom(entries: Array<[string, string]>): Map<string, { raw: string }> {
   return new Map(entries.map(([network, raw]) => [network, { raw }]));
@@ -238,12 +243,24 @@ describe('planPayment', () => {
     stored: StoredNetworkPreference,
     approved: { network: string; networkPreference?: unknown },
     autoPay = false,
-  ) => planPayment(offers(...accepts), stored, { autoPay, approved });
+    realPaymentSigned = false,
+  ) => planPayment(offers(...accepts), stored, { autoPay, approved, realPaymentSigned });
   const networks = (result: ReturnType<typeof plan>) => result.offers.map((offer) => offer.network);
 
-  it('never moves real money after an approval that showed a test network', () => {
-    expect(networks(plan([BASE_REAL, SKALE_TEST], { status: 'absent' }, { network: SKALE_TEST }))).toEqual([SKALE_TEST]);
-    expect(networks(plan([BASE_REAL, SKALE_TEST], { status: 'absent' }, { network: BASE_REAL }))).toEqual([BASE_REAL, SKALE_TEST]);
+  const AUTOMATIC: StoredNetworkPreference = { status: 'absent' };
+
+  it.each([
+    ['a real network', SKALE_REAL, [SKALE_REAL]],
+    ['a test network', BASE_TEST, [BASE_TEST, SKALE_TEST]],
+  ])('after an approval that showed %s, allows only %s', (_case, network, expected) => {
+    expect(networks(plan(PAGE_ORDER, AUTOMATIC, { network }))).toEqual(expected);
+    expect(networks(plan(PAGE_ORDER, valid(BASE_PREFERRED), { network, networkPreference: BASE_PREFERRED }))).toEqual(expected);
+  });
+
+  it('refuses an approved network that the page does not accept any more', () => {
+    for (const network of [SKALE_REAL, SKALE_TEST]) {
+      expect(plan([BASE_REAL, BASE_TEST], AUTOMATIC, { network })).toEqual({ offers: [], refusal: PAGE_CHANGED_MESSAGE });
+    }
   });
 
   it('refuses an approval given under another preference', () => {
@@ -267,5 +284,39 @@ describe('planPayment', () => {
     expect(plan(page, valid(BASE_ONLY), { network: SKALE_TEST }, true).refusal).toBeDefined();
     expect(networks(plan(page, valid(BASE_PREFERRED), { network: SKALE_TEST }, true))).toEqual([SKALE_TEST]);
     expect(networks(plan([SKALE_REAL, BASE_REAL], valid(BASE_ONLY), { network: SKALE_REAL }, true))).toEqual([BASE_REAL]);
+  });
+
+  it('stops auto-pay for real networks only', () => {
+    const approved = { network: SKALE_REAL };
+    expect(plan([SKALE_REAL, BASE_REAL], AUTOMATIC, approved, true, true).refusal).toBeDefined();
+    expect(networks(plan(PAGE_ORDER, AUTOMATIC, approved, true, true))).toEqual([BASE_TEST, SKALE_TEST]);
+    expect(networks(plan(PAGE_ORDER, AUTOMATIC, approved, false, true))).toEqual([SKALE_REAL]);
+  });
+});
+
+describe('selectNetworkToOffer', () => {
+  const REAL_ONLY = balancesFrom([[SKALE_REAL, '1000'], [BASE_REAL, '1000']]);
+  const offered = (accepts: string[], balances: Map<string, { raw: string }>, refused: string[]) =>
+    selectNetworkToOffer(offers(...accepts), balances, '1000', undefined, refused)?.network;
+
+  it('leaves out a refused network while another real one can be paid', () => {
+    expect(offered(PAGE_ORDER, REAL_ONLY, [])).toBe(SKALE_REAL);
+    expect(offered(PAGE_ORDER, REAL_ONLY, [SKALE_REAL])).toBe(BASE_REAL);
+  });
+
+  it('offers it again when no other real one can be paid', () => {
+    expect(offered(PAGE_ORDER, balancesFrom([[SKALE_REAL, '1000']]), [SKALE_REAL])).toBe(SKALE_REAL);
+    expect(offered([SKALE_REAL, SKALE_TEST], REAL_ONLY, [SKALE_REAL])).toBe(SKALE_REAL);
+    expect(offered(PAGE_ORDER, REAL_ONLY, [SKALE_REAL, BASE_REAL])).toBe(SKALE_REAL);
+  });
+
+  it('still puts test networks first', () => {
+    const rich = balancesFrom(PAGE_ORDER.map((network) => [network, '1000']));
+    expect(offered(PAGE_ORDER, rich, [SKALE_REAL])).toBe(SKALE_TEST);
+  });
+
+  it('does not count test networks as other real ones', () => {
+    expect(otherRealOffers(offers(...PAGE_ORDER), [SKALE_REAL])).toEqual(offers(BASE_REAL));
+    expect(otherRealOffers(offers(SKALE_TEST, SKALE_REAL), [SKALE_REAL])).toEqual([]);
   });
 });

@@ -6,6 +6,7 @@ import {
   type NetworkFamily,
 } from '../shared/constants.js';
 import {
+  PAGE_CHANGED_MESSAGE,
   describeNetworkProblem,
   isSamePreference,
   type NetworkPreference,
@@ -80,6 +81,28 @@ export function selectNetwork<T extends AcceptEntry>(
   return null;
 }
 
+/** The offers on real networks other than the ones in `excluded`. */
+export function otherRealOffers<T extends AcceptEntry>(offers: ReadonlyArray<T>, excluded: readonly string[]): T[] {
+  return offers.filter(({ network }) => !isTestnet(network) && !excluded.includes(network));
+}
+
+/**
+ * Selects the network that a prompt offers. The real networks in `refused` are
+ * left out only while another real one can be paid, so that the reader always
+ * has something to choose.
+ */
+export function selectNetworkToOffer<T extends AcceptEntry>(
+  offers: ReadonlyArray<T>,
+  balances: ReadonlyMap<string, { raw: string }>,
+  requiredAmount: string,
+  preference: NetworkPreference | undefined,
+  refused: readonly string[],
+): ResolvedPaymentOption<T['payTo']> | null {
+  const another = selectNetwork(otherRealOffers(offers, refused), balances, requiredAmount);
+  const choice = another ? offers.filter(({ network }) => !refused.includes(network)) : offers;
+  return selectNetwork(choice, balances, requiredAmount, preference);
+}
+
 export interface PreferredOffers<T> {
   /** What may be paid, best first. In the order of the page without a preference. */
   readonly offers: ReadonlyArray<T>;
@@ -103,10 +126,6 @@ export function applyPreference<T extends AcceptEntry>(
     : { offers, preference };
 }
 
-/** What the reader is told when the prompt no longer matches what would be paid. */
-export const PAGE_CHANGED_MESSAGE =
-  'This page changed. Open Paperwall again to see what you are paying for.';
-
 export interface PaymentPlan<T> {
   readonly offers: ReadonlyArray<T>;
   readonly preference?: NetworkPreference;
@@ -114,32 +133,43 @@ export interface PaymentPlan<T> {
   readonly refusal?: string;
 }
 
-/** Decides which offers of a page a payment may use, best first. */
+/**
+ * Decides which offers of a page a payment may use. An approval that showed a
+ * real network covers only that one. One that showed a test network covers all
+ * the test networks, and never real money.
+ */
 export function planPayment<T extends AcceptEntry>(
   accepts: ReadonlyArray<T>,
   stored: StoredNetworkPreference,
-  { autoPay, approved }: {
+  { autoPay, approved, realPaymentSigned = false }: {
     readonly autoPay: boolean;
     readonly approved: { readonly network: string; readonly networkPreference?: unknown };
+    /** A payment of this page was already signed for a real network. */
+    readonly realPaymentSigned?: boolean;
   },
 ): PaymentPlan<T> {
-  const { offers: preferred, preference, problem } = applyPreference(accepts, stored);
-
-  // An approval that showed a testnet must never move real money. Auto-pay
-  // shows nothing, so on a page that takes both it only uses testnets and
-  // leaves real money to the popup, even when the preference rules those out.
-  const testnetOnly = autoPay
-    ? accepts.some((offer) => isTestnet(offer.network))
-    : isTestnet(approved.network);
-  const offers = testnetOnly ? preferred.filter((offer) => isTestnet(offer.network)) : preferred;
+  const { offers, preference, problem } = applyPreference(accepts, stored);
   const refuse = (refusal: string): PaymentPlan<T> => ({ offers: [], preference, refusal });
 
   if (problem === 'invalid_preference') return refuse(describeNetworkProblem(problem));
   if (!autoPay && !isSamePreference(approved.networkPreference, preference)) return refuse(PAGE_CHANGED_MESSAGE);
   if (problem) return refuse(describeNetworkProblem(problem, preference));
-  if (autoPay && offers.length === 0) return refuse('No preferred network can be paid without approval');
-  if (!autoPay && !isNetworkAllowed(approved.network, stored)) return refuse(PAGE_CHANGED_MESSAGE);
-  return { offers, preference };
+
+  const testOffers = offers.filter(({ network }) => isTestnet(network));
+  if (!autoPay) {
+    const shown = offers.find(({ network }) => network === approved.network);
+    if (!shown) return refuse(PAGE_CHANGED_MESSAGE);
+    return { offers: isTestnet(shown.network) ? testOffers : [shown], preference };
+  }
+
+  // Auto-pay shows nothing, so on a page that takes both it only uses testnets and
+  // leaves real money to the popup, even when the preference rules those out.
+  const testnetOnly = accepts.some(({ network }) => isTestnet(network));
+  if (!testnetOnly && realPaymentSigned) return refuse('An earlier payment for this page was signed on a real network');
+  const allowed = testnetOnly ? testOffers : offers;
+  return allowed.length > 0
+    ? { offers: allowed, preference }
+    : refuse('No preferred network can be paid without approval');
 }
 
 // ── Internal Helpers ─────────────────────────────────────────────

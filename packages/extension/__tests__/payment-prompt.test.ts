@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { afterEach, describe, it, expect, beforeEach, vi } from 'vitest';
 
 // ── DOM + Chrome Mocks ──────────────────────────────────────────────
 
@@ -19,10 +19,15 @@ vi.stubGlobal('chrome', {
   },
 });
 
+const NETWORK_NAMES: Record<string, string> = vi.hoisted(() => ({
+  'eip155:8453': 'Base Mainnet',
+  'eip155:1187947933': 'SKALE Mainnet',
+}));
+
 // Mock constants module
 vi.mock('../src/shared/constants.js', async (importOriginal) => ({
   ...await importOriginal<typeof import('../src/shared/constants.js')>(),
-  getNetwork: vi.fn((caip2: string) => ({ name: caip2 === 'eip155:8453' ? 'Base Mainnet' : 'SKALE Testnet', rpcUrl: '', usdcAddress: '0x', chainId: 1 })),
+  getNetwork: vi.fn((caip2: string) => ({ name: NETWORK_NAMES[caip2] ?? 'SKALE Testnet', rpcUrl: '', usdcAddress: '0x', chainId: 1 })),
   isTestnet: vi.fn(() => true),
 }));
 
@@ -97,6 +102,200 @@ describe('renderPaymentPrompt', () => {
 
     const [message] = vi.mocked(chrome.runtime.sendMessage).mock.calls[0] as unknown as [Record<string, unknown>];
     expect(message['networkPreference']).toEqual(networkPreference);
+  });
+
+  describe('when another real network needs its own approval', () => {
+    const SKALE_MAINNET = 'eip155:1187947933';
+    const BASE_MAINNET = 'eip155:8453';
+    const REFUSAL = 'The payment on SKALE Mainnet could not be completed, but it may still go through for up to 10 minutes.';
+    const INSTEAD = 'You can pay on Base Mainnet instead.';
+    const SIGNED = 'An earlier payment for this page may still go through for up to 10 minutes. Check your balance before paying again.';
+    const EARLIER = 'An earlier payment for this page may still go through. Check your balance before paying again.';
+    const next = { network: BASE_MAINNET, refusedNetworks: [SKALE_MAINNET], canAfford: true };
+    const alertText = () => container.querySelector('.payment-alert')?.textContent;
+    const status = () => container.querySelector('.payment-status')?.textContent;
+    const render = (overrides: Record<string, unknown> = {}, onApprovalNeeded = vi.fn().mockResolvedValue('drawn')) =>
+      renderPaymentPrompt(
+        container, makePageState({ ...next, ...overrides }), onComplete, onChangeLimits, onOpenSettings, onApprovalNeeded,
+      );
+    const answer = (response: Record<string, unknown>) =>
+      vi.mocked(chrome.runtime.sendMessage).mockResolvedValueOnce(response as never);
+
+    it('says which payment was refused and what can be paid', () => {
+      render();
+
+      expect(container.querySelector('.payment-alert')?.getAttribute('role')).toBe('alert');
+      expect(alertText()).toBe(`${REFUSAL} ${INSTEAD}`);
+      expect(container.textContent).not.toContain('not charged');
+      expect(findButton('Pay $0.01 once').disabled).toBe(false);
+      expect(document.activeElement).toBe(findButton('Pay $0.01 & Auto-approve'));
+    });
+
+    it.each([
+      ['nothing was signed', { approvedNetwork: SKALE_MAINNET }, `SKALE Mainnet can't be used now. ${INSTEAD}`],
+      ['an earlier one was signed', { approvedNetwork: SKALE_MAINNET, realPaymentSigned: true }, `${SIGNED} ${INSTEAD}`],
+      ['the only network was tried', { realPaymentSigned: true }, SIGNED],
+      ['the outcome is unknown', { realPaymentSigned: true, paymentUnknown: true }, SIGNED],
+      ['a limit was reached', { realPaymentSigned: true, autoPayReason: 'Exceeds daily budget' }, `${SIGNED} Auto-pay paused: spending limit reached for this period.`],
+      ['the preference allows no network', { realPaymentSigned: true, networkProblem: 'invalid_preference' }, `Your preferred network could not be read. Choose it again in Settings. ${SIGNED}`],
+      ['the list names it', { realPaymentSigned: true, refusedNetworks: [SKALE_MAINNET] }, `${REFUSAL} ${INSTEAD}`],
+    ])('warns of a signed payment when %s', (_name, overrides, expected) => {
+      render({ refusedNetworks: [], ...overrides });
+      expect(alertText()).toBe(expected);
+    });
+
+    it.each([
+      ['the balance is too low', { canAfford: false }],
+      ['the balance is not known', { canAfford: undefined }],
+      ['only the refused one is left', { network: SKALE_MAINNET }],
+    ])('offers no other one when %s', (_name, overrides) => {
+      render(overrides);
+      expect(alertText()).toBe(REFUSAL);
+    });
+
+    it('keeps the warning about an earlier payment and the reached limit', () => {
+      render({ paymentUnknown: true });
+      expect(alertText()).toBe(`${REFUSAL} ${INSTEAD} ${EARLIER}`);
+      render({ autoPayReason: 'Exceeds daily budget' });
+      expect(alertText()).toBe(`${REFUSAL} ${INSTEAD} Auto-pay paused: spending limit reached for this period.`);
+    });
+
+    it('shows no alert while nothing was refused', () => {
+      render({ refusedNetworks: [] });
+      expect(container.querySelector('.payment-alert')).toBeNull();
+    });
+
+    it('asks again without trusting the site or showing a failure', async () => {
+      answer({ success: false, error: 'x', approvalNeeded: true });
+      const onApprovalNeeded = vi.fn().mockResolvedValue('drawn');
+      render({}, onApprovalNeeded);
+      findButton('Pay $0.01 & Auto-approve').click();
+
+      await vi.waitFor(() => expect(onApprovalNeeded).toHaveBeenCalledOnce());
+      expect(chrome.runtime.sendMessage).toHaveBeenCalledOnce();
+      expect(container.querySelector('.payment-status--error')).toBeNull();
+      expect(onComplete).not.toHaveBeenCalled();
+    });
+
+    it('blocks the payment when the page changed instead', async () => {
+      answer({ success: false, error: SIGNED, approvalNeeded: true });
+      render({}, vi.fn().mockResolvedValue('changed'));
+      findButton('Pay $0.01 once').click();
+
+      await vi.waitFor(() => expect(status()).toBe(`${SIGNED} This page changed. Open Paperwall again to see what you are paying for.`));
+      expect(findButton('Pay $0.01 once').disabled).toBe(true);
+      expect(findButton('Pay $0.01 & Auto-approve').disabled).toBe(true);
+      expect(findButton('Reject').disabled).toBe(false);
+      expect(findButton('Block this site').disabled).toBe(false);
+      expect(alertText()).toBe(REFUSAL);
+    });
+
+    it.each([
+      ['the refusal', {}, REFUSAL],
+      ['the refusal and the earlier payment', { paymentUnknown: true }, `${REFUSAL} ${EARLIER}`],
+      ['the network that was skipped', { refusedNetworks: [], approvedNetwork: SKALE_MAINNET }, "SKALE Mainnet can't be used now."],
+    ])('only stops offering the network after an error, and keeps %s', async (_name, overrides, expected) => {
+      vi.useFakeTimers();
+      try {
+        answer({ success: false, error: 'Refused' });
+        render(overrides);
+        await vi.advanceTimersByTimeAsync(1_000);
+        findButton('Pay $0.01 once').click();
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(status()).toBe('Refused');
+        expect(alertText()).toBe(expected);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    describe('drawn by the approval of another one', () => {
+      beforeEach(() => { vi.useFakeTimers(); });
+      afterEach(() => { vi.useRealTimers(); });
+
+      it('takes no payment for a second, and leaves the focus on the alert', async () => {
+        render({ approvedNetwork: SKALE_MAINNET });
+
+        expect(document.activeElement).toBe(container.querySelector('.payment-alert'));
+        for (const label of ['Pay $0.01 & Auto-approve', 'Pay $0.01 once']) {
+          expect(findButton(label).disabled).toBe(true);
+          findButton(label).click();
+        }
+        await vi.advanceTimersByTimeAsync(999);
+        expect(findButton('Pay $0.01 once').disabled).toBe(true);
+        expect(chrome.runtime.sendMessage).not.toHaveBeenCalled();
+
+        await vi.advanceTimersByTimeAsync(1);
+        expect(findButton('Pay $0.01 & Auto-approve').disabled).toBe(false);
+        expect(findButton('Pay $0.01 once').disabled).toBe(false);
+        expect(document.activeElement).toBe(container.querySelector('.payment-alert'));
+      });
+
+      it('rejects and blocks at once', () => {
+        render({ approvedNetwork: SKALE_MAINNET });
+
+        findButton('Block this site').click();
+        expect(container.querySelector<HTMLElement>('.payment-block-confirm')!.style.display).toBe('');
+        findButton('Reject').click();
+        expect(onComplete).toHaveBeenCalledOnce();
+      });
+
+      it('stays blocked when no network can be paid', async () => {
+        render({
+          approvedNetwork: SKALE_MAINNET,
+          networkProblem: 'not_accepted',
+          networkPreference: { order: ['base'], fallback: false },
+        });
+        await vi.advanceTimersByTimeAsync(2_000);
+        expect(findButton('Pay $0.01 once').disabled).toBe(true);
+      });
+
+      it('leaves the focus on the heading when there is nothing to warn about', () => {
+        render({ refusedNetworks: [], network: SKALE_MAINNET, approvedNetwork: SKALE_MAINNET });
+        expect(document.activeElement).toBe(container.querySelector('h1'));
+      });
+    });
+  });
+
+  describe('after a payment that failed', () => {
+    const PAY_BUTTONS = ['Pay $0.01 & Auto-approve', 'Pay $0.01 once'];
+    const status = () => container.querySelector<HTMLElement>('.payment-status')!;
+    const sent = () => vi.mocked(chrome.runtime.sendMessage).mock.calls.length;
+
+    beforeEach(() => { vi.useFakeTimers(); });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it.each([
+      ['an answer', () => Promise.resolve({ success: false, error: 'Refused' })],
+      ['no answer', () => Promise.reject(new Error('Refused'))],
+    ])('with %s, shows the error at once and takes no payment for a second', async (_name, answer) => {
+      vi.mocked(chrome.runtime.sendMessage).mockImplementationOnce(answer as never);
+      renderPaymentPrompt(container, makePageState(), onComplete, onChangeLimits, onOpenSettings, vi.fn());
+      findButton('Pay $0.01 once').click();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(status().textContent).toBe('Refused');
+      expect(document.activeElement).toBe(status());
+      expect(findButton('Reject').disabled).toBe(false);
+      expect(findButton('Block this site').disabled).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(999);
+      for (const label of PAY_BUTTONS) {
+        expect(findButton(label).disabled).toBe(true);
+        findButton(label).click();
+      }
+      expect(sent()).toBe(1);
+
+      await vi.advanceTimersByTimeAsync(1);
+      expect(PAY_BUTTONS.map((label) => findButton(label).disabled)).toEqual([false, false]);
+      expect(document.activeElement).toBe(status());
+
+      vi.mocked(chrome.runtime.sendMessage).mockResolvedValueOnce({ success: false, error: 'Refused' } as never);
+      findButton('Pay $0.01 once').click();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(sent()).toBe(2);
+    });
   });
 
   describe('no network to pay on', () => {

@@ -100,7 +100,7 @@ Without a publisher key, the wallet is in the script, so you need to edit it the
 
 ### What if I reach my facilitator's monthly limit?
 
-It depends on your plan with the facilitator. It may refuse new payments until the limit resets, or charge you for the extra ones. When it refuses a payment, the reader isn't charged and you don't receive it.
+It depends on your plan with the facilitator. It may refuse new payments until the limit resets, or charge you for the extra ones. When it refuses a payment, the reader normally isn't charged and you don't receive it.
 
 ### How do I track my revenue?
 
@@ -219,7 +219,7 @@ To put one network first, see [Can I choose which network to pay with?](#can-i-c
 
 **Yes, in the extension.** Open **Settings** and find **Preferred network**. It is optional: with **Automatic**, the default, Paperwall uses the order above. With **SKALE** or **Base**, it tries that network first. Test networks still come before real ones.
 
-The switch **"Use the other network when this one can't pay"** is on by default. The other network is then used when the site doesn't accept your preferred one, or when you don't have enough balance on it.
+The switch **"Use the other network when this one can't pay"** is on by default. The other network is then used when the site doesn't accept your preferred one, or when you don't have enough balance on it. When you approve a payment with real USDC, it covers only the network shown: Paperwall asks you again before it uses the other one. See [What happens if a payment with real USDC is refused?](#what-happens-if-a-payment-with-real-usdc-is-refused)
 
 With the switch off, Paperwall only pays on your preferred network:
 
@@ -229,6 +229,14 @@ With the switch off, Paperwall only pays on your preferred network:
 Auto-pay never uses real money on a page that also accepts a test network at the same price, whatever you prefer.
 
 If you change this setting while a payment prompt is open, the prompt can no longer be approved. Open Paperwall again to see the current one.
+
+### What happens if a payment with real USDC is refused?
+
+The refused payment may still go through for up to 10 minutes, so check your balance before you pay again.
+
+Your approval covers only the network you saw. If you can pay on another real network that the site accepts, the extension shows a new prompt for it, and pays nothing there until you approve. It does the same when the first network can't be used, for example because its balance changed.
+
+The refused network is offered again when no other real one can be paid, or when you reload the page. Between test networks, the extension tries the next one by itself.
 
 ### What does the TEST badge mean in the extension?
 
@@ -275,7 +283,7 @@ In fact, **that's the point** — pay a penny to remove ads instead of seeing th
 
 ### What if a site charges too much?
 
-Click "Reject" instead of "Approve". You won't be charged.
+Click "Reject" instead of "Approve". Nothing more is paid.
 
 Both the extension and the agent CLI support budget controls. In the extension, open the **Budget tab** to set per-site limits, daily caps, and monthly caps. See the [Auto-Pay FAQ](#for-readers-auto-pay) for details.
 
@@ -324,7 +332,7 @@ Daily budgets reset after 24 hours. Monthly budgets reset at the start of each c
 
 **Yes, auto-pay is safe.** Your spending is always capped by your daily, monthly, and per-site limits. Paperwall checks all limits before every auto-payment.
 
-If a payment is refused after the budget was charged, Paperwall refunds the amount back to your budget. Your wallet balance is not affected by failed payments -- only successful on-chain transactions move real money.
+If a payment is refused after the budget was charged, Paperwall refunds the amount back to your budget. If it was a payment with real USDC, auto-pay uses no more real money on that page, and you decide in the popup whether to pay again. A refused payment normally costs you nothing, but one with real USDC may still go through for up to 10 minutes.
 
 Sometimes the payment service gives no clear answer, for example when the connection drops. The payment may still go through, so the amount stays counted in your budget and Paperwall does not pay that page again by itself. If you open the popup, it warns you to check your balance before paying again.
 

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 type Responses = Readonly<Record<string, unknown>>;
 
@@ -96,4 +96,71 @@ it('leaves the focus on the tab when Settings is opened by its tab', async () =>
 
   await vi.waitFor(() => expect(document.querySelector('.settings-network-section')).not.toBeNull());
   expect(document.activeElement).toBe(findButton('Settings'));
+});
+
+describe('a prompt for another network', () => {
+  const SKALE_MAINNET = 'eip155:1187947933';
+  const BASE_MAINNET = 'eip155:8453';
+  const first = { network: SKALE_MAINNET, refusedNetworks: [], canAfford: true };
+  const second = { network: BASE_MAINNET, refusedNetworks: [SKALE_MAINNET], canAfford: true };
+
+  /** Opens the popup on SKALE Mainnet. The page state is then the one in `after`. */
+  async function openAndPay(after: Responses): Promise<string[]> {
+    const responses = pageWith(first);
+    const paidOn: string[] = [];
+    await openPopup(responses);
+    await vi.waitFor(() => expect(document.querySelector('.network-via')?.textContent).toBe('via SKALE Mainnet'));
+
+    sendMessage.mockImplementation(async (message: { type: string; network: string }) => {
+      if (message.type === 'GET_PAGE_STATE') return { ...(responses['GET_PAGE_STATE'] as object), ...after };
+      if (message.type !== 'SIGN_AND_PAY') return responses[message.type];
+      paidOn.push(message.network);
+      return { success: false, error: 'Refused', approvalNeeded: paidOn.length === 1 };
+    });
+    findButton('Pay $0.01 once')!.click();
+    return paidOn;
+  }
+
+  it('is drawn after the first approval, and pays only after its own', async () => {
+    const paidOn = await openAndPay(second);
+    await vi.waitFor(() => expect(document.querySelector('.network-via')?.textContent).toBe('via Base Mainnet'));
+
+    expect(sendMessage).toHaveBeenCalledWith({ type: 'GET_PAGE_STATE', tabId: 1, failedNetwork: SKALE_MAINNET });
+    expect(document.querySelector('.payment-alert')?.textContent).toContain('You can pay on Base Mainnet instead.');
+    expect(document.activeElement).toBe(document.querySelector('.payment-alert'));
+    findButton('Pay $0.01 once')!.click();
+    expect(paidOn).toEqual([SKALE_MAINNET]);
+
+    await vi.waitFor(() => expect(findButton('Pay $0.01 once')!.disabled).toBe(false), 2_000);
+    findButton('Pay $0.01 once')!.click();
+    await vi.waitFor(() => expect(paidOn).toEqual([SKALE_MAINNET, BASE_MAINNET]));
+  });
+
+  it('names the first one when it was only skipped', async () => {
+    await openAndPay({ ...second, refusedNetworks: [] });
+
+    await vi.waitFor(() => expect(document.querySelector('.payment-alert')?.textContent)
+      .toBe("SKALE Mainnet can't be used now. You can pay on Base Mainnet instead."));
+  });
+
+  it('shows the error instead when it would show the same network', async () => {
+    await openAndPay({ refusedNetworks: [SKALE_MAINNET] });
+    await vi.waitFor(() => expect(document.querySelector('.payment-status')?.textContent).toBe('Refused'));
+  });
+
+  it.each([
+    ['the price changed', { price: '20000' }],
+    ['another page is open', { pageId: 'doc-2' }],
+    ['another article is open', { url: 'https://example.com/b' }],
+    ['the page is gone', { detected: false }],
+  ])('is not drawn when %s', async (_case, change) => {
+    const paidOn = await openAndPay({ ...second, ...change });
+
+    await vi.waitFor(() => expect(document.querySelector('.payment-status')?.textContent)
+      .toBe('Refused This page changed. Open Paperwall again to see what you are paying for.'));
+    expect(document.querySelector('.network-via')?.textContent).toBe('via SKALE Mainnet');
+    expect(findButton('Pay $0.01 once')!.disabled).toBe(true);
+    expect(findButton('Reject')!.disabled).toBe(false);
+    expect(paidOn).toEqual([SKALE_MAINNET]);
+  });
 });

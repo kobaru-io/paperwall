@@ -1363,7 +1363,7 @@ describe('payment-flow', () => {
       );
     });
 
-    it('service worker calls selectNetwork and stores selected network in page state', async () => {
+    it('shows the network that has enough balance', async () => {
       await setupUnlockedWallet();
 
       // SKALE testnet has insufficient balance, Base Sepolia has sufficient
@@ -1554,7 +1554,7 @@ describe('payment-flow', () => {
         .mockRejectedValueOnce(new Error('refused'))
         .mockResolvedValueOnce({ success: true, transaction: '0xsecond', network: SKALE });
 
-      const response = await sendMessage({ type: 'SIGN_AND_PAY', tabId: 1 });
+      const response = await sendMessage({ type: 'SIGN_AND_PAY', tabId: 1, network: BASE });
 
       expect(vi.mocked(settle).mock.calls.map((call) => call[3].network)).toEqual([BASE, SKALE]);
       expect(response).toMatchObject({ success: true, transaction: '0xsecond', network: SKALE });

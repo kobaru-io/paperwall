@@ -43,6 +43,9 @@ export const PUBLISHER_KEY = 'kbr_pub_0123456789abcdefghijABCDEFGHIJ01';
 export const WALLET_A = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8';
 export const WALLET_B = '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC';
 export const REFUSED = 'The payment could not be completed. You were not charged.';
+/** The same for a payment that was signed for a real network. */
+export const REFUSED_REAL =
+  'The payment could not be completed, but it may still go through for up to 10 minutes. Check your balance before paying again.';
 const PAGE = 'https://example.com/article';
 
 export const kind = (network: string, extra: Record<string, unknown> = {}, scheme = 'exact') =>
