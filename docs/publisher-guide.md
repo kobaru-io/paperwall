@@ -167,7 +167,7 @@ Any facilitator can also support [publisher keys](#using-a-publisher-key). This 
 - Refuse a payment to a wallet that isn't the one registered for the network.
 - Refuse a key that was replaced or paused.
 
-**Limits and fees.** Paperwall is free, but each facilitator may have monthly limits and charge for processing. For Kobaru, see [Plans and limits](https://docs.kobaru.io/concepts/plans-limits). When a facilitator refuses a payment, the reader normally isn't charged and you don't receive that payment. With `data-optimistic="true"`, an AI agent may already have received the content by then.
+**Limits and fees.** Paperwall is free, but each facilitator may have monthly limits and charge for processing. For Kobaru, see [Plans and limits](https://docs.kobaru.io/concepts/plans-limits). It also has a [special plan for sites that use Paperwall](https://www.kobaru.io/#pricing). When a facilitator refuses a payment, the reader normally isn't charged and you don't receive that payment. With `data-optimistic="true"`, an AI agent may already have received the content by then.
 
 ### Using a publisher key
 

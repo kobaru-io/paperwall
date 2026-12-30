@@ -62,6 +62,18 @@ export default function Kobaru() {
         >
           {t('cta')}
         </a>
+
+        <p className="mt-6">
+          {t('plan')}{' '}
+          <a
+            href={t('planUrl')}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-bold underline underline-offset-2 hover:opacity-70"
+          >
+            {t('planCta')}
+          </a>
+        </p>
       </motion.div>
     </section>
   );

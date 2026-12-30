@@ -95,7 +95,10 @@
   "kobaru": {
     "title": "Creado por Kobaru",
     "description": "Kobaru construye herramientas de código abierto para una web más justa. Operamos una implementación de referencia del protocolo Paperwall — incluyendo infraestructura de procesamiento de pagos — para que los editores no necesiten operar la suya.",
-    "cta": "Conoce más sobre Kobaru"
+    "cta": "Conoce más sobre Kobaru",
+    "plan": "Kobaru tiene un plan especial para sitios que usan Paperwall.",
+    "planCta": "Conoce el plan",
+    "planUrl": "https://www.kobaru.io/es#pricing"
   },
   "faq": {
     "title": "Preguntas Frecuentes",
