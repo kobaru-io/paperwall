@@ -13,6 +13,12 @@ import { closeHold, getRules } from './auto-pay-storage.js';
 const AUTHORIZATION_STATE_SELECTOR = '0xe94a0102';
 const RPC_TIMEOUT_MS = 10_000;
 
+/**
+ * How long after the expiry the state is read. Some networks ignore the block
+ * asked for, so a server that lags behind could still miss the last charges.
+ */
+const EXPIRY_MARGIN_SECONDS = 300;
+
 // ── Public API ──────────────────────────────────────────────────────
 
 /** Reads the EIP-3009 authorization of a signed payment, or undefined when it has none. */
@@ -49,7 +55,7 @@ export function releaseExpiredHolds(): Promise<void> {
 async function checkExpiredHolds(): Promise<void> {
   const { held = [] } = await getRules();
   const now = Date.now() / 1000;
-  const expired = held.filter(({ authorization }) => authorization.validBefore <= now);
+  const expired = held.filter(({ authorization }) => isOver(authorization, now));
   const networks = [...new Set(expired.map(({ authorization }) => authorization.network))];
 
   await Promise.all(networks.map(async (network) => {
@@ -62,14 +68,18 @@ async function checkExpiredHolds(): Promise<void> {
 }
 
 async function checkHoldsOnNetwork(network: string, holds: readonly HeldSpending[]): Promise<void> {
-  // The clock of the reader may be wrong, so the one of the chain decides. The
-  // state is read at that same block: a server that lags behind can't miss a charge.
+  // The clock of the reader may be wrong, so the one of the chain decides
   const block = await readLatestBlock(network);
   for (const { authorization } of holds) {
-    if (authorization.validBefore > block.timestamp) continue;
+    if (!isOver(authorization, block.timestamp)) continue;
     const used = await wasUsed(authorization, block.number);
     await closeHold(authorization.nonce, { refund: !used });
   }
+}
+
+/** Whether the authorization expired long enough ago to read its final state. */
+function isOver({ validBefore }: SignedAuthorization, now: number): boolean {
+  return validBefore + EXPIRY_MARGIN_SECONDS <= now;
 }
 
 async function readLatestBlock(network: string): Promise<{ number: string; timestamp: number }> {

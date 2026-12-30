@@ -862,7 +862,7 @@ describe('auto-pay-storage', () => {
         monthlySpentRaw: '200000',
       });
 
-      await refundSpending('https://a.com', '10000');
+      await refundSpending('https://a.com', '10000', Date.now());
       const rules = await storedRules();
       expect(rules.dailySpentRaw).toBe('40000');
       expect(rules.monthlySpentRaw).toBe('190000');
@@ -884,7 +884,7 @@ describe('auto-pay-storage', () => {
         },
       });
 
-      await refundSpending('https://a.com', '10000');
+      await refundSpending('https://a.com', '10000', Date.now());
       const rules = await storedRules();
       expect(rules.sites['https://a.com']!.monthlySpentRaw).toBe('20000');
     });
@@ -895,7 +895,7 @@ describe('auto-pay-storage', () => {
         monthlySpentRaw: '5000',
       });
 
-      await refundSpending('https://a.com', '10000');
+      await refundSpending('https://a.com', '10000', Date.now());
       const rules = await storedRules();
       expect(rules.dailySpentRaw).toBe('0');
       expect(rules.monthlySpentRaw).toBe('0');
@@ -907,7 +907,7 @@ describe('auto-pay-storage', () => {
         monthlySpentRaw: '200000',
       });
 
-      await refundSpending('https://unknown.com', '10000');
+      await refundSpending('https://unknown.com', '10000', Date.now());
       const rules = await storedRules();
       expect(rules.dailySpentRaw).toBe('40000');
       expect(rules.monthlySpentRaw).toBe('190000');

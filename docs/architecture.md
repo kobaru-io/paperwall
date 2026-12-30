@@ -291,15 +291,15 @@ Delegates EIP-712 signing to the `@x402/evm` library (`ExactEvmScheme` via `x402
 **Auto-pay storage** (`auto-pay-storage.ts`):
 - Manages the `AutoPayRules` object in `chrome.storage.local`: trusted sites, per-site budgets, global daily/monthly limits, denylist, and onboarding state.
 - `checkAndDeduct(origin, amountRaw)` performs an atomic read-modify-write cycle: reads rules, applies lazy period resets, checks all budget limits (site, daily, monthly), deducts the amount, and writes back -- all in a single operation. This prevents race conditions when multiple payments are in flight.
-- `refundSpending(origin, amountRaw)` reverses the deduction if a payment fails after the budget was charged. It is only for payments that were not signed for a real network.
+- `refundSpending(origin, amountRaw, deductedAt)` reverses the deduction if a payment fails after the budget was charged. It is only for payments that were not signed for a real network.
 - `holdSpending(hold)` and `closeHold(nonce, { refund })` keep the budget of the other ones deducted, and later end the hold. Held payments are in `AutoPayRules.held`, 100 at most. Above that, a refused payment just stays spent.
 - Lazy period resets: daily budgets reset after 24 hours of elapsed time, monthly budgets reset when the UTC calendar month changes. Resets happen during reads, not on timers.
 
 **Held spending** (`held-spending.ts`):
 - The page chooses the facilitator, so a refusal does not prove that a signed payment won't be charged. The budget of a refused auto-pay with real money stays deducted while the authorization is valid.
-- `releaseExpiredHolds()` runs in the background when a page is detected and when the popup reads the limits. For each expired hold it reads the latest block of the network and, at that block, `authorizationState(from, nonce)` of the USDC contract. If the authorization was never used, the budget is given back. If it was used, the amount stays spent.
-- The timestamp of the block decides whether the authorization expired, not the clock of the reader. If the network doesn't answer, the payment stays held until the next check.
-- A period (day or month) that started after the deduction is not changed.
+- `releaseExpiredHolds()` runs in the background when a page is detected and when the popup reads the limits. 5 minutes after a held payment expired, it reads `authorizationState(from, nonce)` of the USDC contract. If the authorization was never used, the budget is given back. If it was used, the amount stays spent.
+- The timestamp of the latest block decides whether the time is over, not the clock of the reader. The 5 minutes are there because the SKALE servers ignore the block asked for in `eth_call`, so one that lags behind could miss a charge made just before the expiry. If the network doesn't answer, the payment stays held until the next check.
+- A period (day or month) that started after the deduction is not changed, by these refunds or by the immediate ones.
 - A payment without a clear answer (`unknown`) is not held: its budget stays deducted.
 
 **Auto-pay rules engine** (`auto-pay-rules.ts`):

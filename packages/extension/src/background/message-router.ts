@@ -479,7 +479,7 @@ async function handlePageHasPaperwall(
     // Prevent concurrent payments
     if (paymentsInProgress.has(tabId)) {
       // Budget was already deducted but payment cannot proceed — refund
-      await refundSpending(origin, price);
+      await refundSpending(origin, price, deductedAt);
       setBadge(tabId, '$', BADGE_COLORS.detected);
       return { success: true, autoPaid: false };
     }
@@ -835,7 +835,7 @@ async function returnBudget(
   deductedAt: number,
   signed: SignedPayment | undefined,
 ): Promise<void> {
-  if (!signed) return refundSpending(origin, price);
+  if (!signed) return refundSpending(origin, price, deductedAt);
   const authorization = readAuthorization(signed.network, signed.payload);
   // Without one, nothing can show that the payment was not charged: it stays spent
   if (authorization) await holdSpending({ origin, amountRaw: price, deductedAt, authorization });

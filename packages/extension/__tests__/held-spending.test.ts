@@ -7,6 +7,7 @@ import { getNetwork } from '../src/shared/constants.js';
 import type { AutoPayRules } from '../src/shared/auto-pay-types.js';
 import { createSignedPayload } from '../src/background/payment-client.js';
 import { releaseExpiredHolds } from '../src/background/held-spending.js';
+import { deductSpending } from '../src/background/auto-pay-storage.js';
 import { _resetRateLimiterForTest } from '../src/background/auto-pay-rules.js';
 
 // A refused payment that was signed for a real network can still be charged, so
@@ -16,6 +17,8 @@ const PRICE = 10_000;
 const SITE = 'https://example.com';
 const START = Date.UTC(2026, 5, 10, 12);
 const MINUTE = 60_000;
+/** The 5 minutes of an authorization, and the 5 that the check waits after them. */
+const OVER = 10 * MINUTE;
 const WORD = (value: number) => `0x${String(value).padStart(64, '0')}`;
 
 /** What the RPC of the networks answers. */
@@ -23,6 +26,8 @@ const chain = {
   /** Difference between the clock of the chain and the one of the reader. */
   lagMs: 0,
   used: new Set<string>(),
+  /** Host of a network that does not answer. */
+  down: '',
   answer: undefined as ((method: string) => Response | Promise<Response>) | undefined,
 };
 const rpcHosts = [SKALE_MAINNET, BASE_MAINNET].map((network) => new URL(getNetwork(network).rpcUrl).host);
@@ -60,14 +65,21 @@ const visit = (network = SKALE_MAINNET, overrides: Record<string, unknown> = {})
   announce([offer(network, WALLET_A)], { pageId: `reload-${++pages}`, ...overrides });
 const refuse = () => { answers['/settle'] = () => json({ success: false, errorReason: 'refused' }); };
 
+/** A network that answers everything but the state of the authorization. */
+const stateAnswer = (answer: () => Response) => (method: string) =>
+  method === 'eth_call' ? answer() : json({ result: { number: '0x64', timestamp: '0xffffffff' } });
+
 describe('budget of a refused auto-pay', () => {
   setUpPublisherKeyTests();
   beforeEach(async () => {
     vi.useFakeTimers({ toFake: ['Date'], now: START });
-    Object.assign(chain, { lagMs: 0, used: new Set(), answer: undefined });
+    Object.assign(chain, { lagMs: 0, used: new Set(), down: '', answer: undefined });
     const facilitator = fetchMock.getMockImplementation()!;
-    fetchMock.mockImplementation(async (url, options) =>
-      rpcHosts.includes(new URL(url).host) ? answerRpc(options) : facilitator(url, options));
+    fetchMock.mockImplementation(async (url, options) => {
+      const { host } = new URL(url);
+      if (host === chain.down) throw new TypeError('Failed to fetch');
+      return rpcHosts.includes(host) ? answerRpc(options) : facilitator(url, options);
+    });
     restoreFetch = () => fetchMock.mockImplementation(facilitator);
     let nonce = 0;
     vi.mocked(createSignedPayload).mockImplementation(async (_resource, { maxTimeoutSeconds }) => ({
@@ -121,12 +133,12 @@ describe('budget of a refused auto-pay', () => {
 
   it('comes back once the authorization expired without being used', async () => {
     await visit();
-    wait(4 * MINUTE);
+    wait(OVER - 1000);
     await releaseExpiredHolds();
     expect(rpcCalls()).toEqual([]);
     expect(await spent()).toEqual(counted(PRICE, 1));
 
-    wait(MINUTE);
+    wait(1000);
     await releaseExpiredHolds();
     expect(await spent()).toEqual(counted(0, 0));
     expect(rpcCalls().map(({ method }) => method)).toEqual(['eth_getBlockByNumber', 'eth_call']);
@@ -143,7 +155,7 @@ describe('budget of a refused auto-pay', () => {
     await visit();
     await visit();
     chain.used.add((await nonces())[0]!);
-    wait(6 * MINUTE);
+    wait(OVER);
     await releaseExpiredHolds();
 
     expect(await spent()).toEqual(counted(PRICE, 0));
@@ -151,8 +163,8 @@ describe('budget of a refused auto-pay', () => {
 
   it('waits for the clock of the chain, not the one of the reader', async () => {
     await visit();
-    chain.lagMs = 60 * MINUTE;
-    wait(6 * MINUTE);
+    chain.lagMs = 1000;
+    wait(OVER);
     await releaseExpiredHolds();
     expect(await spent()).toEqual(counted(PRICE, 1));
 
@@ -164,13 +176,13 @@ describe('budget of a refused auto-pay', () => {
   it.each<[string, (method: string) => Response | Promise<Response>]>([
     ['cannot be reached', () => Promise.reject(new TypeError('Failed to fetch'))],
     ['answers with an error', () => json({ error: { message: 'busy' } })],
-    ['answers with a failed status', () => json({ result: WORD(0) }, 500)],
-    ['answers nothing', (method) => method === 'eth_call'
-      ? json({ result: '0x' })
-      : json({ result: { number: '0x64', timestamp: '0xffffffff' } })],
+    ['answers null', () => json(null)],
+    ['answers with a failed status', stateAnswer(() => json({ result: WORD(0) }, 500))],
+    ['answers an empty state', stateAnswer(() => json({ result: '0x' }))],
+    ['answers a null state', stateAnswer(() => json({ result: null }))],
   ])('stays held while the network %s', async (_case, answer) => {
     await visit();
-    wait(6 * MINUTE);
+    wait(OVER);
     chain.answer = answer;
     await releaseExpiredHolds();
     expect(await spent()).toEqual(counted(PRICE, 1));
@@ -182,13 +194,13 @@ describe('budget of a refused auto-pay', () => {
 
   it('comes back when a page is opened and when the limits are read', async () => {
     await visit();
-    wait(6 * MINUTE);
+    wait(OVER);
     // Too expensive for auto-pay, so this visit signs nothing
     await announce([{ ...offer(SKALE_MAINNET, WALLET_A), amount: '20000' }], { pageId: 'doc-2', price: '20000' });
     await vi.waitFor(async () => expect(await spent()).toEqual(counted(0, 0)));
 
     await visit();
-    wait(6 * MINUTE);
+    wait(OVER);
     await send({ type: 'GET_AUTO_PAY_RULES' });
     await vi.waitFor(async () => expect(await spent()).toEqual(counted(0, 0)));
   });
@@ -197,22 +209,84 @@ describe('budget of a refused auto-pay', () => {
     await visit();
     await visit();
     chain.used.add((await nonces())[0]!);
-    wait(6 * MINUTE);
+    wait(OVER);
     await Promise.all([releaseExpiredHolds(), releaseExpiredHolds()]);
 
     expect(await spent()).toEqual(counted(PRICE, 0));
   });
 
-  it('is not taken from the spending of a later day', async () => {
+  it.each([
+    // The month still counts both payments, and gets the first one back
+    ['day', START, START + 25 * 60 * MINUTE],
+    ['month', Date.UTC(2026, 5, 30, 23, 58), Date.UTC(2026, 6, 2)],
+  ])('is not taken from the spending of a later %s', async (_period, before, after) => {
+    vi.setSystemTime(before);
     await visit();
-    wait(25 * 60 * MINUTE);
+    vi.setSystemTime(after);
     answers['/settle'] = () => json({ success: true, transaction: '0xabc' });
     chain.answer = () => json({}, 500);
     await visit();
     chain.answer = undefined;
     await releaseExpiredHolds();
 
-    expect(await spent()).toEqual({ daily: PRICE, monthly: PRICE, site: PRICE, held: 0 });
+    expect(await spent()).toEqual(counted(PRICE, 0));
+  });
+
+  it('is not taken from a later month by a payment that was never signed', async () => {
+    vi.setSystemTime(Date.UTC(2026, 5, 30, 23, 59, 50));
+    let fail: (() => void) | undefined;
+    answers['/supported'] = () => new Promise((resolve) => { fail = () => resolve(json({}, 500)); });
+    const late = visit();
+    await vi.waitFor(() => expect(fail).toBeDefined());
+
+    vi.setSystemTime(Date.UTC(2026, 6, 1, 0, 0, 5));
+    await deductSpending(SITE, String(2 * PRICE));
+    fail!();
+    await late;
+
+    expect(signed()).toEqual([]);
+    // The day is not over, so it counted the late payment and gives it back
+    expect(await spent()).toEqual(counted(2 * PRICE, 0));
+  });
+
+  it.each<[string, () => Promise<unknown>]>([
+    ['the network was ruled out', () => send({ type: 'SET_NETWORK_PREFERENCE', preference: { order: ['base'], fallback: false } })],
+    ['the page was left', () => send({ type: 'PAGE_LEFT', pageId: `reload-${pages}` })],
+  ])('is held when %s after /verify got the signature', async (_case, change) => {
+    answers['/verify'] = async () => {
+      expect(await change()).toMatchObject({ success: true });
+      return json({ isValid: true });
+    };
+    await visit();
+
+    expect(signed()).toHaveLength(1);
+    expect(await spent()).toEqual(counted(PRICE, 1));
+  });
+
+  it('asks each network about its own payments', async () => {
+    await visit(SKALE_MAINNET);
+    setBalances({ [BASE_MAINNET]: '1000000' });
+    await visit(BASE_MAINNET);
+    chain.used.add((await nonces())[1]!);
+    wait(OVER);
+    await releaseExpiredHolds();
+
+    const states = rpcCalls().filter(({ method }) => method === 'eth_call');
+    expect(states.map(({ url, params }) => [url, (params[0] as { to: string }).to])).toEqual(
+      [SKALE_MAINNET, BASE_MAINNET].map((network) => [getNetwork(network).rpcUrl, getNetwork(network).usdcAddress]));
+    expect(await spent()).toEqual(counted(PRICE, 0));
+  });
+
+  it('comes back on one network while the other does not answer', async () => {
+    await visit(SKALE_MAINNET);
+    setBalances({ [BASE_MAINNET]: '1000000' });
+    await visit(BASE_MAINNET);
+    wait(OVER);
+    chain.down = new URL(getNetwork(SKALE_MAINNET).rpcUrl).host;
+    await releaseExpiredHolds();
+
+    expect(await spent()).toEqual(counted(PRICE, 1));
+    expect((await rules()).held).toMatchObject([{ authorization: { network: SKALE_MAINNET } }]);
   });
 
   it('comes back at once when nothing was signed or only for a test network', async () => {
@@ -241,7 +315,7 @@ describe('budget of a refused auto-pay', () => {
     }
     expect(await spent()).toEqual(counted(101 * PRICE, 100));
 
-    wait(6 * MINUTE);
+    wait(OVER);
     await releaseExpiredHolds();
     expect(await spent()).toEqual(counted(PRICE, 0));
   });

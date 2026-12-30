@@ -262,7 +262,7 @@ A **TEST** badge appears in the payment history next to transactions that were s
 
 **No.** Paperwall has no accounts, analytics or tracking, and it does not sell your data. It only looks at pages for the Paperwall payment tag.
 
-To make a payment, the extension sends the page address, your wallet address and the signed payment to the payment service. To read your balance, it sends your wallet address to SKALE and Base network servers.
+To make a payment, the extension sends the page address, your wallet address and the signed payment to the payment service. To read your balance, it sends your wallet address to SKALE and Base network servers. Some minutes after an auto-pay with real USDC is refused, it also sends them the payment ID, to see whether you were charged.
 
 When you open Paperwall on a page that identifies its publisher only by a publisher key, it asks the payment service named by the page which wallets it pays. That service receives the publisher key and, as with any request, your IP address; your wallet address and the page address are not sent at this step.
 

@@ -47,13 +47,19 @@ export function renderBudget(container: HTMLElement): void {
     chrome.storage.onChanged.removeListener(storageListener);
   }
   storageListener = (changes: Record<string, unknown>) => {
-    if ('autoPayRules' in changes && activeContainer) {
+    // Drawing again would erase what the reader is typing in a form
+    if ('autoPayRules' in changes && activeContainer && !isTypingIn(activeContainer)) {
       loadAndRender(activeContainer);
     }
   };
   chrome.storage.onChanged.addListener(storageListener);
 
   loadAndRender(container);
+}
+
+function isTypingIn(container: HTMLElement): boolean {
+  const { activeElement } = document;
+  return activeElement instanceof HTMLInputElement && container.contains(activeElement);
 }
 
 async function loadAndRender(container: HTMLElement): Promise<void> {

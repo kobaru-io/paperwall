@@ -121,14 +121,14 @@ function exclusive<T>(task: () => Promise<T>): Promise<T> {
 }
 
 /**
- * Takes an amount out of what was spent. With `deductedAt`, a period that
- * started after the deduction is left alone: it never counted the amount.
+ * Takes an amount out of what was spent. A period that started after the
+ * deduction is left alone: it never counted the amount.
  */
 function giveBack(
   rules: AutoPayRules,
   origin: string,
   amountRaw: string,
-  deductedAt = Infinity,
+  deductedAt: number,
 ): AutoPayRules {
   const amount = BigInt(amountRaw);
   const lower = (spentRaw: string, periodStart: number): string => {
@@ -347,8 +347,8 @@ export function deductSpending(origin: string, amountRaw: string): Promise<void>
  * Gives back what checkAndDeduct took, for a payment that can never be charged.
  * One that was signed for a real network goes to holdSpending instead.
  */
-export function refundSpending(origin: string, amountRaw: string): Promise<void> {
-  return exclusive(async () => write(giveBack(await readRaw(), origin, amountRaw)));
+export function refundSpending(origin: string, amountRaw: string, deductedAt: number): Promise<void> {
+  return exclusive(async () => write(giveBack(await readRaw(), origin, amountRaw, deductedAt)));
 }
 
 /** Keeps the budget of a refused payment deducted until closeHold decides about it. */
