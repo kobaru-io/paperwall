@@ -2,13 +2,16 @@
 // CRUD operations for auto-pay rules, budget tracking, and denylist.
 // All amounts are string-encoded raw USDC units (6 decimals) for BigInt arithmetic.
 
-import type { SiteRule, AutoPayRules } from '../shared/auto-pay-types.js';
+import type { SiteRule, AutoPayRules, HeldSpending } from '../shared/auto-pay-types.js';
 import { checkAutoPayEligibility, type AutoPayDecision } from './auto-pay-rules.js';
 import { normalizeOrigin } from '../shared/origin-security.js';
 
 export type { SiteRule, AutoPayRules };
 
 const STORAGE_KEY = 'autoPayRules';
+
+/** Above it, a refused payment just stays spent. */
+const MAX_HELD = 100;
 
 // ── Defaults ─────────────────────────────────────────────────────
 
@@ -115,6 +118,38 @@ function exclusive<T>(task: () => Promise<T>): Promise<T> {
     () => undefined,
   );
   return run;
+}
+
+/**
+ * Takes an amount out of what was spent. With `deductedAt`, a period that
+ * started after the deduction is left alone: it never counted the amount.
+ */
+function giveBack(
+  rules: AutoPayRules,
+  origin: string,
+  amountRaw: string,
+  deductedAt = Infinity,
+): AutoPayRules {
+  const amount = BigInt(amountRaw);
+  const lower = (spentRaw: string, periodStart: number): string => {
+    if (periodStart > deductedAt) return spentRaw;
+    const rest = BigInt(spentRaw) - amount;
+    return (rest < 0n ? 0n : rest).toString();
+  };
+
+  const normalizedOrigin = normalizeOrigin(origin);
+  const site = rules.sites[normalizedOrigin];
+  return {
+    ...rules,
+    dailySpentRaw: lower(rules.dailySpentRaw, rules.dailyPeriodStart),
+    monthlySpentRaw: lower(rules.monthlySpentRaw, rules.monthlyPeriodStart),
+    sites: site
+      ? {
+          ...rules.sites,
+          [normalizedOrigin]: { ...site, monthlySpentRaw: lower(site.monthlySpentRaw, site.monthlyPeriodStart) },
+        }
+      : rules.sites,
+  };
 }
 
 // ── Public API ───────────────────────────────────────────────────
@@ -309,45 +344,32 @@ export function deductSpending(origin: string, amountRaw: string): Promise<void>
 }
 
 /**
- * Restores spending that was deducted by checkAndDeduct when the
- * subsequent payment fails. Performs the inverse of deduction:
- * subtracts from dailySpentRaw, monthlySpentRaw, and site monthlySpentRaw.
+ * Gives back what checkAndDeduct took, for a payment that can never be charged.
+ * One that was signed for a real network goes to holdSpending instead.
  */
 export function refundSpending(origin: string, amountRaw: string): Promise<void> {
+  return exclusive(async () => write(giveBack(await readRaw(), origin, amountRaw)));
+}
+
+/** Keeps the budget of a refused payment deducted until closeHold decides about it. */
+export function holdSpending(hold: HeldSpending): Promise<void> {
   return exclusive(async () => {
-    const normalizedOrigin = normalizeOrigin(origin);
     const rules = await readRaw();
-    const amount = BigInt(amountRaw);
+    const held = rules.held ?? [];
+    if (held.length >= MAX_HELD) return;
+    await write({ ...rules, held: [...held, hold] });
+  });
+}
 
-    // Clamp to zero to avoid negative balances
-    const newDailySpent = (() => {
-      const result = BigInt(rules.dailySpentRaw) - amount;
-      return (result < 0n ? 0n : result).toString();
-    })();
-    const newMonthlySpent = (() => {
-      const result = BigInt(rules.monthlySpentRaw) - amount;
-      return (result < 0n ? 0n : result).toString();
-    })();
-
-    let sites = { ...rules.sites };
-    const site = sites[normalizedOrigin];
-    if (site) {
-      const siteResult = BigInt(site.monthlySpentRaw) - amount;
-      sites = {
-        ...sites,
-        [normalizedOrigin]: {
-          ...site,
-          monthlySpentRaw: (siteResult < 0n ? 0n : siteResult).toString(),
-        },
-      };
-    }
-
-    await write({
-      ...rules,
-      dailySpentRaw: newDailySpent,
-      monthlySpentRaw: newMonthlySpent,
-      sites,
-    });
+/** Ends the hold of a payment, and gives its budget back when it was never charged. */
+export function closeHold(nonce: string, { refund }: { readonly refund: boolean }): Promise<void> {
+  return exclusive(async () => {
+    const rules = await readRaw();
+    const hold = rules.held?.find(({ authorization }) => authorization.nonce === nonce);
+    if (!hold) return;
+    const rest = { ...rules, held: rules.held?.filter((other) => other !== hold) };
+    // One write for both, so that nothing is given back twice
+    await write(refund ? giveBack(rest, hold.origin, hold.amountRaw, hold.deductedAt) : rest);
   });
 }
 

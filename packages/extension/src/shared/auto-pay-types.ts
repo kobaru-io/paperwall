@@ -11,6 +11,23 @@ export interface SiteRule {
   createdAt: number;
 }
 
+/** A signed EIP-3009 authorization, which can be charged once until it expires. */
+export interface SignedAuthorization {
+  readonly network: string;
+  readonly from: string;
+  readonly nonce: string;
+  /** In seconds, as the chain compares it. */
+  readonly validBefore: number;
+}
+
+/** Budget of a refused auto-pay that can still be charged. */
+export interface HeldSpending {
+  readonly origin: string;
+  readonly amountRaw: string;
+  readonly deductedAt: number;
+  readonly authorization: SignedAuthorization;
+}
+
 export interface AutoPayRules {
   globalEnabled: boolean;
   dailyLimitRaw: string;
@@ -25,4 +42,6 @@ export interface AutoPayRules {
   denylist: string[];
   onboardingCompleted: boolean;
   explainerDismissed: boolean;
+  /** Already counted as spent. Rules saved by older versions do not have it. */
+  held?: readonly HeldSpending[];
 }

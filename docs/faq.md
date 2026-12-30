@@ -332,7 +332,7 @@ Daily budgets reset after 24 hours. Monthly budgets reset at the start of each c
 
 **Yes, auto-pay is safe.** Your spending is always capped by your daily, monthly, and per-site limits. Paperwall checks all limits before every auto-payment.
 
-If a payment is refused after the budget was charged, Paperwall refunds the amount back to your budget. If it was a payment with real USDC, auto-pay uses no more real money on that page, and you decide in the popup whether to pay again. A refused payment normally costs you nothing, but one with real USDC may still go through for up to 10 minutes.
+If a payment is refused after the budget was charged, Paperwall gives the amount back to your budget. If it was a payment with real USDC, auto-pay uses no more real money on that page, and you decide in the popup whether to pay again. A refused payment normally costs you nothing, but one with real USDC may still go through for up to 10 minutes. Until then it counts as spent. After that, Paperwall checks the network and gives the amount back only if you were not charged.
 
 Sometimes the payment service gives no clear answer, for example when the connection drops. The payment may still go through, so the amount stays counted in your budget and Paperwall does not pay that page again by itself. If you open the popup, it warns you to check your balance before paying again.
 
