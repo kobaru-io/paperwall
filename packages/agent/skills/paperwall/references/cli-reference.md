@@ -114,7 +114,7 @@ paperwall wallet import --key 0x<private-key-hex>
 | Flag | Required | Description |
 |------|----------|-------------|
 | `--key <hex>` | Yes | Private key as 0x-prefixed hex (64 hex chars) |
-| `--network <caip2>` | No | Network (default: `eip155:324705682`) |
+| `--network <caip2>` | No | Network recorded with the wallet (default: `eip155:324705682`). Does not choose where payments go |
 
 ### wallet balance
 
@@ -140,6 +140,10 @@ Response, with one entry per network:
   ]
 }
 ```
+
+A network that did not answer has `"error": "unavailable"` and no `balance` or `balanceFormatted`: its balance is unknown, not zero. If no network answers, the response is `balance_error` (exit 1).
+
+The list includes networks that payments cannot use because of `network prefer --no-fallback` or `PAPERWALL_NETWORK`. See `order` in `network status`.
 
 ### wallet address
 

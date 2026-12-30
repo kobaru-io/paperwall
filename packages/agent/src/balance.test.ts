@@ -3,6 +3,9 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
 import { createWallet, getBalance } from './wallet.js';
+import { getNetwork } from './networks.js';
+
+const NETWORK = 'eip155:324705682';
 
 describe('getBalance', () => {
   let originalHome: string | undefined;
@@ -32,11 +35,11 @@ describe('getBalance', () => {
       ),
     );
 
-    const result = await getBalance();
+    const result = await getBalance(NETWORK);
     expect(result.balance).toBe('5000000');
     expect(result.balanceFormatted).toBe('5.00');
     expect(result.asset).toBe('USDC');
-    expect(result.network).toBe('eip155:324705682');
+    expect(result.network).toBe(NETWORK);
   });
 
   it('should handle zero balance', async () => {
@@ -49,7 +52,7 @@ describe('getBalance', () => {
       ),
     );
 
-    const result = await getBalance();
+    const result = await getBalance(NETWORK);
     expect(result.balance).toBe('0');
     expect(result.balanceFormatted).toBe('0.00');
   });
@@ -66,7 +69,7 @@ describe('getBalance', () => {
       ),
     );
 
-    const result = await getBalance();
+    const result = await getBalance(NETWORK);
     expect(result.balance).toBe('10000');
     expect(result.balanceFormatted).toBe('0.01');
   });
@@ -83,12 +86,12 @@ describe('getBalance', () => {
       ),
     );
 
-    const result = await getBalance();
+    const result = await getBalance(NETWORK);
     expect(result.balance).toBe('1234567890');
     expect(result.balanceFormatted).toBe('1234.56789');
   });
 
-  it('should use specified network override', async () => {
+  it('should ask the RPC of the given network, whatever the wallet has recorded', async () => {
     await createWallet();
 
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
@@ -99,6 +102,7 @@ describe('getBalance', () => {
     );
 
     const result = await getBalance('eip155:1187947933');
+    expect(fetch).toHaveBeenCalledWith(getNetwork('eip155:1187947933').rpcUrl, expect.anything());
     expect(result.network).toBe('eip155:1187947933');
   });
 
@@ -112,7 +116,7 @@ describe('getBalance', () => {
       ),
     );
 
-    await getBalance();
+    await getBalance(NETWORK);
 
     const [, fetchOptions] = fetchSpy.mock.calls[0] as [string, RequestInit];
     const body = JSON.parse(fetchOptions.body as string) as {
@@ -126,7 +130,7 @@ describe('getBalance', () => {
   });
 
   it('should throw when no wallet exists', async () => {
-    await expect(getBalance()).rejects.toThrow('No wallet configured');
+    await expect(getBalance(NETWORK)).rejects.toThrow('No wallet configured');
   });
 
   it('should throw on RPC error', async () => {
@@ -143,7 +147,7 @@ describe('getBalance', () => {
       ),
     );
 
-    await expect(getBalance()).rejects.toThrow('RPC error');
+    await expect(getBalance(NETWORK)).rejects.toThrow('RPC error');
   });
 
   it.each([
@@ -152,14 +156,14 @@ describe('getBalance', () => {
     await createWallet();
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({ jsonrpc: '2.0', id: 1, ...answer }));
 
-    await expect(getBalance()).rejects.toThrow('RPC error');
+    await expect(getBalance(NETWORK)).rejects.toThrow('RPC error');
   });
 
   it('should read a zero balance', async () => {
     await createWallet();
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({ jsonrpc: '2.0', id: 1, result: `0x${'0'.repeat(64)}` }));
 
-    expect((await getBalance()).balance).toBe('0');
+    expect((await getBalance(NETWORK)).balance).toBe('0');
   });
 
   it('should give up on an RPC that does not answer', async () => {
@@ -171,7 +175,7 @@ describe('getBalance', () => {
       return new Promise<Response>(() => {});
     });
 
-    await expect(getBalance()).rejects.toThrow('timed out');
+    await expect(getBalance(NETWORK)).rejects.toThrow('timed out');
     expect(timeoutSpy).toHaveBeenCalledWith(5000);
   });
 
@@ -185,7 +189,7 @@ describe('getBalance', () => {
       ),
     );
 
-    const result = await getBalance();
+    const result = await getBalance(NETWORK);
     expect(result.address).toBe(created.address);
   });
 });

@@ -34,6 +34,7 @@ import { createMcpServer } from './index.js';
 import { getAddress, getBalance } from '../wallet.js';
 import { getTodayTotal, getLifetimeTotal, getRecent } from '../history.js';
 import { readJsonFile } from '../storage.js';
+import { SKALE_TEST, BASE_TEST, SKALE_REAL, BASE_REAL } from '../__tests__/helpers/paid-site.js';
 import type { HistoryEntry } from '../history.js';
 
 /**
@@ -113,6 +114,7 @@ describe('wallet-balance resource', () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'paperwall-bal-'));
     originalHome = process.env['HOME'];
     process.env['HOME'] = tmpDir;
+    vi.stubEnv('PAPERWALL_NETWORK', undefined);
     fs.mkdirSync(path.join(tmpDir, '.paperwall'), { mode: 0o700 });
 
     vi.mocked(getTodayTotal).mockReturnValue('0');
@@ -129,43 +131,101 @@ describe('wallet-balance resource', () => {
   });
 
   afterEach(async () => {
+    vi.unstubAllEnvs();
     process.env['HOME'] = originalHome;
     fs.rmSync(tmpDir, { recursive: true, force: true });
     vi.restoreAllMocks();
     await client.close();
   });
 
-  it('returns balance info', async () => {
-    vi.mocked(getBalance).mockResolvedValue({
-      address: '0xWallet',
-      balance: '12500000',
-      balanceFormatted: '12.50',
-      asset: 'USDC',
-      network: 'eip155:324705682',
+  /** Answer with these balances. A network left out fails. */
+  function mockBalances(balances: Readonly<Record<string, string>>): void {
+    vi.mocked(getBalance).mockImplementation(async (network) => {
+      const balanceFormatted = balances[network];
+      if (balanceFormatted === undefined) throw new Error('RPC error: connection timeout');
+      return { address: '0xWallet', balance: '1', balanceFormatted, asset: 'USDC', network };
     });
+  }
 
+  const ALL_FUNDED = { [SKALE_TEST]: '12.50', [BASE_TEST]: '3.00', [SKALE_REAL]: '2.00', [BASE_REAL]: '1.00' };
+
+  async function readBalance(): Promise<Record<string, unknown> & { networks: Array<Record<string, unknown>> }> {
     const result = await client.readResource({ uri: 'paperwall://wallet/balance' });
-    const parsed = JSON.parse(result.contents[0]!.text as string);
-    expect(parsed.balance).toBe('12.50');
-    expect(parsed.currency).toBe('USDC');
-    expect(parsed.network).toBe('eip155:324705682');
+    return JSON.parse(result.contents[0]!.text as string);
+  }
+
+  const listedNetworks = async (): Promise<unknown[]> => (await readBalance()).networks.map(({ network }) => network);
+
+  function writePreference(content: string): void {
+    fs.writeFileSync(path.join(tmpDir, '.paperwall', 'network.json'), content);
+  }
+
+  it('lists every network, and never shows a failed one as zero', async () => {
+    mockBalances({ [SKALE_TEST]: '12.50', [BASE_TEST]: '0.00', [SKALE_REAL]: '2.00' });
+
+    expect(await readBalance()).toEqual({
+      address: '0xWallet',
+      currency: 'USDC',
+      networks: [
+        { network: SKALE_TEST, name: 'SKALE Testnet', testnet: true, balance: '12.50' },
+        { network: BASE_TEST, name: 'Base Sepolia', testnet: true, balance: '0.00' },
+        { network: SKALE_REAL, name: 'SKALE Mainnet', testnet: false, balance: '2.00' },
+        { network: BASE_REAL, name: 'Base Mainnet', testnet: false, error: 'unavailable' },
+      ],
+    });
+  });
+
+  it('follows the preference, which can change between two reads', async () => {
+    mockBalances(ALL_FUNDED);
+    writePreference('{"order":["base"],"fallback":true}');
+    expect(await listedNetworks()).toEqual([BASE_TEST, SKALE_TEST, BASE_REAL, SKALE_REAL]);
+    writePreference('{"order":["base"],"fallback":false}');
+    expect(await listedNetworks()).toEqual([BASE_TEST, BASE_REAL]);
+  });
+
+  it('lists only the required network, whatever the preference', async () => {
+    mockBalances(ALL_FUNDED);
+    writePreference('not JSON');
+    vi.stubEnv('PAPERWALL_NETWORK', SKALE_REAL);
+
+    const parsed = await readBalance();
+    expect(parsed.networks.map(({ network }) => network)).toEqual([SKALE_REAL]);
+    expect(parsed).not.toHaveProperty('warning');
+  });
+
+  it.each([
+    ['an invalid preference', () => writePreference('not JSON'), /^Every payment is refused now\. .*network\.json.*paperwall network reset/],
+    ['an unsupported PAPERWALL_NETWORK', () => vi.stubEnv('PAPERWALL_NETWORK', 'eip155:1'), /^Every payment is refused now\. PAPERWALL_NETWORK/],
+  ])('lists every network and warns when %s blocks payments', async (_label, block, warning) => {
+    mockBalances(ALL_FUNDED);
+    block();
+
+    const parsed = await readBalance();
+    expect(parsed.networks.map(({ network }) => network)).toEqual([SKALE_TEST, BASE_TEST, SKALE_REAL, BASE_REAL]);
+    expect(parsed['warning']).toMatch(warning);
   });
 
   it('returns no_wallet error', async () => {
-    vi.mocked(getBalance).mockRejectedValue(new Error('No wallet configured. Run: paperwall wallet create'));
+    vi.mocked(getAddress).mockRejectedValue(new Error('No wallet configured. Run: paperwall wallet create'));
 
     const result = await client.readResource({ uri: 'paperwall://wallet/balance' });
     const parsed = JSON.parse(result.contents[0]!.text as string);
     expect(parsed.error).toBe('no_wallet');
+    expect(getBalance).not.toHaveBeenCalled();
   });
 
-  it('returns rpc_error on RPC failure', async () => {
-    vi.mocked(getBalance).mockRejectedValue(new Error('RPC error: connection timeout'));
+  it('returns rpc_error when no network answered, whatever the RPC says', async () => {
+    vi.mocked(getBalance).mockRejectedValue(new Error('RPC error: No wallet'));
+    const failure = { error: 'rpc_error', message: 'Failed to query balance: No network answered' };
+    expect(await readBalance()).toEqual(failure);
 
-    const result = await client.readResource({ uri: 'paperwall://wallet/balance' });
-    const parsed = JSON.parse(result.contents[0]!.text as string);
-    expect(parsed.error).toBe('rpc_error');
-    expect(parsed.message).toContain('Failed to query balance');
+    writePreference('not JSON');
+    expect(await readBalance()).toEqual({ ...failure, warning: expect.stringMatching(/^Every payment is refused now\./) });
+  });
+
+  it('explains the warning in its description', async () => {
+    const { resources } = await client.listResources();
+    expect(resources.find(({ name }) => name === 'wallet-balance')?.description).toContain('"warning"');
   });
 });
 

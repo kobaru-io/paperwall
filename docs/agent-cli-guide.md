@@ -160,7 +160,7 @@ paperwall wallet create [--network <caip2>] [--mode <mode>] [--keychain] [--forc
 Generates a fresh private key dedicated to micropayments. The key is encrypted with the selected mode and stored locally, or stored in the OS keychain.
 
 **Options:**
-- `--network <caip2>` -- Default blockchain network in CAIP-2 format (default: `eip155:324705682`, SKALE testnet)
+- `--network <caip2>` -- Network recorded with the wallet, in CAIP-2 format (default: `eip155:324705682`, SKALE Testnet). It does not choose [where payments go](#how-the-network-is-chosen)
 - `--mode <mode>` -- Encryption mode: `machine-bound` (default), `password`, or `env-injected`. Cannot be combined with `--keychain`.
 - `--keychain` -- Store the private key in the OS keychain instead of an encrypted file. Cannot be combined with `--mode`.
 - `--force` -- Overwrite an existing wallet (without this flag, the command refuses to overwrite)
@@ -206,7 +206,7 @@ Imports an existing private key and encrypts it with the selected mode, or store
 
 **Options:**
 - `--key <hex>` -- Private key as hex (with or without `0x` prefix, 64 hex characters). Required.
-- `--network <caip2>` -- Default blockchain network (default: `eip155:324705682`)
+- `--network <caip2>` -- Network recorded with the wallet (default: `eip155:324705682`). It does not choose [where payments go](#how-the-network-is-chosen)
 - `--mode <mode>` -- Encryption mode: `machine-bound` (default), `password`, or `env-injected`. Cannot be combined with `--keychain`.
 - `--keychain` -- Store the private key in the OS keychain. Cannot be combined with `--mode`.
 - `--force` -- Overwrite an existing wallet
@@ -271,6 +271,16 @@ Queries the blockchain for your current USDC balance.
   ]
 }
 ```
+
+A network that does not answer shows `unavailable` instead of an amount, and the total says that it is incomplete. In JSON, its entry has `error` and no balance:
+
+```json
+{ "networkId": "eip155:8453", "name": "Base Mainnet", "testnet": false, "error": "unavailable" }
+```
+
+If no network answers, the command fails with `balance_error` (exit code 1).
+
+All supported networks are listed, including the ones that payments cannot use because of a [network preference](#network-commands) or `PAPERWALL_NETWORK`.
 
 ### Show address
 
@@ -788,7 +798,7 @@ paperwall wallet import --key 0x... --force
 ### Network or facilitator errors
 
 - Check your internet connection
-- Check one network at a time with `paperwall wallet balance --network eip155:8453`: it reports an error if the network doesn't respond. Without `--network`, a network that is down shows as `$0.00`
+- Run `paperwall wallet balance`: a network that is down shows as `unavailable`. Add `--network eip155:8453` to check only one
 - If the facilitator is down, payments will fail but free content still works
 
 > For A2A server troubleshooting (port conflicts, authentication errors, receipt issues), see the [A2A server guide](a2a-server-guide.md#troubleshooting).

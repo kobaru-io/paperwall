@@ -7,9 +7,12 @@ import type { BudgetConfig, BudgetLimitKey } from './budget.js';
 import { getRecent, getSpendingTotals } from './history.js';
 import { readJsonFile } from './storage.js';
 import { outputJson, outputError } from './output.js';
-import { getNetwork, getAllNetworks, isTestnet, resolveRequiredNetwork, isNetworkFamily, NETWORK_FAMILIES } from './networks.js';
+import { getNetwork, getAllNetworks, resolveRequiredNetwork, isNetworkFamily, NETWORK_FAMILIES } from './networks.js';
 import { readNetworkPreference, setNetworkPreference, clearNetworkPreference, describeInvalidNetworkPreference } from './network-preference.js';
-import { orderNetworks } from './network-selector.js';
+import { getNetworkBalances } from './balances.js';
+import { readPaymentNetworks } from './payment-networks.js';
+import type { NetworkBalance } from './balances.js';
+import type { PaymentNetworks } from './payment-networks.js';
 import { fetchWithPayment, flushPendingSettlements } from './payment-engine.js';
 import { VERSION } from './version.js';
 
@@ -36,7 +39,8 @@ function handleError(
   walletCheck?: boolean,
 ): void {
   const message = error instanceof Error ? error.message : String(error);
-  if (walletCheck && message.includes('No wallet')) {
+  // Only at the start: the text of an RPC error can have these words too
+  if (walletCheck && message.startsWith('No wallet')) {
     outputError('no_wallet', message, 3);
   } else {
     outputError(defaultCode, message, exitCode);
@@ -48,43 +52,53 @@ function handleError(
  * is checked first, so that a command that fails never changes the preference.
  */
 function runNetworkCommand(failureCode: string, change?: () => void): void {
-  let required: string | undefined;
   try {
-    required = resolveRequiredNetwork();
-  } catch (error: unknown) {
-    const reason = error instanceof Error ? error.message : String(error);
-    const message = `PAPERWALL_NETWORK blocks every payment without --network (${reason}). `
-      + `Unset it or use one of: ${[...getAllNetworks().keys()].join(', ')}`;
-    outputError('unsupported_network', message, getExitCode('unsupported_network'));
-    return;
-  }
-
-  try {
-    change?.();
-    outputNetworkStatus(required);
+    if (readPaymentNetworks().refusal?.error !== 'unsupported_network') change?.();
+    outputNetworkStatus(readPaymentNetworks());
   } catch (error: unknown) {
     handleError(error, failureCode, 1);
   }
 }
 
-function outputNetworkStatus(required: string | undefined): void {
-  const stored = readNetworkPreference();
-  const warning = stored.status === 'invalid' ? describeInvalidNetworkPreference(stored.problem) : undefined;
-  // A required network still pays with an invalid preference, because it is not read
-  if (warning && !required) {
-    outputError('invalid_network_preference', warning, getExitCode('invalid_network_preference'));
+function outputNetworkStatus({ order, required, preference, warning, refusal }: PaymentNetworks): void {
+  if (refusal) {
+    outputError(refusal.error, refusal.message, getExitCode(refusal.error));
     return;
   }
 
-  const preference = stored.status === 'valid' ? stored.preference : undefined;
   outputJson({
     ok: true,
     preferred: preference?.order ?? [],
     fallback: preference?.fallback ?? true,
     required: required ?? null,
-    order: required ? [required] : orderNetworks(preference),
+    order,
     warning,
   });
+}
+
+/** Print the balances as a table. The total says when a network is missing from it. */
+function printBalances(address: string, balances: readonly NetworkBalance[]): void {
+  const line = '  ' + '\u2500'.repeat(38);
+  let total = 0n;
+  let unavailable = 0;
+
+  console.log('');
+  console.log(`  Wallet: ${address}`);
+  console.log('');
+  console.log('  Network              Balance');
+  console.log(line);
+  for (const entry of balances) {
+    if (entry.error) unavailable += 1;
+    else total += BigInt(entry.balance);
+    const amount = entry.error ?? `$${entry.balanceFormatted}`;
+    console.log(`  ${entry.name.padEnd(20)} ${amount}${entry.testnet ? '  [TEST]' : ''}`);
+  }
+  console.log(line);
+  const incomplete = unavailable > 0
+    ? `  (incomplete: ${unavailable} network${unavailable === 1 ? '' : 's'} unavailable)`
+    : '';
+  console.log(`  ${'Total'.padEnd(20)} $${smallestToUsdc(total.toString())}${incomplete}`);
+  console.log('');
 }
 
 /** Say which networks `serve` pays on now. The preference can change while it runs. */
@@ -118,7 +132,7 @@ export function buildProgram(): Command {
   wallet
     .command('create')
     .description('Generate a new encrypted wallet')
-    .option('-n, --network <caip2>', 'Default network (CAIP-2)', 'eip155:324705682')
+    .option('-n, --network <caip2>', 'Network recorded with the wallet (CAIP-2). Does not choose where payments go', 'eip155:324705682')
     .option('-f, --force', 'Overwrite existing wallet')
     .option('--keychain', 'Store private key in OS keychain')
     .action(async (options: { network: string; force?: boolean; keychain?: boolean }) => {
@@ -142,7 +156,7 @@ export function buildProgram(): Command {
     .command('import')
     .description('Import an existing private key')
     .requiredOption('-k, --key <hex>', 'Private key (0x-prefixed hex)')
-    .option('-n, --network <caip2>', 'Default network (CAIP-2)', 'eip155:324705682')
+    .option('-n, --network <caip2>', 'Network recorded with the wallet (CAIP-2). Does not choose where payments go', 'eip155:324705682')
     .option('-f, --force', 'Overwrite existing wallet')
     .option('--keychain', 'Store private key in OS keychain')
     .action(async (options: { key: string; network: string; force?: boolean; keychain?: boolean }) => {
@@ -191,82 +205,19 @@ export function buildProgram(): Command {
           return;
         }
 
-        // Multi-network mode: show balances across all supported networks
-        const allNetworks = getAllNetworks();
-        const networkIds = [...allNetworks.keys()];
-
-        // Fetch address first
+        // Multi-network mode: every supported network, even the ones payments may not use.
+        // The address comes first, so that a missing wallet is not reported as a network failure
         const address = await getAddress();
-
-        // Fetch balances in parallel
-        const balanceResults = await Promise.allSettled(
-          networkIds.map((networkId) => getBalance(networkId)),
-        );
-
-        interface NetworkBalance {
-          readonly networkId: string;
-          readonly name: string;
-          readonly balanceFormatted: string;
-          readonly balance: string;
-          readonly isTest: boolean;
-        }
-
-        const networkBalances: NetworkBalance[] = [];
-        for (let i = 0; i < networkIds.length; i++) {
-          const networkId = networkIds[i];
-          if (!networkId) continue;
-          const result = balanceResults[i];
-          const networkConfig = allNetworks.get(networkId);
-          if (!networkConfig) continue;
-
-          if (result?.status === 'fulfilled') {
-            networkBalances.push({
-              networkId,
-              name: networkConfig.name,
-              balanceFormatted: result.value.balanceFormatted,
-              balance: result.value.balance,
-              isTest: isTestnet(networkId),
-            });
-          } else {
-            networkBalances.push({
-              networkId,
-              name: networkConfig.name,
-              balanceFormatted: '0.00',
-              balance: '0',
-              isTest: isTestnet(networkId),
-            });
-          }
-        }
+        const balances = await getNetworkBalances([...getAllNetworks().keys()]);
 
         if (options.json) {
           outputJson({
             ok: true,
             address,
-            networks: networkBalances.map((nb) => ({
-              networkId: nb.networkId,
-              name: nb.name,
-              balanceFormatted: nb.balanceFormatted,
-              balance: nb.balance,
-              testnet: nb.isTest,
-            })),
+            networks: balances.map(({ network: networkId, ...entry }) => ({ networkId, ...entry })),
           });
         } else {
-          console.log('');
-          console.log(`  Wallet: ${address}`);
-          console.log('');
-          console.log('  Network              Balance');
-          console.log('  ' + '\u2500'.repeat(38));
-          let totalSmallest = 0n;
-          for (const nb of networkBalances) {
-            const testTag = nb.isTest ? '  [TEST]' : '';
-            const nameCol = nb.name.padEnd(20);
-            console.log(`  ${nameCol} $${nb.balanceFormatted}${testTag}`);
-            totalSmallest += BigInt(nb.balance);
-          }
-          console.log('  ' + '\u2500'.repeat(38));
-          const totalFormatted = smallestToUsdc(totalSmallest.toString());
-          console.log(`  ${'Total'.padEnd(20)} $${totalFormatted}`);
-          console.log('');
+          printBalances(address, balances);
         }
       } catch (error: unknown) {
         handleError(error, 'balance_error', 1, true);
