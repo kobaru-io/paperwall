@@ -85,7 +85,7 @@ export default async function DemoPage({ params }: { params: Promise<{ locale: s
       <Script
         src="https://cdn.jsdelivr.net/npm/@kobaru/paperwall-sdk@latest/dist/index.iife.js"
         data-facilitator-url="https://gateway.kobaru.io"
-        data-pay-to="0x0000000000000000000000000000000000000000"
+        data-pay-to="0x31E0C65e5bD9A779DC6f85F5685CE3AC23bd3F3c"
         data-price="10000"
         data-accepts='[{"network":"eip155:324705682"},{"network":"eip155:84532"}]'
         strategy="lazyOnload"
