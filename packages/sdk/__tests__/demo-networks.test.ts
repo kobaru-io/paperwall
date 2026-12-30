@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const ARTICLES = join(__dirname, '../../../demo/articles');
+const WEBSITE_DEMO = join(__dirname, '../../../website/src/app/[locale]/demo/page.tsx');
 const TESTNETS = ['eip155:324705682', 'eip155:84532'];
 
 // The demo pays a sample wallet, so it must never accept real money.
@@ -20,6 +21,17 @@ describe('demo articles', () => {
     const accepts = JSON.parse(script?.getAttribute('data-accepts') ?? '[]') as Array<{ network: string }>;
 
     expect(script?.hasAttribute('data-network')).toBe(false);
+    expect(accepts.map(({ network }) => network).sort()).toEqual([...TESTNETS].sort());
+  });
+});
+
+// This one pays a real wallet that readers never chose to support.
+describe('website demo page', () => {
+  it('accepts only test networks', () => {
+    const page = readFileSync(WEBSITE_DEMO, 'utf-8');
+    const accepts = JSON.parse(/data-accepts='([^']*)'/.exec(page)?.[1] ?? '[]') as Array<{ network: string }>;
+
+    expect(page).not.toContain('data-network');
     expect(accepts.map(({ network }) => network).sort()).toEqual([...TESTNETS].sort());
   });
 });
