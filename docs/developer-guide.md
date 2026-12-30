@@ -594,7 +594,7 @@ All packages use **Vitest**. Tests are co-located with source files (agent) or i
 - `signal.test.ts` -- Meta tag emission and removal
 - `badge.test.ts` -- Badge DOM insertion and removal
 
-**Extension tests** -- 833 tests across 44 files:
+**Extension tests** -- 849 tests across 44 files:
 
 Background tests (`packages/extension/__tests__/`):
 - `message-router.test.ts` -- All message types, auth checks, error paths
@@ -607,8 +607,8 @@ Background tests (`packages/extension/__tests__/`):
 - `detector.test.ts` -- Meta tag scanning and observation
 - `history.test.ts` -- Payment history storage (10 tests). Covers adding, paging, status updates and the 1000-record cap
 - `page-state.test.ts` -- Page state and payment records in session storage
-- `repeat-payment.test.ts` -- Never charging a page twice: repeated announcements, unclear answers, storage failures, changed prices and shared budgets
-- `publisher-key-wallets.test.ts` -- Pages with only a publisher key: the wallet read from `/supported` for each payment, networks without a wallet, a wallet changed between two payments, and the network shown in the popup
+- `repeat-payment.test.ts` -- Never charging a page twice: repeated announcements, unclear answers, storage failures, changed prices, shared budgets, and paying on the network the popup showed
+- `publisher-key-wallets.test.ts` -- Pages with only a publisher key: the wallet read from `/supported` for each payment, networks without a wallet, a wallet changed between two payments, unknown networks, and the network shown in the popup
 - `publisher-key-refusals.test.ts` -- The neutral message for each facilitator refusal, and the cases that keep their own text (insufficient balance, unknown outcome). Both files share `helpers/publisher-key-setup.ts`
 - `content-page-lifecycle.test.ts` -- Page ID, the publisher key, leaving and restoring a page, and dropping results that belong to another page
 - `history-writes.test.ts` -- Payment history write queue (18 tests). Covers concurrent writes, `clearHistory` racing pending writes, status updates on cleared records, and the history recording setting

@@ -371,13 +371,16 @@ async function handlePageHasPaperwall(
   }
 
   // The price is what the reader approves and what the budget counts, so an
-  // offer that asks for another amount can never be paid. One offer per network
-  // is enough: every attempt sends out a signed authorization.
+  // offer that asks for another amount can never be paid. Neither can one on an
+  // unknown network. One offer per network is enough: every attempt sends out a
+  // signed authorization.
   const samePrice = signal.accepts
     .filter((accept) => accept?.amount === price && isPayableAsset(accept.network, accept.asset))
     .filter((accept, index, all) => all.findIndex((other) => other.network === accept.network) === index);
-  if (samePrice.length === 0) {
-    return { success: false, error: 'No payment option matches the announced price' };
+  // The network of the page is always one that can be paid
+  const pageOffer = samePrice.find((accept) => accept.network === network) ?? samePrice[0];
+  if (!pageOffer) {
+    return { success: false, error: 'No supported payment option has the announced price' };
   }
 
   const publisherKey =
@@ -408,7 +411,7 @@ async function handlePageHasPaperwall(
     url,
     facilitatorUrl,
     price,
-    network,
+    network: pageOffer.network,
     mode,
     publisherKey,
     signal: { ...signal, accepts },
@@ -664,14 +667,18 @@ async function handleSignAndPay(tabId: number, options: PayOptions): Promise<Mes
     const balances = await fetchBalances(wallet.address, acceptNetworks);
 
     // 3. Build the priority list of viable networks, for retry support
-    const viableNetworks = buildViableNetworkList(offers, balances, pageState.price);
+    const byPriority = buildViableNetworkList(offers, balances, pageState.price);
+    // Auto-pay showed no network, so nothing goes before the priority order
+    const viableNetworks = options.autoPay
+      ? byPriority
+      : putNetworkFirst(byPriority, options.approved.network);
 
     if (viableNetworks.length === 0) {
       setBadgeError(tabId);
       return insufficientBalance(balances, pageState.price, await getPagePayment(tabId, pageState));
     }
 
-    // 4. Try each viable network in priority order
+    // 4. Try each viable network in order
     const supported = announced ?? await getSupported(pageState.facilitatorUrl, pageState.publisherKey);
     const requestId = crypto.randomUUID();
     let lastReason = '';
@@ -883,6 +890,17 @@ function buildViableNetworkList(
   return result;
 }
 
+/** Moves a network to the front. The order stays the same when it is not in the list. */
+function putNetworkFirst(
+  options: ReadonlyArray<ResolvedPaymentOption>,
+  network: string,
+): ResolvedPaymentOption[] {
+  return [
+    ...options.filter((option) => option.network === network),
+    ...options.filter((option) => option.network !== network),
+  ];
+}
+
 // ── Single-Network Payment Attempt ────────────────────────────────
 
 async function attemptPaymentOnNetwork(
@@ -1038,7 +1056,7 @@ async function attemptPaymentOnNetwork(
     return {
       success: true,
       optimisticReturned: true,
-      response: { success: true, optimistic: true },
+      response: { success: true, optimistic: true, network: offer.network },
     };
   }
 
@@ -1098,7 +1116,8 @@ async function sendPayment(
 function buildReceipt(settled: SettleResponse, record: PaymentRecord): PageReceipt {
   return {
     txHash: settled.transaction,
-    network: settled.network,
+    // What was signed, not what the facilitator reports
+    network: record.network,
     amount: record.amount,
     from: record.from,
     to: record.to,
@@ -1290,10 +1309,11 @@ async function bestEffort(what: string, task: () => Promise<unknown>): Promise<v
   }
 }
 
-/** False when a known network is offered with a token other than its USDC. */
+/** True for the USDC of a known network, which is also what a missing asset means. */
 function isPayableAsset(network: string, asset: unknown): boolean {
   const expected = getExpectedAsset(network);
-  if (!expected || asset === undefined) return true;
+  if (!expected) return false;
+  if (asset === undefined) return true;
   return typeof asset === 'string' && asset.toLowerCase() === expected.toLowerCase();
 }
 

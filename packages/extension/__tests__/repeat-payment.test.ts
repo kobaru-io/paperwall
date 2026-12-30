@@ -435,13 +435,21 @@ describe('repeat payments', () => {
   });
 
   describe('price', () => {
+    const MAINNET = 'eip155:8453';
     const offer = (network: string, amount: string) => ({
       scheme: 'exact', network, amount, payTo: '0x70997970C51812dc3A010C7d01b50e0d17dc79C8',
     });
     const signal = (...accepts: unknown[]) => ({ x402Version: 2, resource: { url: URL_A }, accepts });
+    const fund = (...funded: string[]) => vi.mocked(fetchBalances).mockImplementation(async (_address, networks) =>
+      new Map(networks.map((network) => [network, {
+        raw: funded.includes(network) ? '1000000' : '0', formatted: '', network, asset: 'USDC', fetchedAt: 0,
+      }])));
+    const charged = () => vi.mocked(settle).mock.calls.map((call) => call[3].network);
 
     it('never pays an offer that asks for more than the announced price', async () => {
-      await announce({ network: 'eip155:1', signal: signal(offer('eip155:1', '10000'), offer(SKALE, '5000000')) });
+      fund(SKALE);
+      await announce({ network: BASE, signal: signal(offer(BASE, '10000'), offer(SKALE, '5000000')) });
+      expect(await pageState()).toMatchObject({ detected: true });
 
       expect((await pay()).success).toBe(false);
       expect(settle).not.toHaveBeenCalled();
@@ -468,13 +476,7 @@ describe('repeat payments', () => {
     });
 
     describe('approved on a testnet, also offered on mainnet', () => {
-      const MAINNET = 'eip155:8453';
       const both = { signal: signal(offer(SKALE, '10000'), offer(MAINNET, '10000')) };
-      const fund = (...funded: string[]) => vi.mocked(fetchBalances).mockImplementation(async (_address, networks) =>
-        new Map(networks.map((network) => [network, {
-          raw: funded.includes(network) ? '1000000' : '0', formatted: '', network, asset: 'USDC', fetchedAt: 0,
-        }])));
-      const charged = () => vi.mocked(settle).mock.calls.map((call) => call[3].network);
 
       it('never falls back to real money', async () => {
         fund(SKALE, MAINNET);
@@ -520,6 +522,59 @@ describe('repeat payments', () => {
         expect(await pageState()).toMatchObject({ network: MAINNET, canAfford: true });
         expect(await pay()).toMatchObject({ success: true });
         expect(charged()).toEqual([MAINNET]);
+      });
+    });
+
+    describe('the network the popup showed', () => {
+      const approve = (network: string) =>
+        send({ type: 'SIGN_AND_PAY', tabId: 1, pageId: 'doc-1', url: URL_A, price: '10000', network });
+
+      it.each(['true', 'false'])('is charged after another one gets a balance (optimistic: %s)', async (optimistic) => {
+        fund(BASE);
+        await announce({ optimistic });
+        expect(await pageState()).toMatchObject({ network: BASE });
+        fund(SKALE, BASE);
+
+        // The facilitator answers with SKALE, but the extension signed for Base
+        const response = await approve(BASE);
+        await flush();
+
+        expect(response).toMatchObject({ success: true, network: BASE });
+        expect(charged()).toEqual([BASE]);
+        const [toPage] = sentToTab(optimistic === 'true' ? 'PAYMENT_CONFIRMED' : 'PAYMENT_COMPLETE');
+        expect(toPage).toMatchObject({ receipt: { network: BASE } });
+        if (optimistic === 'false') expect(response).toMatchObject({ receipt: { network: BASE } });
+      });
+
+      it.each(['true', 'false'])('gives way when its balance is gone (optimistic: %s)', async (optimistic) => {
+        fund(BASE);
+        await announce({ optimistic });
+        expect(await pageState()).toMatchObject({ network: BASE });
+        fund(SKALE);
+
+        expect(await approve(BASE)).toMatchObject({ success: true, network: SKALE });
+        await flush();
+        expect(charged()).toEqual([SKALE]);
+      });
+
+      it('is followed by the others in priority order when it is refused', async () => {
+        fund(MAINNET);
+        await announce({ signal: signal(offer(BASE, '10000'), offer(MAINNET, '10000'), offer(SKALE, '10000')) });
+        expect(await pageState()).toMatchObject({ network: MAINNET });
+        fund(SKALE, BASE, MAINNET);
+        vi.mocked(verify).mockResolvedValue({ isValid: false } as Awaited<ReturnType<typeof verify>>);
+
+        expect((await approve(MAINNET)).success).toBe(false);
+        expect(vi.mocked(verify).mock.calls.map((call) => call[3].network)).toEqual([MAINNET, SKALE, BASE]);
+      });
+
+      it('does not change the order of auto-pay, which shows nothing', async () => {
+        fund(SKALE, BASE);
+        await trust();
+        await announce({ network: BASE, signal: signal(offer(BASE, '10000'), offer(SKALE, '10000')) });
+        await flush();
+
+        expect(charged()).toEqual([SKALE]);
       });
     });
 

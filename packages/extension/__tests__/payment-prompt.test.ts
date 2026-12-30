@@ -21,7 +21,7 @@ vi.stubGlobal('chrome', {
 
 // Mock constants module
 vi.mock('../src/shared/constants.js', () => ({
-  getNetwork: vi.fn(() => ({ name: 'SKALE Testnet', rpcUrl: '', usdcAddress: '0x', chainId: 1 })),
+  getNetwork: vi.fn((caip2: string) => ({ name: caip2 === 'eip155:8453' ? 'Base Mainnet' : 'SKALE Testnet', rpcUrl: '', usdcAddress: '0x', chainId: 1 })),
   isTestnet: vi.fn(() => true),
   getAllNetworks: vi.fn(() => new Map()),
 }));
@@ -157,6 +157,28 @@ describe('renderPaymentPrompt', () => {
       expect(vi.mocked(chrome.runtime.sendMessage)).not.toHaveBeenCalledWith(
         expect.objectContaining({ type: 'AUTO_PAY_TRUST_SITE' }),
       );
+    });
+  });
+
+  describe('message after paying', () => {
+    const HASH = `0x${'ab'.repeat(32)}`;
+
+    it.each([
+      ['names the network used, not the one shown', { network: 'eip155:8453' },
+        'Payment sent on Base Mainnet. The page is unlocked.'],
+      ['names the network next to the transaction', { network: 'eip155:8453', transaction: HASH },
+        'Payment successful on Base Mainnet: 0xabababab...ababab'],
+      ['leaves out a network that was not reported', {}, 'Payment sent. The page is unlocked.'],
+      ['leaves it out next to the transaction too', { transaction: HASH }, 'Payment successful: 0xabababab...ababab'],
+    ])('%s', async (_name, result, expected) => {
+      vi.mocked(chrome.runtime.sendMessage).mockResolvedValueOnce({ success: true, ...result } as never);
+      renderPaymentPrompt(container, makePageState(), onComplete, onChangeLimits);
+
+      (container.querySelector('.btn-secondary') as HTMLButtonElement).click();
+
+      await vi.waitFor(() => {
+        expect(container.querySelector('.payment-status')?.textContent).toBe(expected);
+      });
     });
   });
 
