@@ -5,14 +5,15 @@ export default defineConfig({
     name: 'integration',
     globals: true,
     environment: 'node',
+    globalSetup: ['../temp-home-root.ts'],
+    setupFiles: ['../temp-home.ts'],
     testTimeout: 60000, // 60 seconds for integration tests (CLI operations can be slow)
     hookTimeout: 30000,
     teardownTimeout: 10000,
     isolate: true,
     pool: 'forks',
-    // Run one test file at a time: 05 starts servers on ports probed upward from
-    // 8080 (demo) and 4000 (A2A), and 02/03 probe those fixed ports, so files
-    // must not overlap.
+    // Run one test file at a time: the demo server takes the first free port
+    // from 8080, and two files looking for it together could pick the same one.
     fileParallelism: false,
     coverage: {
       provider: 'v8',

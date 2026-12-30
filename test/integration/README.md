@@ -13,6 +13,9 @@ Comprehensive integration tests that verify all 5 components work together corre
 ## Test Structure
 
 ```
+vitest.config.mts               # Temporary home for `npx vitest run <file>` from the repo root
+test/temp-home.ts               # Gives each test file a temporary home
+test/temp-home-root.ts          # Makes the folder of those homes and removes it after the run
 test/integration/
 ├── setup.ts                    # Shared test environment setup
 ├── 01-sdk-extension.test.ts    # SDK ↔ Extension communication
@@ -20,6 +23,7 @@ test/integration/
 ├── 03-a2a-server.test.ts       # A2A Server functionality
 ├── 04-extension-payment-flow.test.ts  # Extension payment lifecycle
 ├── 05-end-to-end.test.ts       # All 5 components together
+├── home-isolation.test.ts      # Fails if the tests would use your real home
 ├── vitest.config.ts            # Test configuration
 └── README.md                   # This file
 ```
@@ -106,7 +110,7 @@ Before running integration tests:
 - ✅ Receipt tracking and viewing
 - ✅ Date/stage filtering
 - ✅ Security headers
-- ✅ Timing-safe key comparison
+- ✅ Rejection of a missing or wrong key
 
 ### 04: Extension Payment Flow
 
@@ -138,7 +142,6 @@ Before running integration tests:
 | Variable | Description | Default |
 |----------|-------------|---------|
 | `TEST_FACILITATOR_URL` | Facilitator service URL | `https://gateway.kobaru.io` |
-| `PAPERWALL_DATA_DIR` | Test wallet directory | Auto-generated temp dir |
 | `PAPERWALL_ACCESS_KEYS` | A2A server test keys | `test-key-123` |
 
 ## Mocking
@@ -178,13 +181,7 @@ jobs:
 
 ### Port conflicts
 
-Test files run one at a time (`fileParallelism: false` in `vitest.config.ts`): `05-end-to-end` starts servers on the first free port from 8080 (demo) and 4000 (A2A), and `02-agent-cli-demo` and `03-a2a-server` probe those fixed ports, so overlapping files could reach each other's servers. If you still see errors, another process is probably holding a port:
-
-```bash
-# Kill processes on test ports
-lsof -ti:8080 | xargs kill -9
-lsof -ti:4000 | xargs kill -9
-```
+The demo server takes the first free port from 8080 and the A2A server a free port chosen by the system, so servers you have running do not get in the way. Test files run one at a time (`fileParallelism: false` in `vitest.config.ts`), because two files looking for a port together could pick the same one.
 
 ### Build failures
 
@@ -204,7 +201,7 @@ npm run test:integration -- -- --testTimeout=120000
 
 ### Facilitator unavailable
 
-Only `05-end-to-end` talks to the facilitator, and it is skipped unless `.env.test` at the repo root or the environment provides testnet credentials (see `.env.test.example`). Use a testnet-only key: `PAPERWALL_PRIVATE_KEY` is also the agent's real key variable, so a funded key exported in your shell would be used by test 05. `03-a2a-server` returns early (reported as passing) when no A2A server listens on `localhost:4000`, and `04-extension-payment-flow` mocks `fetch`. To run 05 against a local facilitator:
+Only `05-end-to-end` talks to the facilitator, and it is skipped unless `.env.test` at the repo root or the environment provides testnet credentials (see `.env.test.example`). Use a testnet-only key: `PAPERWALL_PRIVATE_KEY` is also the agent's real key variable, so a funded key exported in your shell would be used by test 05. `03-a2a-server` makes no payment, and `04-extension-payment-flow` mocks `fetch`. To run 05 against a local facilitator:
 
 1. Start local facilitator
 2. Set `TEST_FACILITATOR_URL=http://localhost:3000`

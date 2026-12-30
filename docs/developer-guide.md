@@ -580,7 +580,7 @@ npm run test:watch --workspace=packages/sdk
 
 ### Testing framework
 
-All packages use **Vitest**. Tests are co-located with source files (agent) or in `__tests__/` directories (SDK, extension). 900+ tests across all packages.
+All packages use **Vitest**. Tests are co-located with source files (agent) or in `__tests__/` directories (SDK, extension). 900+ tests across all packages. Agent and integration tests run with a temporary home folder (`test/temp-home.ts`), so they never touch your `~/.paperwall/`.
 
 ### Test organization
 
