@@ -125,6 +125,8 @@ The reader's client (browser extension or agent) automatically picks the best ne
 
 **Priority order:** SKALE Testnet → Base Sepolia → SKALE Mainnet → Base Mainnet.
 
+In the extension, a reader can prefer SKALE or Base, and may use only that one. Accepting both reaches every reader.
+
 - **Testnets first:** During development and testing, testnets are preferred to avoid accidentally spending real money. If a reader has funds on both testnet and mainnet, testnet wins. In the extension, a payment approved in the popup tries the network shown there first.
 - **Fixed order within each tier:** When both networks have enough funds, SKALE is used before Base.
 - **Priority is a tiebreaker, not a veto:** If the reader only has enough funds on Base Mainnet, that network is used -- regardless of priority.

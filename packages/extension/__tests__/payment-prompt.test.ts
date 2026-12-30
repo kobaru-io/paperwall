@@ -20,10 +20,10 @@ vi.stubGlobal('chrome', {
 });
 
 // Mock constants module
-vi.mock('../src/shared/constants.js', () => ({
+vi.mock('../src/shared/constants.js', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../src/shared/constants.js')>(),
   getNetwork: vi.fn((caip2: string) => ({ name: caip2 === 'eip155:8453' ? 'Base Mainnet' : 'SKALE Testnet', rpcUrl: '', usdcAddress: '0x', chainId: 1 })),
   isTestnet: vi.fn(() => true),
-  getAllNetworks: vi.fn(() => new Map()),
 }));
 
 import { renderPaymentPrompt } from '../src/popup/screens/payment.js';
@@ -52,24 +52,32 @@ describe('renderPaymentPrompt', () => {
   let container: HTMLElement;
   let onComplete: ReturnType<typeof vi.fn>;
   let onChangeLimits: ReturnType<typeof vi.fn>;
+  let onOpenSettings: ReturnType<typeof vi.fn>;
+
+  function findButton(label: string): HTMLButtonElement {
+    const button = Array.from(container.querySelectorAll('button')).find((b) => b.textContent === label);
+    if (!button) throw new Error(`button "${label}" not rendered`);
+    return button;
+  }
 
   beforeEach(() => {
     document.body.innerHTML = '';
     container = createContainer();
     onComplete = vi.fn();
     onChangeLimits = vi.fn();
+    onOpenSettings = vi.fn();
     vi.clearAllMocks();
     vi.mocked(chrome.tabs.query).mockResolvedValue([{ id: 1 }] as chrome.tabs.Tab[]);
   });
 
   it('warns when an earlier payment may still go through', () => {
-    renderPaymentPrompt(container, makePageState({ paymentUnknown: true }), onComplete, onChangeLimits);
+    renderPaymentPrompt(container, makePageState({ paymentUnknown: true }), onComplete, onChangeLimits, onOpenSettings);
     expect(container.querySelector('.payment-alert')?.textContent).toContain('may still go through');
   });
 
   it('sends back what the reader saw when approving', async () => {
     vi.mocked(chrome.runtime.sendMessage).mockResolvedValueOnce({ success: false, error: 'x' } as never);
-    renderPaymentPrompt(container, makePageState({ pageId: 'doc-1', url: 'https://example.com/a' }), onComplete, onChangeLimits);
+    renderPaymentPrompt(container, makePageState({ pageId: 'doc-1', url: 'https://example.com/a' }), onComplete, onChangeLimits, onOpenSettings);
     Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('once'))?.click();
     await new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -78,9 +86,98 @@ describe('renderPaymentPrompt', () => {
     });
   });
 
+  it.each([
+    ['a preference', { order: ['base'], fallback: false }],
+    ['the automatic choice', null],
+  ])('sends back %s as the page state gave it', async (_name, networkPreference) => {
+    vi.mocked(chrome.runtime.sendMessage).mockResolvedValueOnce({ success: false, error: 'x' } as never);
+    renderPaymentPrompt(container, makePageState({ networkPreference }), onComplete, onChangeLimits, onOpenSettings);
+    findButton('Pay $0.01 once').click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const [message] = vi.mocked(chrome.runtime.sendMessage).mock.calls[0] as unknown as [Record<string, unknown>];
+    expect(message['networkPreference']).toEqual(networkPreference);
+  });
+
+  describe('no network to pay on', () => {
+    const notAccepted = {
+      networkProblem: 'not_accepted',
+      networkPreference: { order: ['base'], fallback: false },
+    };
+
+    function renderProblem(overrides: Record<string, unknown> = {}): void {
+      renderPaymentPrompt(
+        container, makePageState({ ...notAccepted, ...overrides }), onComplete, onChangeLimits, onOpenSettings,
+      );
+    }
+
+    it('names the preferred network the site does not accept', () => {
+      renderProblem();
+
+      const alert = container.querySelector('.payment-alert');
+      expect(alert?.getAttribute('role')).toBe('alert');
+      expect(alert?.textContent).toBe("This site doesn't accept Base, your preferred network.");
+      expect(container.querySelector('.network-via')).toBeNull();
+    });
+
+    it('asks to choose again when the preference could not be read', () => {
+      renderProblem({ networkProblem: 'invalid_preference', networkPreference: null });
+
+      expect(container.querySelector('.payment-alert')?.textContent)
+        .toBe('Your preferred network could not be read. Choose it again in Settings.');
+    });
+
+    it('disables both payments and focuses the way to Settings', () => {
+      renderProblem();
+
+      expect(findButton('Pay $0.01 & Auto-approve').disabled).toBe(true);
+      expect(findButton('Pay $0.01 once').disabled).toBe(true);
+      expect(document.activeElement).toBe(findButton('Open Settings'));
+
+      findButton('Open Settings').click();
+      expect(onOpenSettings).toHaveBeenCalledTimes(1);
+      expect(chrome.runtime.sendMessage).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['a reached limit', { autoPayReason: 'Exceeds daily budget' }],
+      ['a price increase', { autoPayReason: 'Exceeds max amount' }],
+      ['an unknown payment', { paymentUnknown: true }],
+    ])('shows the network problem instead of %s', (_name, overrides) => {
+      renderProblem(overrides);
+
+      expect(container.querySelectorAll('.payment-alert')).toHaveLength(1);
+      expect(container.querySelector('.payment-alert')?.textContent).toContain("doesn't accept Base");
+      expect(findButton('Pay $0.01 & Auto-approve').disabled).toBe(true);
+      expect(findButton('Pay $0.01 once').disabled).toBe(true);
+    });
+
+    it('still rejects and blocks', async () => {
+      vi.mocked(chrome.runtime.sendMessage).mockResolvedValueOnce({ success: true } as never);
+      renderProblem();
+
+      findButton('Reject').click();
+      expect(onComplete).toHaveBeenCalledTimes(1);
+
+      findButton('Block this site').click();
+      findButton('Yes, block').click();
+      await vi.waitFor(() => expect(onComplete).toHaveBeenCalledTimes(2));
+      expect(chrome.runtime.sendMessage).toHaveBeenCalledWith({
+        type: 'AUTO_PAY_ADD_DENYLIST', origin: 'https://example.com',
+      });
+    });
+
+    it('offers no way to Settings when the page can be paid', () => {
+      renderPaymentPrompt(container, makePageState(), onComplete, onChangeLimits, onOpenSettings);
+
+      expect(container.textContent).not.toContain('Open Settings');
+      expect(container.querySelector('.network-via')).not.toBeNull();
+    });
+  });
+
   describe('3-button rendering', () => {
     it('renders auto-approve, pay once, reject, and block buttons', () => {
-      renderPaymentPrompt(container, makePageState(), onComplete, onChangeLimits);
+      renderPaymentPrompt(container, makePageState(), onComplete, onChangeLimits, onOpenSettings);
 
       const buttons = container.querySelectorAll('button');
       const texts = Array.from(buttons).map((b) => b.textContent);
@@ -92,14 +189,14 @@ describe('renderPaymentPrompt', () => {
     });
 
     it('renders in vertical stack layout', () => {
-      renderPaymentPrompt(container, makePageState(), onComplete, onChangeLimits);
+      renderPaymentPrompt(container, makePageState(), onComplete, onChangeLimits, onOpenSettings);
 
       const stack = container.querySelector('.payment-buttons-stack');
       expect(stack).not.toBeNull();
     });
 
     it('displays site origin and formatted price', () => {
-      renderPaymentPrompt(container, makePageState(), onComplete, onChangeLimits);
+      renderPaymentPrompt(container, makePageState(), onComplete, onChangeLimits, onOpenSettings);
 
       expect(container.textContent).toContain('https://example.com');
       expect(container.textContent).toContain('$0.01 USDC');
@@ -113,7 +210,7 @@ describe('renderPaymentPrompt', () => {
         .mockResolvedValueOnce({ success: true }) // AUTO_PAY_TRUST_SITE
         .mockResolvedValueOnce({ success: true, rules: { explainerDismissed: true } }); // GET_AUTO_PAY_RULES
 
-      renderPaymentPrompt(container, makePageState(), onComplete, onChangeLimits);
+      renderPaymentPrompt(container, makePageState(), onComplete, onChangeLimits, onOpenSettings);
 
       const autoApproveBtn = container.querySelector('.btn-primary') as HTMLButtonElement;
       autoApproveBtn.click();
@@ -142,7 +239,7 @@ describe('renderPaymentPrompt', () => {
       vi.mocked(chrome.runtime.sendMessage)
         .mockResolvedValueOnce({ success: true, transaction: '0xabc' });
 
-      renderPaymentPrompt(container, makePageState(), onComplete, onChangeLimits);
+      renderPaymentPrompt(container, makePageState(), onComplete, onChangeLimits, onOpenSettings);
 
       const payOnceBtn = container.querySelector('.btn-secondary') as HTMLButtonElement;
       payOnceBtn.click();
@@ -172,7 +269,7 @@ describe('renderPaymentPrompt', () => {
       ['leaves it out next to the transaction too', { transaction: HASH }, 'Payment successful: 0xabababab...ababab'],
     ])('%s', async (_name, result, expected) => {
       vi.mocked(chrome.runtime.sendMessage).mockResolvedValueOnce({ success: true, ...result } as never);
-      renderPaymentPrompt(container, makePageState(), onComplete, onChangeLimits);
+      renderPaymentPrompt(container, makePageState(), onComplete, onChangeLimits, onOpenSettings);
 
       (container.querySelector('.btn-secondary') as HTMLButtonElement).click();
 
@@ -184,7 +281,7 @@ describe('renderPaymentPrompt', () => {
 
   describe('block flow with confirmation', () => {
     it('shows confirmation dialog when block is clicked', () => {
-      renderPaymentPrompt(container, makePageState(), onComplete, onChangeLimits);
+      renderPaymentPrompt(container, makePageState(), onComplete, onChangeLimits, onOpenSettings);
 
       const blockLink = container.querySelector('.btn-link--danger') as HTMLButtonElement;
       blockLink.click();
@@ -197,7 +294,7 @@ describe('renderPaymentPrompt', () => {
     it('sends ADD_DENYLIST and calls onComplete on confirm', async () => {
       vi.mocked(chrome.runtime.sendMessage).mockResolvedValue({ success: true });
 
-      renderPaymentPrompt(container, makePageState(), onComplete, onChangeLimits);
+      renderPaymentPrompt(container, makePageState(), onComplete, onChangeLimits, onOpenSettings);
 
       // Click block link
       const blockLink = container.querySelector('.btn-link--danger') as HTMLButtonElement;
@@ -222,7 +319,7 @@ describe('renderPaymentPrompt', () => {
     });
 
     it('hides confirmation on cancel', () => {
-      renderPaymentPrompt(container, makePageState(), onComplete, onChangeLimits);
+      renderPaymentPrompt(container, makePageState(), onComplete, onChangeLimits, onOpenSettings);
 
       const blockLink = container.querySelector('.btn-link--danger') as HTMLButtonElement;
       blockLink.click();
@@ -304,7 +401,7 @@ describe('renderPaymentPrompt', () => {
           rules: { explainerDismissed: false },
         }); // GET_AUTO_PAY_RULES
 
-      renderPaymentPrompt(container, makePageState(), onComplete, onChangeLimits);
+      renderPaymentPrompt(container, makePageState(), onComplete, onChangeLimits, onOpenSettings);
 
       const autoApproveBtn = container.querySelector('.btn-primary') as HTMLButtonElement;
       autoApproveBtn.click();
@@ -324,7 +421,7 @@ describe('renderPaymentPrompt', () => {
           rules: { explainerDismissed: true },
         });
 
-      renderPaymentPrompt(container, makePageState(), onComplete, onChangeLimits);
+      renderPaymentPrompt(container, makePageState(), onComplete, onChangeLimits, onOpenSettings);
 
       const autoApproveBtn = container.querySelector('.btn-primary') as HTMLButtonElement;
       autoApproveBtn.click();
@@ -343,7 +440,7 @@ describe('renderPaymentPrompt', () => {
       // Never resolve to keep buttons disabled
       vi.mocked(chrome.runtime.sendMessage).mockReturnValue(new Promise(() => {}));
 
-      renderPaymentPrompt(container, makePageState(), onComplete, onChangeLimits);
+      renderPaymentPrompt(container, makePageState(), onComplete, onChangeLimits, onOpenSettings);
 
       const autoApproveBtn = container.querySelector('.btn-primary') as HTMLButtonElement;
       autoApproveBtn.click();
@@ -359,7 +456,7 @@ describe('renderPaymentPrompt', () => {
 
   describe('reject', () => {
     it('calls onComplete on reject', () => {
-      renderPaymentPrompt(container, makePageState(), onComplete, onChangeLimits);
+      renderPaymentPrompt(container, makePageState(), onComplete, onChangeLimits, onOpenSettings);
 
       const rejectLink = container.querySelector('.btn-link:not(.btn-link--danger)') as HTMLButtonElement;
       rejectLink.click();

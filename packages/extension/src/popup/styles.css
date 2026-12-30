@@ -582,10 +582,12 @@ button, input { font-family: inherit; }
 
 .settings-address-section,
 .settings-actions-section,
+.settings-network-section,
 .settings-history-section,
 .settings-about-section { padding-bottom: 16px; }
 
 .settings-actions-section,
+.settings-network-section,
 .settings-history-section { border-bottom: 1px solid var(--color-border); margin-bottom: 16px; }
 
 .settings-label {
@@ -606,7 +608,34 @@ button, input { font-family: inherit; }
 
 .settings-flow-container { margin-top: 8px; }
 
+/* Preferred network */
+.settings-network-options { border: none; margin: 0; padding: 0; min-width: 0; }
+
+.settings-network-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  cursor: pointer;
+}
+
+.settings-network-option input { margin: 0; accent-color: var(--color-primary); cursor: inherit; }
+
+.settings-network-option input:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.settings-network-options:disabled .settings-network-option { opacity: 0.6; cursor: not-allowed; }
+
+.settings-network-toggle { margin: 8px 0; }
+.settings-network-toggle[hidden] { display: none; }
+.settings-network-toggle .budget-toggle-label { cursor: pointer; }
+.settings-network-toggle .budget-toggle-switch { flex-shrink: 0; }
+.settings-network-section .field-error:not(:empty) { margin-top: 8px; }
+
 /* Payment history controls */
+.settings-network-text,
 .settings-history-text {
   font-size: 12px;
   color: var(--color-text-secondary);

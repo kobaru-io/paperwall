@@ -36,13 +36,14 @@ describe('renderSettings payment history section', () => {
     expect(text).toContain('The Home, History and Stats tabs are built from it.');
   });
 
-  it('places the history section between the wallet actions and About', () => {
+  it('places the history section before About', () => {
     renderSettings(container, '0xABC');
 
     const sections = Array.from(container.querySelectorAll('section')).map((s) => s.className);
     expect(sections).toEqual([
       'settings-address-section',
       'settings-actions-section',
+      'settings-network-section',
       'settings-history-section',
       'settings-about-section',
     ]);

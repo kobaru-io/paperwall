@@ -478,6 +478,8 @@ The auto-selection priority is: SKALE Testnet → Base Sepolia → SKALE Mainnet
 
 See the [agent CLI guide](agent-cli-guide.md#how-the-network-is-chosen) for the full order.
 
+In the extension, the reader can prefer SKALE or Base. The preference changes the order within each tier, so testnets still come first. It becomes a veto only if the reader turns off the use of the other network.
+
 ### Two-Tier Balance Cache
 
 The extension caches balances per network with a short TTL (a few seconds) to avoid making four RPC calls on every payment prompt. The cache is keyed by `(address, networkId)` so stale balance data for one network does not invalidate the others. This allows the multi-network balance display in the popup to be fast while still reflecting recent top-ups.

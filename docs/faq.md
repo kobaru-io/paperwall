@@ -205,13 +205,30 @@ Paperwall supports four networks:
 | SKALE Mainnet | `eip155:1187947933` | Production |
 | Base Mainnet | `eip155:8453` | Production |
 
-You can hold USDC on any or all of these networks. The extension and agent will use whichever one the publisher accepts and you have funds on.
+You can hold USDC on any or all of these networks. By default, the extension and agent will use whichever one the publisher accepts and you have funds on.
 
 ### How does the extension choose which network to use?
 
 When a publisher accepts multiple networks, the extension checks your balance on each supported network and selects the best one automatically. The priority order (used as a tiebreaker when you have funds on multiple networks) is: SKALE Testnet → Base Sepolia → SKALE Mainnet → Base Mainnet.
 
-If you have a zero balance on all networks, the extension will show you which networks the publisher accepts so you know where to add funds.
+If you have a zero balance on all networks, the extension will show you which networks the publisher accepts so you know where to add funds. With the other network turned off, only your preferred one is listed.
+
+To put one network first, see [Can I choose which network to pay with?](#can-i-choose-which-network-to-pay-with).
+
+### Can I choose which network to pay with?
+
+**Yes, in the extension.** Open **Settings** and find **Preferred network**. It is optional: with **Automatic**, the default, Paperwall uses the order above. With **SKALE** or **Base**, it tries that network first. Test networks still come before real ones.
+
+The switch **"Use the other network when this one can't pay"** is on by default. The other network is then used when the site doesn't accept your preferred one, or when you don't have enough balance on it.
+
+With the switch off, Paperwall only pays on your preferred network:
+
+- If a site doesn't accept it, you see "This site doesn't accept Base, your preferred network." and can't pay there.
+- You may be asked for **real USDC** on a site that also accepts test money. For example, this happens if you prefer Base and the site accepts SKALE Testnet and Base Mainnet.
+
+Auto-pay never uses real money on a page that also accepts a test network at the same price, whatever you prefer.
+
+If you change this setting while a payment prompt is open, the prompt can no longer be approved. Open Paperwall again to see the current one.
 
 ### What does the TEST badge mean in the extension?
 
@@ -244,6 +261,7 @@ When you open Paperwall on a page that identifies its publisher only by a publis
 Data that is stored:
 - Your wallet address and encrypted private key (locally, on your device)
 - Your auto-pay limits, trusted sites and blocked sites (locally, on your device)
+- Your preferred network, if you choose one (locally, on your device; it is never sent)
 - Your payment history (locally, on your device; you can stop recording it or clear it in Settings)
 - Transaction records (on the blockchain, public but pseudonymous)
 

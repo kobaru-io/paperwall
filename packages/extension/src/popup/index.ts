@@ -3,9 +3,11 @@ import { renderSetup } from './screens/setup.js';
 import { renderUnlock } from './screens/unlock.js';
 import { renderPaymentPrompt } from './screens/payment.js';
 import { renderOnboarding } from './screens/onboarding.js';
+import { focusNetworkSection } from './screens/settings-network.js';
 import { renderTabBar, type TabName } from './components/tab-bar.js';
 import { loadHistoryCache, clearHistoryCache } from './history-cache.js';
 import { createTabContentRenderer } from './tab-content.js';
+import type { NetworkPreference, NetworkProblem } from '../shared/network-preference.js';
 
 // ── Popup Router ────────────────────────────────────────────────────
 // Routes to the correct screen based on wallet state and page context.
@@ -96,6 +98,8 @@ async function showMainOrPayment(
           paymentUnknown: pageState.payment === 'unknown',
           pageId: pageState.pageId as string,
           url: pageState.url as string,
+          networkPreference: pageState.networkPreference as NetworkPreference | null | undefined,
+          networkProblem: pageState.networkProblem as NetworkProblem | undefined,
         },
         () => {
           clearHistoryCache();
@@ -103,6 +107,10 @@ async function showMainOrPayment(
         },
         () => {
           renderMainShell(app, address, 'budget');
+        },
+        async () => {
+          await renderMainShell(app, address, 'settings');
+          focusNetworkSection();
         },
       );
     } else {

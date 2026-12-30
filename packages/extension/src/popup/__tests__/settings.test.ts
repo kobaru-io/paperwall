@@ -33,6 +33,15 @@ describe('renderSettings', () => {
     expect(text).toContain('Create New');
   });
 
+  it('places Preferred network between the wallet actions and Payment History', () => {
+    renderSettings(container, '0xABC');
+
+    const headings = Array.from(container.querySelectorAll('h3')).map((h) => h.textContent);
+    expect(headings).toEqual(['Preferred network', 'Payment History', 'About']);
+    expect(container.querySelector('.settings-network-section')?.previousElementSibling?.className)
+      .toBe('settings-actions-section');
+  });
+
   it('clicking Export shows risk warning panel', () => {
     renderSettings(container, '0xABC');
     const exportBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('Export'));

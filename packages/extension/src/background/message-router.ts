@@ -5,7 +5,15 @@ import {
 } from './key-manager.js';
 import { clearBalanceCache, fetchBalance, fetchBalances } from './balance.js';
 import { evaluateRules } from './auto-pay-rules.js';
-import { selectNetwork, type ResolvedPaymentOption } from './network-selector.js';
+import {
+  PAGE_CHANGED_MESSAGE,
+  applyPreference,
+  isNetworkAllowed,
+  planPayment,
+  selectNetwork,
+  type PaymentPlan,
+  type ResolvedPaymentOption,
+} from './network-selector.js';
 import {
   getSupported,
   verify,
@@ -48,7 +56,12 @@ import {
 import { pageUrl } from '../shared/page-url.js';
 import { getAddress } from 'viem';
 import { formatUsdcFromString } from '../shared/format.js';
-import { getExpectedAsset, getAllNetworks, isTestnet } from '../shared/constants.js';
+import { getExpectedAsset, getAllNetworks } from '../shared/constants.js';
+import {
+  readNetworkPreference,
+  setNetworkPreference,
+  type NetworkPreference,
+} from '../shared/network-preference.js';
 import { isSecretApiKey } from '../shared/publisher-key.js';
 import {
   getRules as getAutoPayRules,
@@ -493,16 +506,16 @@ async function handlePageHasPaperwall(
     const wallet = localData['wallet'] as WalletData | undefined;
     if (wallet && state.signal.accepts.length > 0) {
       try {
-        const acceptNetworks = state.signal.accepts.map((a) => a.network);
-        const balances = await fetchBalances(wallet.address, acceptNetworks);
-        const resolved = selectNetwork(state.signal.accepts, balances, state.price);
+        const { offers, preference } = applyPreference(state.signal.accepts, await readNetworkPreference());
+        const balances = await fetchBalances(wallet.address, offers.map((a) => a.network));
+        const resolved = selectNetwork(offers, balances, state.price, preference);
         if (!resolved) {
-          // No network has sufficient balance
+          // No network that may be used has sufficient balance
           setBadge(tabId, '$', BADGE_COLORS.amber);
           return { success: true };
         }
         // With a wallet missing, the popup picks the network after it reads the wallets
-        if (state.signal.accepts.every((a) => a.payTo !== undefined)) {
+        if (offers.every((a) => a.payTo !== undefined)) {
           await updateActivePage(tabId, state, { network: resolved.network });
         }
       } catch {
@@ -550,30 +563,35 @@ async function handleGetPageState(
   }
 
   const payment = await getPagePayment(tabId, pageState);
+  const mayPay = !payment || payment.status === 'unknown';
+  const { offers: allowed, preference, problem } =
+    applyPreference(pageState.signal.accepts, await readNetworkPreference());
 
   // Pick the network now, so the popup shows the one that would be charged.
   // `statusOnly` skips it: only the payment prompt may contact the facilitator.
   let canAfford: boolean | undefined;
   let network = pageState.network;
   const sessionData = await chrome.storage.session.get('privateKey');
-  if (message['statusOnly'] !== true && sessionData['privateKey'] && (!payment || payment.status === 'unknown')) {
+  if (message['statusOnly'] !== true && sessionData['privateKey'] && mayPay) {
     const localData = await chrome.storage.local.get('wallet');
     const wallet = localData['wallet'] as WalletData | undefined;
     if (wallet) {
-      const { accepts } = pageState.signal;
-      let offers: ReadonlyArray<PageOffer> = accepts;
+      let offers = allowed;
       try {
-        ({ offers } = await findPayableOffers(pageState, accepts, POPUP_READ_TIMEOUT_MS));
+        ({ offers } = await findPayableOffers(pageState, allowed, POPUP_READ_TIMEOUT_MS));
       } catch (err) {
         // The payment reads the wallets again, and refuses without them
         console.warn(`[paperwall ${ts()}] Could not read the wallets of the page:`, err);
       }
       const balances = await fetchBalances(wallet.address, offers.map((a) => a.network));
-      const resolved = selectNetwork(offers, balances, pageState.price);
+      const resolved = selectNetwork(offers, balances, pageState.price, preference);
       // Without any balance the networks did not answer, so nothing is known
       if (offers.length === 0 || balances.size > 0) canAfford = resolved !== null;
 
-      const shown = resolved ?? offers.find((a) => a.network === network) ?? offers[0];
+      // With a preference the offers are sorted, so the first one is the best allowed
+      const shown = resolved ?? (preference
+        ? offers[0] ?? allowed[0]
+        : offers.find((a) => a.network === network) ?? offers[0]);
       if (shown && shown.network !== network) {
         network = shown.network;
         await updateActivePage(tabId, pageState, { network });
@@ -595,6 +613,8 @@ async function handleGetPageState(
     mode: pageState.mode,
     facilitatorUrl: pageState.facilitatorUrl,
     autoPayReason: decision.reason,
+    networkPreference: preference ?? null,
+    ...(mayPay && problem ? { networkProblem: problem } : {}),
   };
 }
 
@@ -604,7 +624,10 @@ interface PayOptions {
   /** True when no one is looking: the payment was not approved in the popup. */
   readonly autoPay: boolean;
   /** What the popup showed the reader, or what the auto-pay rules checked. */
-  readonly approved: PageIdentity & Pick<ActivePageState, 'price' | 'network'>;
+  readonly approved: PageIdentity & Pick<ActivePageState, 'price' | 'network'> & {
+    /** The preference the popup was drawn with, as it sent it back. */
+    readonly networkPreference?: unknown;
+  };
 }
 
 async function handleSignAndPay(tabId: number, options: PayOptions): Promise<MessageResponse> {
@@ -617,17 +640,23 @@ async function handleSignAndPay(tabId: number, options: PayOptions): Promise<Mes
   let optimisticReturned = false;
 
   let pageState: ActivePageState | undefined;
+  let plan: PaymentPlan<PageOffer> | undefined;
   let refusal: string | undefined;
   try {
     pageState = await getActivePage(tabId);
-    refusal = pageState?.active
-      ? await reasonToRefuse(tabId, pageState, options)
-      : 'No Paperwall page detected for this tab';
+    if (pageState?.active) {
+      // The order stays the same for the whole payment. Each attempt only checks
+      // again that its network is still allowed.
+      plan = planPayment(pageState.signal.accepts, await readNetworkPreference(), options);
+      refusal = await reasonToRefuse(tabId, pageState, options) ?? plan.refusal;
+    } else {
+      refusal = 'No Paperwall page detected for this tab';
+    }
   } catch (err) {
     refusal = err instanceof Error ? err.message : 'Could not read the page state';
   }
 
-  if (!pageState || refusal) {
+  if (!pageState || !plan || refusal) {
     paymentsInProgress.delete(tabId);
     return { success: false, error: refusal };
   }
@@ -648,16 +677,7 @@ async function handleSignAndPay(tabId: number, options: PayOptions): Promise<Mes
       return { success: false, error: 'No wallet found' };
     }
 
-    // An approval that showed a testnet must never move real money. Auto-pay
-    // shows nothing, so on a page that takes both it only uses testnets and
-    // leaves real money to the popup.
-    const { accepts } = pageState.signal;
-    const testnetOnly = options.autoPay
-      ? accepts.some((a) => isTestnet(a.network))
-      : isTestnet(options.approved.network);
-    const allowed = testnetOnly ? accepts.filter((a) => isTestnet(a.network)) : accepts;
-
-    const { offers, supported: announced } = await findPayableOffers(pageState, allowed);
+    const { offers, supported: announced } = await findPayableOffers(pageState, plan.offers);
     if (offers.length === 0) {
       return await refusePayment(tabId, pageState, 'The facilitator announced no wallet for the networks of this page');
     }
@@ -667,7 +687,7 @@ async function handleSignAndPay(tabId: number, options: PayOptions): Promise<Mes
     const balances = await fetchBalances(wallet.address, acceptNetworks);
 
     // 3. Build the priority list of viable networks, for retry support
-    const byPriority = buildViableNetworkList(offers, balances, pageState.price);
+    const byPriority = buildViableNetworkList(offers, balances, pageState.price, plan.preference);
     // Auto-pay showed no network, so nothing goes before the priority order
     const viableNetworks = options.autoPay
       ? byPriority
@@ -695,6 +715,8 @@ async function handleSignAndPay(tabId: number, options: PayOptions): Promise<Mes
         }
         return attemptResult.response;
       }
+
+      if (attemptResult.stopped) return { success: false, error: attemptResult.reason };
 
       // Network failed — log and try next
       lastReason = attemptResult.reason;
@@ -742,7 +764,7 @@ async function reasonToRefuse(
   { autoPay, approved }: PayOptions,
 ): Promise<string | undefined> {
   if (!isSamePage(approved, page) || approved.price !== page.price || approved.network !== page.network) {
-    return 'This page changed. Open Paperwall again to see what you are paying for.';
+    return PAGE_CHANGED_MESSAGE;
   }
   const payment = await getPagePayment(tabId, page);
   if (!payment) return undefined;
@@ -872,12 +894,13 @@ function buildViableNetworkList(
   accepts: ReadonlyArray<PayableOffer>,
   balances: ReadonlyMap<string, { raw: string }>,
   requiredAmount: string,
+  preference: NetworkPreference | undefined,
 ): ResolvedPaymentOption[] {
   const remaining = [...accepts];
   const result: ResolvedPaymentOption[] = [];
 
   while (remaining.length > 0) {
-    const selected = selectNetwork(remaining, balances, requiredAmount);
+    const selected = selectNetwork(remaining, balances, requiredAmount, preference);
     if (!selected) break;
     result.push(selected);
     // Remove the selected network from remaining accepts
@@ -903,6 +926,9 @@ function putNetworkFirst(
 
 // ── Single-Network Payment Attempt ────────────────────────────────
 
+/** The reader changed the preference meanwhile, so no other network may be tried either. */
+const PREFERENCE_CHANGED = { success: false, stopped: true, reason: PAGE_CHANGED_MESSAGE } as const;
+
 async function attemptPaymentOnNetwork(
   tabId: number,
   pageState: ActivePageState,
@@ -914,7 +940,7 @@ async function attemptPaymentOnNetwork(
   autoPay: boolean,
 ): Promise<
   | { success: true; response: MessageResponse; optimisticReturned?: boolean }
-  | { success: false; reason: string }
+  | { success: false; reason: string; stopped?: true }
 > {
   // Find the matching signal offer for maxTimeoutSeconds and extra fields
   const signalOffer = pageState.signal.accepts.find((a) => a.network === resolved.network);
@@ -931,6 +957,8 @@ async function attemptPaymentOnNetwork(
   if (!(await isPageOpen(tabId, pageState))) {
     throw new Error('The page was closed before the payment was sent');
   }
+  // The servers named by the page may take long to answer, here and in /verify
+  if (!isNetworkAllowed(offer.network, await readNetworkPreference())) return PREFERENCE_CHANGED;
 
   const supportedKind = findSupportedKind(supported, offer.network);
 
@@ -1012,6 +1040,7 @@ async function attemptPaymentOnNetwork(
   if (!(await isPageOpen(tabId, pageState))) {
     throw new Error('The page was closed before the payment was sent');
   }
+  if (!isNetworkAllowed(offer.network, await readNetworkPreference())) return PREFERENCE_CHANGED;
 
   const record: PaymentRecord = {
     requestId,
@@ -1282,6 +1311,17 @@ async function handleClearHistory(): Promise<MessageResponse> {
   return { success: true };
 }
 
+// ── Network Preference Handlers ─────────────────────────────────────
+
+async function handleGetNetworkPreference(): Promise<MessageResponse> {
+  const stored = await readNetworkPreference();
+  if (stored.status === 'invalid') {
+    console.warn(`[paperwall ${ts()}] Stored network preference is invalid:`, stored.problem);
+    return { success: true, preference: null, invalid: true };
+  }
+  return { success: true, preference: stored.status === 'valid' ? stored.preference : null };
+}
+
 // ── Helpers ─────────────────────────────────────────────────────────
 
 /**
@@ -1510,6 +1550,7 @@ export function handleMessage(
     'AUTO_PAY_UPDATE_SITE', 'AUTO_PAY_UPDATE_GLOBALS', 'AUTO_PAY_TOGGLE_PAUSE',
     'AUTO_PAY_ADD_DENYLIST', 'AUTO_PAY_REMOVE_DENYLIST', 'AUTO_PAY_INIT_DEFAULTS',
     'DISMISS_EXPLAINER', 'GET_HISTORY_SETTINGS', 'SET_HISTORY_RECORDING', 'CLEAR_HISTORY',
+    'GET_NETWORK_PREFERENCE', 'SET_NETWORK_PREFERENCE', 'GET_PAGE_STATE',
   ];
   if (sensitiveTypes.includes(type ?? '')) {
     // sender.url starts with the extension scheme (chrome-extension:// on Chrome/Edge,
@@ -1567,7 +1608,11 @@ export function handleMessage(
         ) {
           return { success: false, error: 'Invalid parameters: pageId, url, price and network required' };
         }
-        return handleSignAndPay(tabId, { autoPay: false, approved: { pageId, url, price, network } });
+        const networkPreference = message['networkPreference'];
+        return handleSignAndPay(tabId, {
+          autoPay: false,
+          approved: { pageId, url, price, network, networkPreference },
+        });
       }
       case 'GET_HISTORY':
         return handleGetHistory(message);
@@ -1582,6 +1627,10 @@ export function handleMessage(
       }
       case 'CLEAR_HISTORY':
         return handleClearHistory();
+      case 'GET_NETWORK_PREFERENCE':
+        return handleGetNetworkPreference();
+      case 'SET_NETWORK_PREFERENCE':
+        return { success: true, preference: await setNetworkPreference(message['preference']) };
       case 'EXPORT_PRIVATE_KEY': {
         const password = message['password'];
         if (typeof password !== 'string' || password.length === 0) {

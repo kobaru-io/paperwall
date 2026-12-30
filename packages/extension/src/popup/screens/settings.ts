@@ -3,6 +3,7 @@ import { renderSetup } from './setup.js';
 import { buildActionButton, buildButtonRow } from '../components/action-button.js';
 import { buildFieldGroup } from '../components/field-group.js';
 import { buildHistorySection } from './settings-history.js';
+import { buildNetworkSection } from './settings-network.js';
 
 // ── Types ─────────────────────────────────────────────────────────
 
@@ -65,13 +66,15 @@ export function renderSettings(
 
   actionsSection.append(exportBtn, importBtn, createNewBtn, flowContainer);
 
+  const networkSection = buildNetworkSection();
+
   // Payment history section
   const historySection = buildHistorySection(options.onHistoryCleared);
 
   // About section
   const aboutSection = buildAboutSection();
 
-  container.append(heading, addrSection, actionsSection, historySection, aboutSection);
+  container.append(heading, addrSection, actionsSection, networkSection, historySection, aboutSection);
 }
 
 // ── Export Flow ───────────────────────────────────────────────────

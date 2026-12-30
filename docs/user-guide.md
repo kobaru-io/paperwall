@@ -146,7 +146,7 @@ A payment screen appears showing:
 
 - **Site** -- the website asking for payment (for example, `https://example.com`)
 - **Price** -- how much it costs (for example, `$0.01 USDC`)
-- **Network** -- the payment network (for example, `Base Sepolia`)
+- **Network** -- the payment network (for example, `Base Sepolia`). You can choose a [preferred network](#settings-tab) in Settings
 
 ### Choose how to pay
 
@@ -217,6 +217,19 @@ You can also edit your global limits (daily, monthly, and default per-site budge
 ### Settings tab
 
 The Settings tab lets you manage your wallet. See [Wallet management](#wallet-management) below for details on exporting, importing, and creating wallets.
+
+The **Preferred network** section is optional. With **Automatic**, the default, Paperwall picks a network that the site accepts and where you have enough balance.
+
+Choose **SKALE** or **Base** to use that network first. Test networks still come before real ones. A switch then appears: **"Use the other network when this one can't pay"**.
+
+- **On** (default) -- Paperwall uses the other network when the site doesn't accept your preferred one, or when you don't have enough balance on it.
+- **Off** -- Paperwall only pays on your preferred network. You can't pay on sites that don't accept it.
+
+> **Warning:** With the switch off, you may be asked for **real USDC** on a site that also accepts test money. For example, this happens if you prefer Base and the site accepts SKALE Testnet and Base Mainnet. Check the network on the payment screen before you pay.
+
+Auto-pay never uses real money on a page that also accepts a test network at the same price, whatever you choose here.
+
+Your choice is stored only on your device. It stays the same when you create or import a wallet.
 
 The **Payment History** section controls the list of payments that Paperwall keeps on your device. The Home, History and Stats tabs are built from this list, and each record includes the URL of the page you paid for.
 
@@ -297,7 +310,13 @@ If you enter the wrong password:
 
 Your wallet does not have enough USDC to cover the payment.
 
-**What to do:** Add more USDC to your wallet. See Step 3 above.
+**What to do:** Add more USDC to your wallet. See Step 3 above. If you chose a preferred network and turned the switch off, only the balance on that network counts.
+
+### "This site doesn't accept Base, your preferred network."
+
+You chose a preferred network that this site doesn't accept, and the other network is turned off. The message names the network you chose.
+
+**What to do:** In **Settings**, turn on **"Use the other network when this one can't pay"** or choose **Automatic**. Then open Paperwall on the page again.
 
 ### The Paperwall icon doesn't show a purple $ on a website
 
