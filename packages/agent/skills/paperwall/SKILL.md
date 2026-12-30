@@ -84,6 +84,21 @@ to replace it with `budget set` (the `invalidKeys` field names the limit). If
 `invalidKeys` is `["budget.json"]`, the file itself is unreadable: ask the user
 to repair or delete `~/.paperwall/budget.json`.
 
+### Preferred network
+
+```bash
+paperwall network status                      # What applies now
+paperwall network prefer base                 # Try Base first (or: skale)
+paperwall network prefer base --no-fallback   # Use Base only
+paperwall network reset                       # Back to automatic
+```
+
+Optional. Change it only when the user asks. Test networks are tried before
+real ones. With `--no-fallback`, a site that accepts a test network of the
+other family and a real one of the preferred family is paid with real USDC.
+If `fetch` returns `invalid_network_preference` (exit 2), every payment is
+refused: ask the user to run `network prefer` or `network reset`.
+
 ### History
 
 ```bash
@@ -115,7 +130,7 @@ Runs an AP2 lifecycle demo against a running A2A server. Shows authorization con
 |------|---------|--------|
 | 0 | Success | Process result |
 | 1 | Operational error | Check error message. `invalid_url`, `invalid_max_price`, `invalid_args`: fix the input, don't retry unchanged |
-| 2 | Payment declined | **Do NOT retry.** Skip URL or ask user to increase budget (`invalid_budget`: ask user to fix it) |
+| 2 | Payment declined | **Do NOT retry.** Skip URL or ask user to increase budget (`invalid_budget`, `invalid_network_preference`: ask user to fix it; `unsupported_network`: the site does not accept the user's network setting, ask user whether to change it) |
 | 3 | No wallet | Run `wallet create` first |
 
 ## Output Format
@@ -139,7 +154,7 @@ Error example:
 | `PAPERWALL_PRIVATE_KEY` | Private key as 0x-prefixed hex (automation/CI) |
 | `PAPERWALL_PORT` | A2A server port (default: 4000) |
 | `PAPERWALL_HOST` | A2A server bind address (default: 0.0.0.0) |
-| `PAPERWALL_NETWORK` | Pay only on this network (CAIP-2). Unset or empty: chosen automatically for each payment. `--network` wins |
+| `PAPERWALL_NETWORK` | Pay only on this network (CAIP-2). Unset or empty: chosen for each payment, following `network prefer`. `--network` wins |
 | `PAPERWALL_ACCESS_KEYS` | Comma-separated Bearer tokens for server auth |
 | `PAPERWALL_OPTIMISTIC` | `false` or `0` (case-insensitive) disables optimistic settlement for `fetch`, MCP and A2A; `--no-optimistic` always wins (default: enabled) |
 
@@ -157,7 +172,8 @@ Error example:
 | "No wallet configured" (exit 3) | Run `wallet create` |
 | "Budget exceeded" (exit 2) | Increase limits with `budget set` |
 | `invalid_budget` (exit 2) | Replace the malformed limit named in `invalidKeys` with `budget set`; if it is `budget.json`, repair or delete the file |
-| "Insufficient balance" | Fund wallet with USDC on a network the publisher accepts |
+| `invalid_network_preference` (exit 2) | Ask the user to run `network prefer` or `network reset`. Never run them on your own |
+| "Insufficient balance" | Fund wallet with USDC on a network the publisher accepts. With `--no-fallback`, only the preferred family counts |
 
 See [cli-reference.md](references/cli-reference.md) for full command details,
 all flags, complete JSON schemas, payment modes, and Docker usage.

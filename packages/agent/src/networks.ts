@@ -1,15 +1,26 @@
+/** Families of networks a reader can prefer. Each has a test and a real network. */
+export const NETWORK_FAMILIES = ['skale', 'base'] as const;
+
+export type NetworkFamily = (typeof NETWORK_FAMILIES)[number];
+
+export function isNetworkFamily(value: unknown): value is NetworkFamily {
+  return (NETWORK_FAMILIES as readonly unknown[]).includes(value);
+}
+
 export interface NetworkConfig {
   readonly name: string;
+  readonly family: NetworkFamily;
   readonly rpcUrl: string;
   readonly usdcAddress: `0x${string}`;
   readonly chainId: number;
 }
 
-const KNOWN_NETWORKS: ReadonlyMap<string, NetworkConfig> = new Map([
+const KNOWN_NETWORKS: ReadonlyMap<string, NetworkConfig> = new Map<string, NetworkConfig>([
   [
     'eip155:324705682',
     {
       name: 'SKALE Testnet',
+      family: 'skale',
       rpcUrl: 'https://base-sepolia-testnet.skalenodes.com/v1/jubilant-horrible-ancha',
       usdcAddress: '0x2e08028E3C4c2356572E096d8EF835cD5C6030bD',
       chainId: 324705682,
@@ -19,6 +30,7 @@ const KNOWN_NETWORKS: ReadonlyMap<string, NetworkConfig> = new Map([
     'eip155:84532',
     {
       name: 'Base Sepolia',
+      family: 'base',
       rpcUrl: 'https://sepolia.base.org',
       usdcAddress: '0x036CbD53842c5426634e7929541eC2318f3dCF7e',
       chainId: 84532,
@@ -28,6 +40,7 @@ const KNOWN_NETWORKS: ReadonlyMap<string, NetworkConfig> = new Map([
     'eip155:1187947933',
     {
       name: 'SKALE Mainnet',
+      family: 'skale',
       rpcUrl: 'https://skale-base.skalenodes.com/v1/base',
       usdcAddress: '0x85889c8c714505E0c94b30fcfcF64fE3Ac8FCb20',
       chainId: 1187947933,
@@ -37,6 +50,7 @@ const KNOWN_NETWORKS: ReadonlyMap<string, NetworkConfig> = new Map([
     'eip155:8453',
     {
       name: 'Base Mainnet',
+      family: 'base',
       rpcUrl: 'https://mainnet.base.org',
       usdcAddress: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
       chainId: 8453,

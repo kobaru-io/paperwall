@@ -111,6 +111,9 @@ Key CLI commands:
 - `paperwall wallet address` — show wallet address
 - `paperwall budget set <amount>` — set spending budget
 - `paperwall budget status` — check budget usage
+- `paperwall network prefer <skale|base>` — optional: try this network family first (test networks still come before real ones). With `--no-fallback`, only this family is used, so a site that also accepts a test network of the other family can be paid with real USDC
+- `paperwall network status` — show the networks payments use, in order
+- `paperwall network reset` — go back to the automatic choice
 - `paperwall serve` — start the A2A server
 - `paperwall mcp` — start the MCP server
 

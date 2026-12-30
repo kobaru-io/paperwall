@@ -64,6 +64,8 @@ export interface PaidSite {
   readonly signed: string[];
   readonly history: () => Array<Record<string, unknown>>;
   readonly writeBudget: (limits: Record<string, string>) => void;
+  /** Write network.json as is, so that a test can break it. */
+  readonly writeNetworkPreference: (content: string) => void;
 }
 
 /** URL of the paid page for each way a site can ask for payment. */
@@ -72,6 +74,9 @@ export const PAGES = {
   client: `${SITE}/client`,
   server: `${SITE}/server`,
 } as const;
+
+/** URL of a page of the same site that asks for no payment. */
+export const FREE_PAGE = `${SITE}/free`;
 
 // -- Public API ---
 
@@ -84,6 +89,10 @@ export function usePaidSite(): PaidSite {
   const signed: string[] = [];
   const checks: Array<Promise<string | undefined>> = [];
   const configFile = (name: string): string => path.join(home, '.paperwall', name);
+  const writeConfigFile = (name: string, content: string): void => {
+    fs.mkdirSync(path.join(home, '.paperwall'), { recursive: true });
+    fs.writeFileSync(configFile(name), content);
+  };
 
   const site: PaidSite = {
     offers: [],
@@ -96,10 +105,8 @@ export function usePaidSite(): PaidSite {
     history: () => fs.existsSync(configFile('history.jsonl'))
       ? fs.readFileSync(configFile('history.jsonl'), 'utf-8').trim().split('\n').map((line) => JSON.parse(line) as Record<string, unknown>)
       : [],
-    writeBudget: (limits) => {
-      fs.mkdirSync(path.join(home, '.paperwall'), { recursive: true });
-      fs.writeFileSync(configFile('budget.json'), JSON.stringify(limits));
-    },
+    writeBudget: (limits) => writeConfigFile('budget.json', JSON.stringify(limits)),
+    writeNetworkPreference: (content) => writeConfigFile('network.json', content),
   };
 
   beforeEach(() => {
@@ -171,6 +178,8 @@ async function answer(
       const signal = { x402Version: 2, mode, facilitatorUrl: SITE, publisherKey: 'kbr_pub_abc123', paymentUrl: `${SITE}/pay`, accepts };
       return new Response(`<meta name="x402-payment-required" content="${encode(signal)}">`, { headers: { 'Content-Type': 'text/html' } });
     }
+    case '/free':
+      return new Response('free', { headers: { 'Content-Type': 'text/html' } });
     case '/supported':
       if (site.unfinishedBeforePayment) return answerUnfinished(200, signal);
       return Response.json({ kinds: accepts.map(({ network }) => ({ scheme: 'exact', network, extra: { name: 'USDC', version: '2', asset: getNetwork(network).usdcAddress } })) });

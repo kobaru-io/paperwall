@@ -1,3 +1,4 @@
+import { NETWORK_PREFERENCE_HINT } from '../network-preference.js';
 import { isDeclineReason } from './types.js';
 
 // -- Types ---
@@ -113,6 +114,10 @@ function formatDeclineLine(result: DemoStepResult, verbose?: boolean): string {
     return `  ${BRANCH} AP2 Authorization: DENIED ${DASH} stored budget is invalid (run: paperwall budget status)`;
   }
 
+  if (decline.reason === 'invalid_network_preference') {
+    return `  ${BRANCH} AP2 Authorization: DENIED ${DASH} stored network preference is invalid. ${NETWORK_PREFERENCE_HINT}`;
+  }
+
   const limitLabel = decline.limit.replace(/_/g, ' ');
   let line = `  ${BRANCH} AP2 Authorization: DENIED ${DASH} ${limitLabel} (${formatAmount(decline.limitValue)}) exceeded`;
 
@@ -169,8 +174,10 @@ export function formatDemoStep(
       `  ${BRANCH} AP2 Receipt: ${result.receipt.id.slice(0, 12)}... [${result.receipt.ap2Stage}]`,
     );
   } else if (result.outcome === 'declined') {
-    const reqAmount =
-      result.decline?.requestedAmount ?? result.authorization?.requestedAmount;
+    // Null in the decline means the price is unknown, while the authorization then says 0.00
+    const reqAmount = result.decline
+      ? result.decline.requestedAmount
+      : result.authorization?.requestedAmount;
     lines.push(
       `  ${BRANCH} AP2 Intent: requesting ${reqAmount ? `${formatAmount(reqAmount)} USDC` : 'content...'}`,
     );

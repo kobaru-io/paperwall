@@ -77,7 +77,7 @@ Every request through the A2A server produces an AP2 receipt that tracks the pay
 
 - **settled** -- Payment completed on-chain and content was delivered. The receipt includes transaction hash (`txHash`), network identifier (CAIP-2 format), payer and payee addresses, amount paid (both raw smallest-unit and human-readable), and block explorer verification URL.
 
-- **declined** -- A budget check failed before payment was attempted. The receipt includes decline reason (`budget_exceeded`, `max_price_exceeded`, or `invalid_budget`), which limit was hit (`per_request`, `daily`, `total`, `max_price`, or `invalid_budget` when the stored budget itself is malformed), the limit value that was exceeded, and the requested amount.
+- **declined** -- A budget check failed, or a stored setting is invalid, before payment was attempted. The receipt includes decline reason (`budget_exceeded`, `max_price_exceeded`, `invalid_budget`, or `invalid_network_preference`), which limit was hit (`per_request`, `daily`, `total`, `max_price`, or the reason itself when the stored budget or [network preference](agent-cli-guide.md#network-commands) is invalid), the limit value that was exceeded, and the requested amount. For `invalid_network_preference`, the limit value is always `0.00` and the requested amount is `null`.
 
 Receipts are stored as append-only JSONL at `~/.paperwall/receipts.jsonl`. Each line is a self-contained JSON object, making the file easy to parse, stream, and back up.
 
@@ -101,7 +101,7 @@ Blockchain-native with direct wallet usage. The wallet IS the payment method (EV
 EVM addresses captured in receipts. On-chain verification via CAIP-2 network identifiers and block explorer URLs. Every payment is publicly verifiable on the blockchain.
 
 **Decline reasons and accountability**
-Structured decline context maps to budget violations: `budget_exceeded` (which limit: per_request, daily, total), `max_price_exceeded`, or `invalid_budget` (the stored budget is malformed, so every payment is refused). Agents know exactly why requests fail and can adjust behavior.
+Structured decline context maps to budget violations and invalid settings: `budget_exceeded` (which limit: per_request, daily, total), `max_price_exceeded`, `invalid_budget` (the stored budget is malformed, so every payment is refused), or `invalid_network_preference` (the same for the stored network preference). Agents know exactly why requests fail and can adjust behavior.
 
 **Agent activity tracking and risk signals**
 Receipts include request source (`a2a-rpc`, `cli`, `direct-api`), agent first-seen timestamp, and historical request count. Enables fraud detection (unusual request spikes, new agent sudden high volume) without collecting IP addresses or user agents.
@@ -361,7 +361,7 @@ The config file is located at `~/.paperwall/server.json`. Example:
 }
 ```
 
-Remove `network` to let the server choose for each payment.
+Remove `network` to let the server choose for each payment. It then follows the preference set with [`paperwall network prefer`](agent-cli-guide.md#network-commands), and a change applies at once.
 
 ---
 
@@ -745,7 +745,7 @@ Environment-injected encryption stores the wallet file encrypted (at `~/.paperwa
 
 > **Security warning:** Never commit `PAPERWALL_PRIVATE_KEY` or `PAPERWALL_WALLET_KEY` to source control. Use Docker secrets, a secrets manager, or encrypted environment variables in production.
 
-Mount a volume at `/app/.paperwall` to persist receipts and budget configuration across container restarts. Without a volume, receipt history is lost when the container stops.
+Mount a volume at `/app/.paperwall` to persist receipts, budget configuration and the [network preference](agent-cli-guide.md#network-commands) across container restarts. Without a volume, they are lost when the container stops, and the network choice becomes automatic again: without persistent storage, set `PAPERWALL_NETWORK` to allow only one network.
 
 The default `CMD` in the Dockerfile is `serve`, so `paperwall serve` runs automatically. You can override it to run other commands (e.g., `paperwall budget status`).
 
@@ -1345,6 +1345,7 @@ if (data?.ok) {
 | `message/send` returns `"error": "url parameter is required"` | The message parts do not contain a `data` part with a `url` field | Send a `data` part with `{ "url": "https://..." }` (see request format above) |
 | Receipt shows `ap2Stage: "declined"` with `budget_exceeded` | A budget limit was hit | Check budget with `paperwall budget status` and increase limits with `budget set` |
 | Request fails with `invalid_budget` | `~/.paperwall/budget.json` is unreadable or holds a malformed limit (e.g. written by an older version); all payments are refused | Run `paperwall budget status` to see the bad key, then replace it with `paperwall budget set`. If the key is `budget.json`, the file itself cannot be parsed or is not a JSON object: repair or delete it |
+| Request fails with `invalid_network_preference` | `~/.paperwall/network.json` is unreadable or invalid; all payments are refused | Run `paperwall network prefer` or `paperwall network reset` |
 | Request fails with `invalid_max_price` or `invalid_url` | The request's `maxPrice` or `url` is malformed | Fix the request data; retrying it unchanged will not help |
 | Receipt shows `ap2Stage: "declined"` with `max_price_exceeded` | The content price exceeds the `maxPrice` in the request | Increase the `maxPrice` value in the request data, or omit it to use the per-request budget limit |
 | Content returned but no payment in response | The page was not paywalled | This is normal. Free content returns `"payment": null` with an `intent` receipt |

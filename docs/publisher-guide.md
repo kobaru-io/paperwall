@@ -129,6 +129,8 @@ The reader's client (browser extension or agent) automatically picks the best ne
 - **Fixed order within each tier:** When both networks have enough funds, SKALE is used before Base.
 - **Priority is a tiebreaker, not a veto:** If the reader only has enough funds on Base Mainnet, that network is used -- regardless of priority.
 
+The owner of an agent can [change this order](agent-cli-guide.md#how-the-network-is-chosen).
+
 ### Choosing a facilitator
 
 The facilitator is the service that checks each payment and submits it to the blockchain. It never holds your money: USDC goes from the reader's wallet to yours.

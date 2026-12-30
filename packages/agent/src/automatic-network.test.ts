@@ -59,15 +59,20 @@ describe.each(Object.entries(PAGES))('automatic network (%s page)', (_mode, url)
     expect(site.signed).toEqual([BASE_REAL]);
   });
 
-  it('uses the balances it can read when another one fails', async () => {
+  it('uses a network with enough balance before one whose balance cannot be read', async () => {
     site.offers = [SKALE_REAL, BASE_REAL].map((network) => ({ network, amount: PRICE }));
-    site.balances = { [BASE_REAL]: 0 };
-    expect(await pay()).toMatchObject({ ok: false, error: 'no_balance' });
-    expect(site.signed).toEqual([]);
-
     site.balances = { [BASE_REAL]: 10_000 };
     await pay();
     expect(site.signed).toEqual([BASE_REAL]);
+  });
+
+  it('uses the first network that did not answer when the others cannot pay', async () => {
+    site.offers = [BASE_REAL, SKALE_REAL, SKALE_TEST].map((network) => ({ network, amount: PRICE }));
+    site.balances = { [SKALE_TEST]: 0 };
+    await pay();
+    site.balances = { [SKALE_TEST]: 9_999, [SKALE_REAL]: 0 };
+    await pay();
+    expect(site.signed).toEqual([SKALE_REAL, BASE_REAL]);
   });
 
   it.each([...BAD_AMOUNTS, BAD_ASSET, {}, { amount: 10_000 }])('skips the invalid offer %j', async (bad) => {

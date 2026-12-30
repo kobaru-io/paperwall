@@ -146,6 +146,22 @@ describe('getBalance', () => {
     await expect(getBalance()).rejects.toThrow('RPC error');
   });
 
+  it.each([
+    {}, { result: null }, { result: '' }, { result: '0x' }, { result: '0xzz' }, { result: '1000' }, { result: ['0x1'] },
+  ])('should throw when the RPC answers %j, without a balance', async (answer) => {
+    await createWallet();
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({ jsonrpc: '2.0', id: 1, ...answer }));
+
+    await expect(getBalance()).rejects.toThrow('RPC error');
+  });
+
+  it('should read a zero balance', async () => {
+    await createWallet();
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({ jsonrpc: '2.0', id: 1, result: `0x${'0'.repeat(64)}` }));
+
+    expect((await getBalance()).balance).toBe('0');
+  });
+
   it('should give up on an RPC that does not answer', async () => {
     await createWallet();
 

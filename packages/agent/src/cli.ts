@@ -7,7 +7,9 @@ import type { BudgetConfig, BudgetLimitKey } from './budget.js';
 import { getRecent, getSpendingTotals } from './history.js';
 import { readJsonFile } from './storage.js';
 import { outputJson, outputError } from './output.js';
-import { getNetwork, getAllNetworks, isTestnet, resolveRequiredNetwork } from './networks.js';
+import { getNetwork, getAllNetworks, isTestnet, resolveRequiredNetwork, isNetworkFamily, NETWORK_FAMILIES } from './networks.js';
+import { readNetworkPreference, setNetworkPreference, clearNetworkPreference, describeInvalidNetworkPreference } from './network-preference.js';
+import { orderNetworks } from './network-selector.js';
 import { fetchWithPayment, flushPendingSettlements } from './payment-engine.js';
 import { VERSION } from './version.js';
 
@@ -39,6 +41,62 @@ function handleError(
   } else {
     outputError(defaultCode, message, exitCode);
   }
+}
+
+/**
+ * Run a `network` command, then print what applies to payments. PAPERWALL_NETWORK
+ * is checked first, so that a command that fails never changes the preference.
+ */
+function runNetworkCommand(failureCode: string, change?: () => void): void {
+  let required: string | undefined;
+  try {
+    required = resolveRequiredNetwork();
+  } catch (error: unknown) {
+    const reason = error instanceof Error ? error.message : String(error);
+    const message = `PAPERWALL_NETWORK blocks every payment without --network (${reason}). `
+      + `Unset it or use one of: ${[...getAllNetworks().keys()].join(', ')}`;
+    outputError('unsupported_network', message, getExitCode('unsupported_network'));
+    return;
+  }
+
+  try {
+    change?.();
+    outputNetworkStatus(required);
+  } catch (error: unknown) {
+    handleError(error, failureCode, 1);
+  }
+}
+
+function outputNetworkStatus(required: string | undefined): void {
+  const stored = readNetworkPreference();
+  const warning = stored.status === 'invalid' ? describeInvalidNetworkPreference(stored.problem) : undefined;
+  // A required network still pays with an invalid preference, because it is not read
+  if (warning && !required) {
+    outputError('invalid_network_preference', warning, getExitCode('invalid_network_preference'));
+    return;
+  }
+
+  const preference = stored.status === 'valid' ? stored.preference : undefined;
+  outputJson({
+    ok: true,
+    preferred: preference?.order ?? [],
+    fallback: preference?.fallback ?? true,
+    required: required ?? null,
+    order: required ? [required] : orderNetworks(preference),
+    warning,
+  });
+}
+
+/** Say which networks `serve` pays on now. The preference can change while it runs. */
+function describeServedNetwork(required: string | undefined): string {
+  if (required) return required;
+  const stored = readNetworkPreference();
+  if (stored.status === 'absent') return 'automatic';
+  if (stored.status === 'invalid') {
+    return `none, payments are refused. ${describeInvalidNetworkPreference(stored.problem)}`;
+  }
+  const { order, fallback } = stored.preference;
+  return fallback ? `automatic, ${order.join(', ')} preferred` : `${order.join(', ')} only`;
 }
 
 // -- Public API ---
@@ -422,6 +480,37 @@ export function buildProgram(): Command {
       }
     });
 
+  // ── Network commands ─────────────────────────────────────────
+
+  const network = program
+    .command('network')
+    .description('Preferred network commands');
+
+  network
+    .command('prefer')
+    .description('Pay on a network family first, when the site accepts it and it has balance')
+    .argument('<family>', `Network family (${NETWORK_FAMILIES.join(', ')})`)
+    .option('--no-fallback', 'Never pay on another family')
+    .action((family: string, options: { fallback: boolean }) => {
+      if (!isNetworkFamily(family)) {
+        outputError('invalid_args', `Unknown network family "${family}": expected one of ${NETWORK_FAMILIES.join(', ')}`, 1);
+        return;
+      }
+      runNetworkCommand('network_prefer_failed', () => {
+        setNetworkPreference([family], options.fallback);
+      });
+    });
+
+  network
+    .command('status')
+    .description('Show the networks payments may use, best first')
+    .action(() => runNetworkCommand('network_status_failed'));
+
+  network
+    .command('reset')
+    .description('Go back to the automatic choice')
+    .action(() => runNetworkCommand('network_reset_failed', clearNetworkPreference));
+
   // ── History command ──────────────────────────────────────────
 
   program
@@ -553,7 +642,7 @@ export function buildProgram(): Command {
           );
           console.error(`[paperwall]   Receipts: ${url}/receipts`);
           console.error(`[paperwall]   Wallet: ${address}`);
-          console.error(`[paperwall]   Network: ${config.network ?? 'automatic'}`);
+          console.error(`[paperwall]   Network: ${describeServedNetwork(config.network)}`);
           console.error(`[paperwall]   Auth TTL: ${config.authTtl}s`);
           console.error(
             `[paperwall]   Access control: ${config.accessKeys.length > 0 ? `${config.accessKeys.length} key(s)` : 'open'}`,
@@ -663,6 +752,8 @@ function getExitCode(errorCode: string): number {
     // Malformed budget.json: payment refused until the user fixes the config,
     // so retrying is pointless (2), and it is not a wallet problem (3)
     case 'invalid_budget':
+    // Same for a malformed network.json
+    case 'invalid_network_preference':
       return 2;
     case 'no_wallet':
     case 'decrypt_failed':

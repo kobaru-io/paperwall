@@ -56,7 +56,7 @@ The MCP server runs as a subprocess of your AI assistant, communicating over std
 
 4. **Resources** -- The assistant can read wallet balance, budget status, and payment history at any time as live context, without requiring a tool call.
 
-The payment settles on a network that the publisher accepts and your wallet has funds on. The facilitator pays the network fee, so the reader pays exactly the listed price and the publisher receives all of it.
+The payment settles on a network that the publisher accepts and your wallet has funds on. To try SKALE or Base first, use [`paperwall network prefer`](agent-cli-guide.md#network-commands): a running server follows the change at once. The facilitator pays the network fee, so the reader pays exactly the listed price and the publisher receives all of it.
 
 ---
 
@@ -566,7 +566,9 @@ All tool errors set `isError: true` on the MCP result and return a JSON payload 
 | `settle_failed` | The facilitator did not confirm the settlement; the payment may have gone through | No | Do not pay again before checking the wallet's balance or transactions |
 | `payment_not_accepted` | The facilitator refused the payment and reported that nothing was charged | Not automatically | Read the reason, supplied by the facilitator, in stderr; a later attempt only helps with a temporary refusal |
 | `no_viable_network` | No offered network can be used, or the publisher has no wallet there | No | Skip the URL |
-| `unsupported_network` | The site does not accept the network set with `--network` or `PAPERWALL_NETWORK` | No | Skip the URL, or change the network setting |
+| `no_balance` | Not enough USDC on the networks that can be used | No | Add funds |
+| `unsupported_network` | The site does not accept the network set with `--network` or `PAPERWALL_NETWORK`, or the family preferred with `--no-fallback` | No | Skip the URL, or change the network setting |
+| `invalid_network_preference` | `~/.paperwall/network.json` is unreadable or invalid; every payment is refused | No | Run `paperwall network prefer` or `paperwall network reset` |
 | `network_error` | HTTP fetch or RPC failed | Maybe | Check connectivity |
 | `invalid_input` | Invalid `set_budget` parameters (missing, or not a valid amount; the message names the parameter) | No | Fix the input |
 | `invalid_url` | `fetch_url` URL is not an absolute `http://` or `https://` URL | No | Fix the input |
@@ -597,7 +599,7 @@ The command validates that a wallet exists before starting. If no wallet is foun
 | Variable | Purpose |
 |----------|---------|
 | `PAPERWALL_PRIVATE_KEY` | Private key (bypasses wallet file, for CI/automation) |
-| `PAPERWALL_NETWORK` | Pay only on this network (CAIP-2). Unset or empty: chosen automatically for each payment. `--network` wins |
+| `PAPERWALL_NETWORK` | Pay only on this network (CAIP-2). Unset or empty: [chosen for each payment](agent-cli-guide.md#how-the-network-is-chosen). `--network` wins |
 | `PAPERWALL_OPTIMISTIC` | `"false"` or `"0"` (case-insensitive) makes `fetch_url` wait for on-chain settlement before returning. Any other value, or unset, keeps optimistic settlement (default). |
 
 ---
