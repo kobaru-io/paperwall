@@ -95,7 +95,10 @@
   "kobaru": {
     "title": "Built by Kobaru",
     "description": "Kobaru builds open-source tools for a fairer web. We run a reference implementation of the Paperwall protocol — including payment processing infrastructure — so publishers don't need to operate their own.",
-    "cta": "Learn more about Kobaru"
+    "cta": "Learn more about Kobaru",
+    "plan": "Kobaru has a special plan for sites that use Paperwall.",
+    "planCta": "See the plan",
+    "planUrl": "https://www.kobaru.io/#pricing"
   },
   "faq": {
     "title": "Frequently Asked Questions",
