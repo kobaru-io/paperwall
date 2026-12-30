@@ -633,6 +633,12 @@ async function handle402Fallback(
   try {
     const retryResponse = await wrappedFetch(url);
 
+    // A refusal is not the content. The signature was sent, so the catch counts it as spent
+    if (!retryResponse.ok) {
+      void retryResponse.body?.cancel().catch(() => {});
+      throw new Error(`the site answered HTTP ${retryResponse.status} to the payment`);
+    }
+
     const responseContentType = retryResponse.headers.get('content-type') ?? 'text/html';
     const responseContent = await retryResponse.text();
 

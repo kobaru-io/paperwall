@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
+import { getSpendingTotals } from './history.js';
 import { getAllNetworks } from './networks.js';
 import { fetchWithPayment, flushPendingSettlements, resolveOptimistic } from './payment-engine.js';
 
@@ -1146,6 +1147,38 @@ describe('fetchWithPayment', () => {
       expect(entry['url']).toBe('https://api.example.com/paid-data');
       expect(entry['mode']).toBe('402');
       expect(entry['txHash']).toBe('0x402_history_tx');
+    });
+
+    it.each([402, 403, 500])('should not report a payment answered with HTTP %i as paid', async (status) => {
+      const fetchSpy = vi.fn()
+        .mockResolvedValueOnce(
+          new Response('Payment Required', {
+            status: 402,
+            headers: {
+              'Content-Type': 'text/plain',
+              'PAYMENT-REQUIRED': encodePaymentRequired(PAYMENT_REQUIRED_HEADER_PAYLOAD),
+            },
+          }),
+        )
+        .mockResolvedValueOnce(new Response('text from the site', { status }));
+      globalThis.fetch = answerBalances(fetchSpy);
+
+      const budgetDir = path.join(tmpDir, '.paperwall');
+      fs.mkdirSync(budgetDir, { recursive: true });
+      fs.writeFileSync(path.join(budgetDir, 'budget.json'), JSON.stringify({ dailyMax: '5.00' }));
+
+      const result = await fetchWithPayment('https://api.example.com/paid-data', { optimistic: false });
+
+      expect(result).toMatchObject({ ok: false, error: 'payment_error' });
+      if (result.ok) throw new Error('Expected a failure');
+      expect(result.message).toContain(`HTTP ${status}`);
+      expect(result.message).not.toContain('text from the site');
+
+      // The site has the signature and can still settle it: the amount counts as spent
+      const lines = fs.readFileSync(path.join(budgetDir, 'history.jsonl'), 'utf-8').trim().split('\n');
+      expect(lines).toHaveLength(1);
+      expect(JSON.parse(lines[0] as string)).toMatchObject({ mode: '402', amount: '10000', txHash: '', status: 'failed' });
+      expect(getSpendingTotals().today).toBe('10000');
     });
   });
 
