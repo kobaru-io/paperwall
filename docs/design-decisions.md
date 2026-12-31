@@ -559,7 +559,7 @@ The trade-off is that a user checking the Budget tab mid-period sees stale "spen
 
 The TRD requires that budget checking and deduction happen in a single read-modify-write cycle. Without this, two tabs loading simultaneously could both pass the budget check before either deducts, causing both payments to proceed and the budget to be exceeded.
 
-The service worker is single-threaded but uses `await`, so interleaving is possible between the budget read and the storage write. The `checkAndDeduct` function reads rules, evaluates the 11-step decision chain, deducts if eligible, and writes back — all before yielding to the event loop. If the payment subsequently fails, `refundSpending` restores the deducted amount.
+The service worker is single-threaded but uses `await`, so interleaving is possible between the budget read and the storage write. The `checkAndDeduct` function reads rules, evaluates the 11-step decision chain, deducts if eligible, and writes back — all before yielding to the event loop. If the payment subsequently fails, `refundSpending` restores the deducted amount. A payment signed for a real network is the exception: a refusal does not cancel the signature, so the amount is held until the network shows that it expired without being used. Giving it back on the refusal, or just when the time is up, would let a site charge more than the limits.
 
 ### Why No Optimistic Signal on First Visit
 

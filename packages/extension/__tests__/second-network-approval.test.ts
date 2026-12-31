@@ -416,13 +416,13 @@ describe('approval of a real network', () => {
       expect(signedOn()).toEqual([SKALE_MAINNET]);
     });
 
-    it('still gives the budget back and frees the page after an optimistic payment', async () => {
+    it('still frees the page after an optimistic payment', async () => {
       refuseAt('/settle');
       await trust();
       await announceReal({ optimistic: 'true' });
       await settledInBackground();
 
-      expect(await spentToday()).toBe('0');
+      expect(await spentToday()).toBe('10000');
       const shown = await popup();
       expect(shown['payment']).toBeUndefined();
       acceptAgain();
@@ -494,7 +494,7 @@ describe('approval of a real network', () => {
       expect(await announceReal()).toEqual({ success: true });
 
       expect(signedOn()).toEqual([SKALE_MAINNET]);
-      expect(await spentToday()).toBe('0');
+      expect(await spentToday()).toBe('10000');
       const next = await popup();
       expect(next).toMatchObject({ network: BASE_MAINNET, canAfford: true, refusedNetworks: [SKALE_MAINNET] });
       acceptAgain();
@@ -518,7 +518,7 @@ describe('approval of a real network', () => {
 
       expect(await announceOn([BASE_MAINNET])).toEqual({ success: true });
       expect(signedOn()).toEqual([SKALE_MAINNET]);
-      expect(await spentToday()).toBe('0');
+      expect(await spentToday()).toBe('10000');
       expect(await popup()).toMatchObject({ network: BASE_MAINNET, refusedNetworks: [], realPaymentSigned: true });
     });
 
@@ -543,13 +543,13 @@ describe('approval of a real network', () => {
       expect(signedOn()).toEqual([SKALE_MAINNET, expected]);
     });
 
-    it('refunds an optimistic payment and stops', async () => {
+    it('keeps the budget of an optimistic payment and stops', async () => {
       refuseAt('/settle', 'insufficient_funds');
       await announceReal({ optimistic: 'true' });
       await settledInBackground();
       expect((await history())[0]).toMatchObject({ error: `Insufficient balance: need $0.01 USDC. ${WARNING}` });
 
-      expect(await spentToday()).toBe('0');
+      expect(await spentToday()).toBe('10000');
       expect(await popup()).toMatchObject({ network: BASE_MAINNET, refusedNetworks: [SKALE_MAINNET] });
       expect(signedOn()).toEqual([SKALE_MAINNET]);
     });

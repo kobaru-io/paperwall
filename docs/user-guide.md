@@ -205,7 +205,7 @@ The Stats tab shows your spending patterns over time.
 
 The Budget tab lets you manage your auto-pay spending limits and control which sites can auto-pay.
 
-At the top, you see two **progress bars** showing how much of your daily and monthly budgets auto-pay has used. Payments you approve yourself do not count.
+At the top, you see two **progress bars** showing how much of your daily and monthly budgets auto-pay has used. Payments you approve yourself do not count. A refused payment with real USDC counts until Paperwall can confirm that it was not charged, which takes a few minutes.
 
 Below the progress bars:
 

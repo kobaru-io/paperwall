@@ -103,6 +103,7 @@ paperwall/
           history.ts        # Payment history (chrome.storage.local)
           auto-pay-storage.ts # Auto-pay rules CRUD, atomic checkAndDeduct, budget tracking
           auto-pay-rules.ts   # 11-step decision engine for auto-pay eligibility
+          held-spending.ts    # Budget of refused real payments, until the chain shows they weren't charged
         content/            # Content script
           index.ts          # Entry point, scans and observes for meta tags
           detector.ts       # DOM scanning + MutationObserver
@@ -625,6 +626,7 @@ Background tests (`packages/extension/__tests__/`):
 Auto-pay tests (`packages/extension/__tests__/`):
 - `auto-pay-storage.test.ts` -- Storage CRUD, checkAndDeduct atomicity, refundSpending, lazy period resets
 - `auto-pay-rules.test.ts` -- 11-step decision chain evaluation
+- `held-spending.test.ts` -- Budget of refused payments: held while they can be charged, given back or kept by the state on the chain, period changes, both real networks, and networks that don't answer
 - `content-auto-pay.test.ts` -- Content script auto-pay detection integration
 
 Background tests (`packages/extension/src/background/__tests__/`):
@@ -1005,14 +1007,18 @@ The popup uses a tab-based shell rendered by `renderMainShell()` in `popup/index
 
 ### Auto-pay system
 
-The extension includes an auto-pay system that lets users trust sites for automatic payment approval within budget limits. It consists of three modules:
+The extension includes an auto-pay system that lets users trust sites for automatic payment approval within budget limits. It consists of four modules:
 
 **Storage** (`background/auto-pay-storage.ts`):
 Manages CRUD operations for auto-pay rules in `chrome.storage.local`. Key operations:
 - `getRules()` / `saveRules()` -- Read/write the full `AutoPayRules` object
 - `checkAndDeduct(origin, amountRaw)` -- Atomic read-modify-write that checks all budget limits and deducts in a single operation. Prevents race conditions from concurrent payments.
-- `refundSpending(origin, amountRaw)` -- Reverses a deduction if payment fails after budget was charged.
+- `refundSpending(origin, amountRaw, deductedAt)` -- Reverses a deduction if payment fails after budget was charged and nothing was signed for a real network.
+- `holdSpending(hold)` / `closeHold(nonce, { refund })` -- Keep the budget of a refused real payment deducted, and end the hold later.
 - Lazy period resets: daily budget resets after 24 hours have elapsed, monthly budget resets when the UTC calendar month changes. Resets happen on read, not on a timer.
+
+**Held spending** (`background/held-spending.ts`):
+`releaseExpiredHolds()` asks the networks whether the held payments were charged after they expired, and gives back the budget of the ones that were not. See **Held spending** in [architecture.md](architecture.md).
 
 **Rules engine** (`background/auto-pay-rules.ts`):
 An 11-step decision chain called from the service worker when a page is detected. Returns an `AutoPayDecision` with one of: `auto-pay`, `prompt`, `prompt-budget-exceeded`, `prompt-price-increased`, `block`, or `skip`.

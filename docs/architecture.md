@@ -240,7 +240,7 @@ Only offers with the announced price can be paid, one per network. Offers on net
 - If another real network can be paid, `SIGN_AND_PAY` returns `approvalNeeded: true` and the popup shows the prompt for it. Both check the preference, the wallets, the balances and what the facilitator supports. The pay buttons wait 1 second in the new prompt, and after any payment that failed, so that a double click pays only once. If the page or its price changed, there is no new prompt.
 - Real networks that refused a signed payment, or where `/verify` answered with an error, are kept in `refusedNetworks` in the page state. A prompt leaves them out only while another real network can be paid. When none can, the list is cleared and all of them can be tried again. A reload also starts clean.
 - In the optimistic flow, a refusal arrives after the page unlocked. The prompt for the other network is shown when the popup is opened again.
-- Auto-pay skips the real networks that can't be used and signs for one per page at most. `realPaymentSigned` is saved in the page state before the signature, also for a payment approved in the popup, and taken back if signing fails. If the payment is refused, the budget is refunded and the popup offers the other network. Auto-pay on testnets goes on.
+- Auto-pay skips the real networks that can't be used and signs for one per page at most. `realPaymentSigned` is saved in the page state before the signature, also for a payment approved in the popup, and taken back if signing fails. If the payment is refused, its budget is held (see **Held spending**) and the popup offers the other network. Auto-pay on testnets goes on.
 - After a payment was signed for a real network, no message says that the reader was not charged. Every later prompt of the page warns that it may still go through.
 
 **Preferred network.** `shared/network-preference.ts` reads and writes the reader's choice, and `network-selector.ts` applies it to the badge, the popup and every payment. It moves the preferred family (SKALE or Base) to the front of the test networks and of the real ones, so test networks still come first. With `fallback` off, networks of the other family are never used, even if that leaves only a real network on a page that also takes a test one. Auto-pay checks everything the page accepts, so it still doesn't use real money there. The preference is checked again before each signature and before settling: if it no longer allows the network, the payment stops.
@@ -291,8 +291,16 @@ Delegates EIP-712 signing to the `@x402/evm` library (`ExactEvmScheme` via `x402
 **Auto-pay storage** (`auto-pay-storage.ts`):
 - Manages the `AutoPayRules` object in `chrome.storage.local`: trusted sites, per-site budgets, global daily/monthly limits, denylist, and onboarding state.
 - `checkAndDeduct(origin, amountRaw)` performs an atomic read-modify-write cycle: reads rules, applies lazy period resets, checks all budget limits (site, daily, monthly), deducts the amount, and writes back -- all in a single operation. This prevents race conditions when multiple payments are in flight.
-- `refundSpending(origin, amountRaw)` reverses the deduction if a payment fails after the budget was charged.
+- `refundSpending(origin, amountRaw, deductedAt)` reverses the deduction if a payment fails after the budget was charged. It is only for payments that were not signed for a real network.
+- `holdSpending(hold)` and `closeHold(nonce, { refund })` keep the budget of the other ones deducted, and later end the hold. Held payments are in `AutoPayRules.held`, 100 at most. Above that, a refused payment just stays spent.
 - Lazy period resets: daily budgets reset after 24 hours of elapsed time, monthly budgets reset when the UTC calendar month changes. Resets happen during reads, not on timers.
+
+**Held spending** (`held-spending.ts`):
+- The page chooses the facilitator, so a refusal does not prove that a signed payment won't be charged. The budget of a refused auto-pay with real money stays deducted while the authorization is valid.
+- `releaseExpiredHolds()` runs in the background when a page is detected and when the popup reads the limits. 5 minutes after a held payment expired, it reads `authorizationState(from, nonce)` of the USDC contract. If the authorization was never used, the budget is given back. If it was used, the amount stays spent.
+- The timestamp of the latest block decides whether the time is over, not the clock of the reader. The 5 minutes are there because the SKALE servers ignore the block asked for in `eth_call`, so one that lags behind could miss a charge made just before the expiry. If the network doesn't answer, the payment stays held until the next check.
+- A period (day or month) that started after the deduction is not changed, by these refunds or by the immediate ones.
+- A payment without a clear answer (`unknown`) is not held: its budget stays deducted.
 
 **Auto-pay rules engine** (`auto-pay-rules.ts`):
 - `checkAutoPayEligibility(origin, priceRaw)` evaluates an 11-step decision chain:

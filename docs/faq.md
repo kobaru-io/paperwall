@@ -262,7 +262,7 @@ A **TEST** badge appears in the payment history next to transactions that were s
 
 **No.** Paperwall has no accounts, analytics or tracking, and it does not sell your data. It only looks at pages for the Paperwall payment tag.
 
-To make a payment, the extension sends the page address, your wallet address and the signed payment to the payment service. To read your balance, it sends your wallet address to SKALE and Base network servers.
+To make a payment, the extension sends the page address, your wallet address and the signed payment to the payment service. To read your balance, it sends your wallet address to SKALE and Base network servers. Some minutes after an auto-pay with real USDC is refused, it also sends them the payment ID, to see whether you were charged.
 
 When you open Paperwall on a page that identifies its publisher only by a publisher key, it asks the payment service named by the page which wallets it pays. That service receives the publisher key and, as with any request, your IP address; your wallet address and the page address are not sent at this step.
 
@@ -332,7 +332,7 @@ Daily budgets reset after 24 hours. Monthly budgets reset at the start of each c
 
 **Yes, auto-pay is safe.** Your spending is always capped by your daily, monthly, and per-site limits. Paperwall checks all limits before every auto-payment.
 
-If a payment is refused after the budget was charged, Paperwall refunds the amount back to your budget. If it was a payment with real USDC, auto-pay uses no more real money on that page, and you decide in the popup whether to pay again. A refused payment normally costs you nothing, but one with real USDC may still go through for up to 10 minutes.
+If a payment is refused after the budget was charged, Paperwall gives the amount back to your budget. If it was a payment with real USDC, auto-pay uses no more real money on that page, and you decide in the popup whether to pay again. A refused payment normally costs you nothing, but one with real USDC may still go through for up to 10 minutes. Until then it counts as spent. After that, Paperwall checks the network and gives the amount back only if you were not charged.
 
 Sometimes the payment service gives no clear answer, for example when the connection drops. The payment may still go through, so the amount stays counted in your budget and Paperwall does not pay that page again by itself. If you open the popup, it warns you to check your balance before paying again.
 

@@ -79,7 +79,9 @@ import {
   dismissExplainer,
   checkAndDeduct,
   refundSpending,
+  holdSpending,
 } from './auto-pay-storage.js';
+import { readAuthorization, releaseExpiredHolds } from './held-spending.js';
 
 // ── Logging ─────────────────────────────────────────────────────────
 
@@ -459,7 +461,9 @@ async function handlePageHasPaperwall(
   }
 
   // ── Auto-pay decision (atomic check+deduct to prevent TOCTOU race) ──
+  void bestEffort('held budget', releaseExpiredHolds);
   const decision = await checkAndDeduct(origin, price);
+  const deductedAt = Date.now();
 
   if (decision.action === 'block') {
     // Blocked site: suppress all signals — no badge, no storage
@@ -475,13 +479,19 @@ async function handlePageHasPaperwall(
     // Prevent concurrent payments
     if (paymentsInProgress.has(tabId)) {
       // Budget was already deducted but payment cannot proceed — refund
-      await refundSpending(origin, price);
+      await refundSpending(origin, price, deductedAt);
       setBadge(tabId, '$', BADGE_COLORS.detected);
       return { success: true, autoPaid: false };
     }
 
     // handleSignAndPay also tells the content script about the result
-    const payResult = await handleSignAndPay(tabId, { autoPay: true, approved: state });
+    let signed: SignedPayment | undefined;
+    const payResult = await handleSignAndPay(tabId, {
+      autoPay: true,
+      deductedAt,
+      approved: state,
+      onRealSignature: (payment) => { signed = payment; },
+    });
     if (payResult.success) {
       return { success: true, autoPaid: true };
     }
@@ -490,8 +500,7 @@ async function handlePageHasPaperwall(
       return { success: true, autoPaid: false };
     }
 
-    // Not charged — refund the deducted budget
-    await refundSpending(origin, price);
+    await returnBudget(state, deductedAt, signed);
 
     // Auto-pay failed — fall through to normal badge flow
   }
@@ -613,9 +622,19 @@ async function handleGetPageState(
 
 // ── Payment Orchestration ───────────────────────────────────────────
 
+/** A payment signed for a real network. */
+interface SignedPayment {
+  readonly network: string;
+  readonly payload: PaymentPayload;
+}
+
 interface PayOptions {
   /** True when no one is looking: the payment was not approved in the popup. */
   readonly autoPay: boolean;
+  /** When auto-pay took the price from the budget. */
+  readonly deductedAt?: number;
+  /** Called once a payment is signed for a real network: at most one per auto-pay. */
+  readonly onRealSignature?: (payment: SignedPayment) => void;
   /** What the popup showed the reader, or what the auto-pay rules checked. */
   readonly approved: PageIdentity & Pick<ActivePageState, 'price' | 'network'> & {
     /** The preference the popup was drawn with, as it sent it back. */
@@ -712,7 +731,13 @@ async function handleSignAndPay(tabId: number, options: PayOptions): Promise<Mes
     for (const resolved of viableNetworks) {
       const attemptResult = await attemptPaymentOnNetwork(
         tabId, pageState, wallet, privateKey, resolved, supported, requestId,
-        { autoPay: options.autoPay, onRealSignature: () => { signedReal = true; } },
+        {
+          deductedAt: options.deductedAt,
+          onRealSignature: (payment) => {
+            signedReal = true;
+            options.onRealSignature?.(payment);
+          },
+        },
       );
 
       if (attemptResult.success) {
@@ -799,6 +824,21 @@ async function reasonToRefuse(
   if (!payment) return undefined;
   if (payment.status !== 'unknown') return 'This page is already paid';
   return autoPay ? 'An earlier payment for this page may still go through' : undefined;
+}
+
+/**
+ * Gives back the budget of an auto-pay that failed. `signed` is what was signed
+ * for a real network: it can still be charged, so its budget is only held.
+ */
+async function returnBudget(
+  { origin, price }: Pick<ActivePageState, 'origin' | 'price'>,
+  deductedAt: number,
+  signed: SignedPayment | undefined,
+): Promise<void> {
+  if (!signed) return refundSpending(origin, price, deductedAt);
+  const authorization = readAuthorization(signed.network, signed.payload);
+  // Without one, nothing can show that the payment was not charged: it stays spent
+  if (authorization) await holdSpending({ origin, amountRaw: price, deductedAt, authorization });
 }
 
 // ── Refusals ──────────────────────────────────────────────────────
@@ -1046,11 +1086,7 @@ function putNetworkFirst(
 /** The reader changed the preference meanwhile, so no other network may be tried either. */
 const PREFERENCE_CHANGED = { success: false, stopped: true, reason: PAGE_CHANGED_MESSAGE } as const;
 
-interface AttemptOptions {
-  readonly autoPay: boolean;
-  /** Called once a payment is signed for a real network. */
-  readonly onRealSignature: () => void;
-}
+type AttemptOptions = Pick<PayOptions, 'deductedAt'> & Required<Pick<PayOptions, 'onRealSignature'>>;
 
 async function attemptPaymentOnNetwork(
   tabId: number,
@@ -1060,7 +1096,7 @@ async function attemptPaymentOnNetwork(
   resolved: ResolvedPaymentOption,
   supported: SupportedResponse,
   requestId: string,
-  { autoPay, onRealSignature }: AttemptOptions,
+  { deductedAt, onRealSignature }: AttemptOptions,
 ): Promise<
   | { success: true; response: MessageResponse; optimisticReturned?: boolean }
   /** `refused` means that the facilitator already had the signed payment. */
@@ -1140,7 +1176,7 @@ async function attemptPaymentOnNetwork(
     await bestEffort('page state', () => updateActivePage(tabId, pageState, { realPaymentSigned: pageState.realPaymentSigned }));
     return { success: false, reason: err instanceof Error ? err.message : 'Signing failed' };
   }
-  if (isReal) onRealSignature();
+  if (isReal) onRealSignature({ network: offer.network, payload: paymentPayload });
 
   // Verify before settling (unless skip-verify setting is enabled)
   const settingsData = await chrome.storage.local.get('settings');
@@ -1214,7 +1250,7 @@ async function attemptPaymentOnNetwork(
     setBadge(tabId, '\u23F3', BADGE_COLORS.detected);
 
     // Settle in background (don't await before returning)
-    void settleInBackground(tabId, pageState, record, paymentPayload, paymentRequirements, { autoPay, earlier });
+    void settleInBackground(tabId, pageState, record, paymentPayload, paymentRequirements, { deductedAt, earlier });
 
     return {
       success: true,
@@ -1296,7 +1332,7 @@ async function settleInBackground(
   record: PaymentRecord,
   paymentPayload: PaymentPayload,
   paymentRequirements: PaymentRequirements,
-  { autoPay, earlier }: { readonly autoPay: boolean; readonly earlier: PagePayment | null },
+  { deductedAt, earlier }: Pick<PayOptions, 'deductedAt'> & { readonly earlier: PagePayment | null },
 ): Promise<void> {
   const { requestId } = record;
   const isReal = !isTestnet(record.network);
@@ -1341,7 +1377,10 @@ async function settleInBackground(
         ? insufficientBalance(new Map(), page.price, isReal).error
         : refusalMessage(isReal);
       await bestEffort('history', () => updatePaymentStatus(requestId, 'failed', { error }));
-      if (autoPay) await bestEffort('budget refund', () => refundSpending(page.origin, page.price));
+      if (deductedAt !== undefined) {
+        const signed = isReal ? { network: record.network, payload: paymentPayload } : undefined;
+        await bestEffort('budget refund', () => returnBudget(page, deductedAt, signed));
+      }
     }
     void postToPage(tabId, page, { type: 'PAYMENT_SETTLE_FAILED', success: false, error: errorMessage });
     await setBadgeOnPage(tabId, page, '!', BADGE_COLORS.error);
@@ -1792,6 +1831,8 @@ export function handleMessage(
         return withKeyLock(() => handleImportPrivateKey(privateKey, password));
       }
       case 'GET_AUTO_PAY_RULES': {
+        // The popup draws the limits again when they change
+        void bestEffort('held budget', releaseExpiredHolds);
         const rules = await getAutoPayRules();
         return { success: true, rules };
       }

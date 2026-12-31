@@ -286,7 +286,7 @@ describe('repeat payments', () => {
       await announce();
       await flush();
 
-      await Promise.all([refundSpending('https://example.com', '10000'), deductSpending('https://example.com', '30000')]);
+      await Promise.all([refundSpending('https://example.com', '10000', Date.now()), deductSpending('https://example.com', '30000')]);
 
       expect((await rules()).dailySpentRaw).toBe('30000');
     });

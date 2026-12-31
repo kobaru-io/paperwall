@@ -829,6 +829,23 @@ describe('renderBudget', () => {
       expect(amounts[0]!.textContent).toContain('$1.00');
     });
 
+    it('keeps what the reader is typing when the rules change', async () => {
+      sendMessageHandler = () => ({ success: true, rules: makeRules() });
+      document.body.appendChild(container);
+      renderBudget(container);
+      await flush();
+      [...container.querySelectorAll('button')].find((button) => button.textContent === 'Edit limits')!.click();
+      await flush();
+
+      const input = container.querySelector('input')!;
+      input.focus();
+      input.value = '7.50';
+      for (const listener of storageListeners) listener({ autoPayRules: { newValue: {} } });
+      await flush();
+
+      expect(container.querySelector('input')!.value).toBe('7.50');
+    });
+
     it('removes old listener when re-rendered', async () => {
       sendMessageHandler = (msg) => {
         if (msg['type'] === 'GET_AUTO_PAY_RULES') {
