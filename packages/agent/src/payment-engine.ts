@@ -633,26 +633,20 @@ async function handle402Fallback(
   try {
     const retryResponse = await wrappedFetch(url);
 
+    const settlement = readSettlement(retryResponse);
+
+    // A refusal is not the content. The signature was sent, so the catch counts it as spent
+    if (!retryResponse.ok || settlement?.success === false) {
+      void retryResponse.body?.cancel().catch(() => {});
+      throw new Error(describeRefusal(retryResponse, settlement));
+    }
+
     const responseContentType = retryResponse.headers.get('content-type') ?? 'text/html';
     const responseContent = await retryResponse.text();
 
-    // Extract settlement info from PAYMENT-RESPONSE or X-PAYMENT-RESPONSE header
-    let txHash = '';
-    const paymentResponseHeader =
-      retryResponse.headers.get('payment-response') ??
-      retryResponse.headers.get('x-payment-response');
-    if (paymentResponseHeader) {
-      try {
-        const decoded = decodePaymentResponseHeader(paymentResponseHeader);
-        txHash = decoded.transaction ?? '';
-      } catch {
-        // If decode fails, use captured info
-      }
-    }
-
     // The network and payer come from what was signed: the site can report anything
     if (captured.payment) {
-      const finalTxHash = txHash || 'unknown';
+      const finalTxHash = settlement?.transaction || 'unknown';
 
       // Append to history
       appendPayment({
@@ -714,6 +708,31 @@ async function handle402Fallback(
     clearTimeout(timer);
     reservation.release();
   }
+}
+
+/** What the site says about the settlement of an HTTP 402 payment, if anything. */
+function readSettlement(response: Response): ReturnType<typeof decodePaymentResponseHeader> | undefined {
+  const header = response.headers.get('payment-response') ?? response.headers.get('x-payment-response');
+  if (!header) return undefined;
+  try {
+    return decodePaymentResponseHeader(header);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Why a signed HTTP 402 payment is not reported as paid. A site can settle and
+ * then fail, so a transaction it reports is kept. Nothing else it says is.
+ */
+function describeRefusal(response: Response, settlement: ReturnType<typeof readSettlement>): string {
+  const reason = response.ok
+    ? 'the site reported that the payment failed'
+    : `the site answered HTTP ${response.status} to the payment`;
+  const transaction: unknown = settlement?.transaction;
+  return typeof transaction === 'string' && /^0x[0-9a-fA-F]{64}$/.test(transaction)
+    ? `${reason} (transaction reported by the site: ${transaction})`
+    : reason;
 }
 
 /**

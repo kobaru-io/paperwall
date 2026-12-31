@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
+import { getSpendingTotals } from './history.js';
 import { getAllNetworks } from './networks.js';
 import { fetchWithPayment, flushPendingSettlements, resolveOptimistic } from './payment-engine.js';
 
@@ -1146,6 +1147,66 @@ describe('fetchWithPayment', () => {
       expect(entry['url']).toBe('https://api.example.com/paid-data');
       expect(entry['mode']).toBe('402');
       expect(entry['txHash']).toBe('0x402_history_tx');
+    });
+
+    describe('answer that is not a success', () => {
+      const SITE_TEXT = 'text from the site';
+      const TX = `0x${'ab'.repeat(32)}`;
+
+      function settlementHeader(settlement: Record<string, unknown>): Record<string, string> {
+        return { 'PAYMENT-RESPONSE': Buffer.from(JSON.stringify(settlement)).toString('base64') };
+      }
+
+      it.each([
+        ['HTTP 402', 402, {}, 'answered HTTP 402 to the payment'],
+        ['HTTP 403', 403, {}, 'answered HTTP 403 to the payment'],
+        ['HTTP 500', 500, {}, 'answered HTTP 500 to the payment'],
+        [
+          'HTTP 200 that reports a failed settlement',
+          200,
+          settlementHeader({ success: false, errorReason: SITE_TEXT, transaction: '' }),
+          'reported that the payment failed',
+        ],
+        [
+          'HTTP 500 after settling',
+          500,
+          settlementHeader({ success: true, transaction: TX }),
+          `(transaction reported by the site: ${TX})`,
+        ],
+        [
+          'HTTP 500 with text instead of a transaction',
+          500,
+          settlementHeader({ success: true, transaction: SITE_TEXT }),
+          'answered HTTP 500 to the payment',
+        ],
+      ])('should not report %s as paid', async (_name, status, headers, message) => {
+        const fetchSpy = vi.fn()
+          .mockResolvedValueOnce(
+            new Response('Payment Required', {
+              status: 402,
+              headers: { 'PAYMENT-REQUIRED': encodePaymentRequired(PAYMENT_REQUIRED_HEADER_PAYLOAD) },
+            }),
+          )
+          .mockResolvedValueOnce(new Response(SITE_TEXT, { status, statusText: SITE_TEXT, headers }));
+        globalThis.fetch = answerBalances(fetchSpy);
+
+        const budgetDir = path.join(tmpDir, '.paperwall');
+        fs.mkdirSync(budgetDir, { recursive: true });
+        fs.writeFileSync(path.join(budgetDir, 'budget.json'), JSON.stringify({ dailyMax: '5.00' }));
+
+        const result = await fetchWithPayment('https://api.example.com/paid-data', { optimistic: false });
+
+        expect(result).toMatchObject({ ok: false, error: 'payment_error' });
+        if (result.ok) throw new Error('Expected a failure');
+        expect(result.message).toContain(message);
+        expect(result.message).not.toContain(SITE_TEXT);
+
+        // The site has the signature and can still settle it: the amount counts as spent
+        const lines = fs.readFileSync(path.join(budgetDir, 'history.jsonl'), 'utf-8').trim().split('\n');
+        expect(lines).toHaveLength(1);
+        expect(JSON.parse(lines[0] as string)).toMatchObject({ mode: '402', amount: '10000', txHash: '', status: 'failed' });
+        expect(getSpendingTotals().today).toBe('10000');
+      });
     });
   });
 
